@@ -34,4 +34,15 @@ export default [
     await reloads(app, { todo: [TODO[0]], doing: [...DOING, TODO[1]], done: [...DONE, DOING3[2]] });
     await app.colRows("todo", [W]); await app.colRows("doing", [R, D, F]); await app.colRows("done", [K, X]);
   } },
+  { name: "limit: another user filled Doing; our move in is refused as full, and the board shows why", async run(app) {
+    await loaded(app);                                 // Doing shows #3, #4
+    // meanwhile another user moved #1 into Doing; the app isn't told (the server's Doing: #3, #4, #1)
+    await move(app, 2, "right");                       // allowed on screen: Doing shows 2
+    await app.fail("moveCard:2,doing,2", "Doing is full");
+    await reloads(app, { todo: [TODO[1]], doing: [...DOING, TODO[0]], done: DONE });
+    await app.see("move-error", "move error: Doing is full");
+    // the refusal names a full Doing: the screen may not show Doing with room beside it
+    await app.colRows("doing", [R, D, W]);
+    await app.eq("head-doing", "Doing (3)");
+  } },
 ];

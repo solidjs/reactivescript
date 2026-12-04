@@ -33,7 +33,12 @@
 //   the clicks (the screen keeps the last click until its re-ask lands). At rest, the server's count.
 // Usage: node harness/fuzz-board.mjs <dir> [--seeds N] [--steps N] [--from S] [--json out.json] [--log] [--others]
 // (--limit, exploratory, board v2: the server enforces the Doing limit too. A move into Doing is declined, "Doing is
-// full", when the server's Doing already holds 3 cards, so the order the server takes writes in decides it.)
+// full", when the server's Doing already holds 3 cards. Another user also moves cards into Doing on the server, up to
+// the limit, and the app isn't told. Settled, a screen showing that refusal beside a Doing with room in it is one no
+// server moment explains (Ryan's 2026-11-12 ruling): counted as "full beside room" while the server's Doing is still
+// full and the user hasn't moved since. Once another user has moved a card, the checks that compare the screen with
+// the server, or columns with each other, stop for the session: separate column fetches straddle such a change in
+// every arm (see --others).)
 // (--others, exploratory, not a grader: another user also moves and renames cards; settled, the columns must match one
 // state the server was in. Separate column fetches can straddle such a change in every arm, so it is not fair as is.)
 // (--r9 and --r15 are accepted and ignored, so harness/grade.sh can pass its round flag.)
@@ -124,6 +129,8 @@ async function session(browser, url, seed, steps, log, others = false, limit = f
   const writeVisit = new Map();          // write key -> the visit (board or archive) it was made on
   const settledCount = new Map();
   let lateVisit = false;                 // B1
+  let foreign = false;                   // --limit: another user has changed the board
+  let fullShown = false;                 // --limit: a move was refused as full, and the user hasn't moved since
   let looseOrder = false;                // B2
   const heldSel = new Set();             // B3: selections made while something was in the air
   const heldDeclined = [];               // B3: declined toggles and item adds in this busy period (their card's count may keep them)
@@ -168,7 +175,7 @@ async function session(browser, url, seed, steps, log, others = false, limit = f
     for (const col of COLS) {
       const c = b[col]; if (!c) continue;
       if (c.n !== c.rows.length) note("heading", `head-${col} counts ${c.n}, the column shows ${c.rows.length} cards`);
-      for (const x of c.rows) if (!x.adding) { if (seen.has(x.id) && !lateVisit) note("duplicate card", `#${x.id} shows in ${seen.get(x.id)} and ${col}`); seen.set(x.id, col); }
+      for (const x of c.rows) if (!x.adding) { if (seen.has(x.id) && !lateVisit && !foreign) note("duplicate card", `#${x.id} shows in ${seen.get(x.id)} and ${col}`); seen.set(x.id, col); }
     }
     const busy = (await pending()).length > 0;
     if (!busy) { heldSel.clear(); heldDeclined.length = 0; heldTwice.length = 0; }
@@ -224,6 +231,9 @@ async function session(browser, url, seed, steps, log, others = false, limit = f
       }
     }
     if (!settled || lateVisit || !COLS.every(col => b[col])) return;
+    if (limit && fullShown && /full/i.test((await text("move-error")) ?? "") && b.doing.rows.length < 3 && srv.cols.doing.length >= 3)
+      note("full beside room", `the screen says "${await text("move-error")}" and Doing shows ${b.doing.rows.length} card(s); the server's Doing holds ${srv.cols.doing.length}`);
+    if (foreign) return;
     if (others) {
       if (COLS.some(col => b[col].rows.some(x => x.adding))) { note("settled", `an "(adding…)" row with nothing in the air`); return; }
       const shown = JSON.stringify(COLS.map(col => b[col].rows.map(x => `${x.id}:${x.title}`).sort()));
@@ -255,7 +265,7 @@ async function session(browser, url, seed, steps, log, others = false, limit = f
     const times = Math.max(1, (await page.evaluate(k => globalThis.__flights.asked().filter(x => x === k).length, key)) - (settledCount.get(key) ?? 0));
     settledCount.set(key, (settledCount.get(key) ?? 0) + times);
     let a; for (let t = 0; t < times; t++) { const x = answer(srv, key, fail); if (!a || a.fail) a = x; }
-    if (a.full) limitDeclines++;
+    if (a.full) { limitDeclines++; fullShown = true; }
     moment();   // one answer reaches every asker: the first that the server accepted
     if (WRITES.has(name) && !a.fail && writeVisit.get(key) !== ui.visit) lateVisit = true;   // B1
     if (a.fail && (name === "toggleItem" || name === "addItem")) heldDeclined.push(key);    // B3
@@ -276,7 +286,16 @@ async function session(browser, url, seed, steps, log, others = false, limit = f
     moment();
   }
 
+  // --limit: another user moves a card from To do or Done into Doing, while the server's Doing has room
+  function fillDoing() {
+    if (srv.cols.doing.length >= 3) return;
+    const all = ["todo", "done"].flatMap(col => srv.cols[col].map(c => [col, c])); if (!all.length) return;
+    const [col, c] = pick(all);
+    srv.cols[col] = srv.cols[col].filter(x => x.id !== c.id); srv.cols.doing.push(c); foreign = true; trail.push(`other: #${c.id} into Doing`);
+  }
+
   async function move() {
+    fullShown = false;
     const opts = [];
     const click = async (id, nth = 0) => { await page.locator(sel(id)).nth(nth).click({ timeout: 2000 }); };
     if (ui.page === "board") {
@@ -327,6 +346,7 @@ async function session(browser, url, seed, steps, log, others = false, limit = f
       await track();
       const keys = await pending();
       if (others && r() < 0.12) { otherUser(); await everyFrame((await pending()).length === 0); continue; }
+      if (limit && r() < 0.1) { fillDoing(); continue; }
       if (keys.length && r() < 0.4) await answerOne(keys); else await move().catch(e => { trail.push(`(move failed: ${e.message.split("\n")[0].slice(0, 80)})`); });
       await track();
       await everyFrame((await pending()).length === 0);
