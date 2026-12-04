@@ -32,6 +32,8 @@
 //   that was toggled more than once in that busy period, since their answers may have come back in another order than
 //   the clicks (the screen keeps the last click until its re-ask lands). At rest, the server's count.
 // Usage: node harness/fuzz-board.mjs <dir> [--seeds N] [--steps N] [--from S] [--json out.json] [--log] [--others]
+// (--limit, exploratory, board v2: the server enforces the Doing limit too. A move into Doing is declined, "Doing is
+// full", when the server's Doing already holds 3 cards, so the order the server takes writes in decides it.)
 // (--others, exploratory, not a grader: another user also moves and renames cards; settled, the columns must match one
 // state the server was in. Separate column fetches can straddle such a change in every arm, so it is not fair as is.)
 // (--r9 and --r15 are accepted and ignored, so harness/grade.sh can pass its round flag.)
@@ -80,6 +82,7 @@ export function answer(srv, key, fail) {
     case "fetchCards": return { value: srv.cols[a[0]].map(c => withCounts(srv, c)) };
     case "moveCard": {
       const id = Number(a[0]); const w = where(srv, id); if (!w) return { fail: true };
+      if (srv.limit && a[1] === "doing" && w[0] !== "doing" && srv.cols.doing.length >= 3) return { fail: true, full: true };
       const [c] = srv.cols[w[0]].splice(w[1], 1); const to = srv.cols[a[1]]; const at = Math.max(0, Math.min(Number(a[2]), to.length));
       to.splice(at, 0, c); return { value: { id, column: a[1], index: at } };
     }
@@ -102,14 +105,15 @@ export function answer(srv, key, fail) {
 const CARD = /^#(\d+) (.*) · (\d+)\/(\d+)$/;
 const ADDING = /^(.*) \(adding…\)$/;
 
+let limitDeclines = 0;   // --limit: how many moves the rule declined, over all seeds
 /** one session; returns the violations it found (each with the step and the log so far) */
-async function session(browser, url, seed, steps, log, others = false) {
+async function session(browser, url, seed, steps, log, others = false, limit = false) {
   const r = rng(seed); const pick = xs => xs[Math.floor(r() * xs.length)];
   const page = await browser.newPage();
   const errors = []; page.on("pageerror", e => errors.push(e.message));
   const settle = () => page.waitForTimeout(60);
   const sel = id => `[data-testid="${id}"]`;
-  const srv = freshServer();
+  const srv = freshServer(); srv.limit = limit;
   // --others: another user changes the board too. The fake server records every board state it has been in; settled,
   // the columns must match ONE of them (stale is fine, a mix of two moments is not: Ryan, 2026-11-12)
   const moments = [];
@@ -251,6 +255,7 @@ async function session(browser, url, seed, steps, log, others = false) {
     const times = Math.max(1, (await page.evaluate(k => globalThis.__flights.asked().filter(x => x === k).length, key)) - (settledCount.get(key) ?? 0));
     settledCount.set(key, (settledCount.get(key) ?? 0) + times);
     let a; for (let t = 0; t < times; t++) { const x = answer(srv, key, fail); if (!a || a.fail) a = x; }
+    if (a.full) limitDeclines++;
     moment();   // one answer reaches every asker: the first that the server accepted
     if (WRITES.has(name) && !a.fail && writeVisit.get(key) !== ui.visit) lateVisit = true;   // B1
     if (a.fail && (name === "toggleItem" || name === "addItem")) heldDeclined.push(key);    // B3
@@ -258,7 +263,7 @@ async function session(browser, url, seed, steps, log, others = false) {
     writeVisit.delete(key);
     trail.push(`${a.fail ? "fail" : "land"} ${key}`);
     { const fc = key.match(/^fetchCards:(\w+)$/)?.[1]; if (fc) { if (a.fail) failedCols.add(fc); else failedCols.delete(fc); } }
-    await page.evaluate(([k, a]) => a.fail ? globalThis.__flights.fail(k, "declined") : globalThis.__flights.land(k, a.value), [key, a]);
+    await page.evaluate(([k, a]) => a.fail ? globalThis.__flights.fail(k, a.full ? "Doing is full" : "declined") : globalThis.__flights.land(k, a.value), [key, a]);
     await settle();
   }
 
@@ -338,24 +343,25 @@ async function session(browser, url, seed, steps, log, others = false) {
   return found.slice(0, 1);
 }
 
-export async function fuzz(dir, { seeds = 20, steps = 30, from = 1, log = false, others = false } = {}) {
+export async function fuzz(dir, { seeds = 20, steps = 30, from = 1, log = false, others = false, limit = false } = {}) {
   const b = await build(dir);
   if (!b.ok) return { dir, build: false, seeds, violations: [] };
   const server = await serve(b.dist); let browser = await launch();
   const violations = [];
   try {
     for (let s = from; s < from + seeds; s++) {
-      try { let t; violations.push(...await Promise.race([session(browser, server.url, s, steps, log, others), new Promise((_, rej) => { t = setTimeout(() => rej(new Error("session timed out (120 s): the page hangs")), 120000); })]).finally(() => clearTimeout(t))); }
+      try { let t; violations.push(...await Promise.race([session(browser, server.url, s, steps, log, others, limit), new Promise((_, rej) => { t = setTimeout(() => rej(new Error("session timed out (120 s): the page hangs")), 120000); })]).finally(() => clearTimeout(t))); }
       catch (e) { violations.push({ seed: s, step: -1, kind: "page crash", detail: e.message.split("\n")[0].slice(0, 120), trail: [] }); await browser.close().catch(() => {}); browser = await launch(); }
     }
   } finally { await browser.close(); server.close(); }
-  return { dir, build: true, seeds, violations };
+  return { dir, build: true, seeds, violations, limitDeclines };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const a = process.argv.slice(2); const opt = (k, d) => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : d; };
-  const res = await fuzz(path.resolve(a[0]), { seeds: Number(opt("--seeds", 20)), steps: Number(opt("--steps", 30)), from: Number(opt("--from", 1)), log: a.includes("--log"), others: a.includes("--others") });
+  const res = await fuzz(path.resolve(a[0]), { seeds: Number(opt("--seeds", 20)), steps: Number(opt("--steps", 30)), from: Number(opt("--from", 1)), log: a.includes("--log"), others: a.includes("--others"), limit: a.includes("--limit") });
   console.log(`${path.basename(res.dir)}: ${res.build ? `${res.violations.length}/${res.seeds} seeds found a hole` : "build failed"}`);
+  if (res.limitDeclines !== undefined && a.includes("--limit")) console.log(`  (the server's Doing limit declined ${res.limitDeclines} move(s))`);
   for (const v of res.violations) console.log(`  seed ${v.seed} step ${v.step}: ${v.kind}: ${v.detail}\n    ${v.trail.join(" ; ")}`);
   if (opt("--json")) writeFileSync(opt("--json"), JSON.stringify(res, null, 2) + "\n");
 }
