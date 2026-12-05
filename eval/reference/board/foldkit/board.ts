@@ -86,6 +86,11 @@ export const Model = Schema.Struct({
   maybeArchiveError: Schema.Option(Schema.String),
   maybeRenameError: Schema.Option(VisitError),
   maybeItemError: Schema.Option(VisitError),
+  // after every write, accepted or declined, the page asks the server again; each ask is numbered, and only the newest
+  // ask of a column or checklist may write its answer
+  asks: Schema.Number,
+  columnAsks: Schema.Struct({ todo: Schema.Number, doing: Schema.Number, done: Schema.Number }),
+  checklistAsks: Schema.Array(Schema.Struct({ cardId: Schema.Number, ask: Schema.Number })),
 })
 export type Model = typeof Model.Type
 
@@ -114,11 +119,15 @@ export const Message = defineMessageUnion({
   FailedFetchChecklist: { cardId: Schema.Number, error: Schema.String },
   ClickedToggle: { itemId: Schema.Number, done: Schema.Boolean },
   SucceededToggle: { seq: Schema.Number, cardId: Schema.Number, itemId: Schema.Number, done: Schema.Boolean },
-  FailedToggle: { seq: Schema.Number, visit: Schema.Number, error: Schema.String },
+  FailedToggle: { seq: Schema.Number, visit: Schema.Number, cardId: Schema.Number, error: Schema.String },
   UpdatedItemInput: { value: Schema.String },
   ClickedAddItem: {},
   SucceededAddItem: { seq: Schema.Number, cardId: Schema.Number, item: ServerItem },
-  FailedAddItem: { seq: Schema.Number, visit: Schema.Number, error: Schema.String },
+  FailedAddItem: { seq: Schema.Number, visit: Schema.Number, cardId: Schema.Number, error: Schema.String },
+  ReloadedCards: { column: Column, ask: Schema.Number, cards: Schema.Array(ServerCard) },
+  FailedReloadCards: { column: Column, ask: Schema.Number },
+  ReloadedChecklist: { cardId: Schema.Number, ask: Schema.Number, items: Schema.Array(ServerItem) },
+  FailedReloadChecklist: { cardId: Schema.Number, ask: Schema.Number },
 })
 export type Message = typeof Message.Type
 
@@ -193,13 +202,33 @@ const FetchChecklist = Command.define('FetchChecklist', {
     ),
 })
 
+const ReloadCards = Command.define('ReloadCards', {
+  args: { column: Column, ask: Schema.Number },
+  messages: [Message.ReloadedCards, Message.FailedReloadCards],
+  execute: ({ column, ask }) =>
+    request(() => Api.fetchCards(column)).pipe(
+      Effect.map(cards => Message.ReloadedCards({ column, ask, cards })),
+      Effect.catch(() => Effect.succeed(Message.FailedReloadCards({ column, ask }))),
+    ),
+})
+
+const ReloadChecklist = Command.define('ReloadChecklist', {
+  args: { cardId: Schema.Number, ask: Schema.Number },
+  messages: [Message.ReloadedChecklist, Message.FailedReloadChecklist],
+  execute: ({ cardId, ask }) =>
+    request(() => Api.fetchChecklist(cardId)).pipe(
+      Effect.map(items => Message.ReloadedChecklist({ cardId, ask, items })),
+      Effect.catch(() => Effect.succeed(Message.FailedReloadChecklist({ cardId, ask }))),
+    ),
+})
+
 const ToggleItem = Command.define('ToggleItem', {
   args: { seq: Schema.Number, visit: Schema.Number, cardId: Schema.Number, itemId: Schema.Number, done: Schema.Boolean },
   messages: [Message.SucceededToggle, Message.FailedToggle],
   execute: ({ seq, visit, cardId, itemId, done }) =>
     request(() => Api.toggleItem(cardId, itemId, done)).pipe(
       Effect.map(answer => Message.SucceededToggle({ seq, cardId, itemId: answer.id, done: answer.done })),
-      Effect.catch(error => Effect.succeed(Message.FailedToggle({ seq, visit, error }))),
+      Effect.catch(error => Effect.succeed(Message.FailedToggle({ seq, visit, cardId, error }))),
     ),
 })
 
@@ -209,7 +238,7 @@ const AddItem = Command.define('AddItem', {
   execute: ({ seq, visit, cardId, text }) =>
     request(() => Api.addItem(cardId, text)).pipe(
       Effect.map(item => Message.SucceededAddItem({ seq, cardId, item })),
-      Effect.catch(error => Effect.succeed(Message.FailedAddItem({ seq, visit, error }))),
+      Effect.catch(error => Effect.succeed(Message.FailedAddItem({ seq, visit, cardId, error }))),
     ),
 })
 
@@ -236,6 +265,9 @@ export const init = (): Update.Return<Model, Message> => ({
     maybeArchiveError: Option.none(),
     maybeRenameError: Option.none(),
     maybeItemError: Option.none(),
+    asks: 0,
+    columnAsks: { todo: 0, doing: 0, done: 0 },
+    checklistAsks: [],
   },
   commands: COLUMNS.map(column => FetchCards({ column })),
 })
@@ -364,6 +396,33 @@ const withItems = (model: Model, cardId: number, f: (items: ReadonlyArray<Item>)
       state._tag === 'Loaded' ? withChecklist(model, cardId, () => ChecklistState.Loaded({ items: f(state.items) })) : model,
   })
 
+/**
+ * A write settled, accepted or declined: ask the server again for every column (and the card's checklist). It may
+ * have changed them (another user, the Doing limit), and only its answer shows why a write was refused. The cards stay
+ * up meanwhile; only the newest ask of each writes its answer.
+ */
+const reask = ({ model, commands = [] }: UpdateReturn, maybeCardId: Option.Option<number> = Option.none()): UpdateReturn => {
+  const first = model.asks + 1
+  const asks = COLUMNS.map((column, i) => ({ column, ask: first + i }))
+  const checklistAsk = first + COLUMNS.length
+  return {
+    model: modifyFields(model, {
+      asks: () => checklistAsk,
+      columnAsks: () => ({ todo: first, doing: first + 1, done: first + 2 }),
+      checklistAsks: current =>
+        Option.match(maybeCardId, {
+          onNone: () => current,
+          onSome: cardId => [...Array.filter(current, a => a.cardId !== cardId), { cardId, ask: checklistAsk }],
+        }),
+    }),
+    commands: [
+      ...commands,
+      ...asks.map(({ column, ask }) => ReloadCards({ column, ask })),
+      ...Option.match(maybeCardId, { onNone: () => [], onSome: cardId => [ReloadChecklist({ cardId, ask: checklistAsk })] }),
+    ],
+  }
+}
+
 const select = (model: Model, id: number): UpdateReturn => {
   const selected = modifyFields(model, {
     maybeSelected: () => Option.some(id),
@@ -419,13 +478,15 @@ export const update = (model: Model, message: Message): UpdateReturn =>
       commands: [MoveCard({ seq: model.seq, id, column, index })],
     }),
 
-    SucceededMove: ({ seq, id, column, index }) => ({
-      model: withCards(modifyFields(model, { moves: dropSettled(seq) }), columns => placeCard(columns, id, column, index)),
-    }),
+    SucceededMove: ({ seq, id, column, index }) =>
+      reask({
+        model: withCards(modifyFields(model, { moves: dropSettled(seq) }), columns => placeCard(columns, id, column, index)),
+      }),
 
-    FailedMove: ({ seq, error }) => ({
-      model: modifyFields(model, { moves: dropSettled(seq), maybeMoveError: () => Option.some(error) }),
-    }),
+    FailedMove: ({ seq, error }) =>
+      reask({
+        model: modifyFields(model, { moves: dropSettled(seq), maybeMoveError: () => Option.some(error) }),
+      }),
 
     UpdatedNewCard: ({ value }) => ({ model: modifyFields(model, { newCard: () => value }) }),
 
@@ -445,29 +506,31 @@ export const update = (model: Model, message: Message): UpdateReturn =>
       }
     },
 
-    SucceededAddCard: ({ seq, id, title }) => ({
-      model: withCards(modifyFields(model, { cardAdds: dropSettled(seq) }), columns => ({
-        ...columns,
-        todo: Option.map(columns.todo, cards => {
-          if (Array.some(cards, card => card.id === id)) {
-            return cards
-          }
-          const next = [...cards]
-          next.splice(addSlot(cards, seq, card => card.maybeAddSeq), 0, {
-            id,
-            title,
-            done: 0,
-            total: 0,
-            maybeAddSeq: Option.some(seq),
-          })
-          return next
-        }),
-      })),
-    }),
+    SucceededAddCard: ({ seq, id, title }) =>
+      reask({
+        model: withCards(modifyFields(model, { cardAdds: dropSettled(seq) }), columns => ({
+          ...columns,
+          todo: Option.map(columns.todo, cards => {
+            if (Array.some(cards, card => card.id === id)) {
+              return cards
+            }
+            const next = [...cards]
+            next.splice(addSlot(cards, seq, card => card.maybeAddSeq), 0, {
+              id,
+              title,
+              done: 0,
+              total: 0,
+              maybeAddSeq: Option.some(seq),
+            })
+            return next
+          }),
+        })),
+      }),
 
-    FailedAddCard: ({ seq, error }) => ({
-      model: modifyFields(model, { cardAdds: dropSettled(seq), maybeAddError: () => Option.some(error) }),
-    }),
+    FailedAddCard: ({ seq, error }) =>
+      reask({
+        model: modifyFields(model, { cardAdds: dropSettled(seq), maybeAddError: () => Option.some(error) }),
+      }),
 
     ClickedCard: ({ id }) => select(model, id),
 
@@ -489,13 +552,15 @@ export const update = (model: Model, message: Message): UpdateReturn =>
               },
       }),
 
-    SucceededRename: ({ seq, id, title }) => ({
-      model: withCardPatch(modifyFields(model, { renames: dropSettled(seq) }), id, card => ({ ...card, title })),
-    }),
+    SucceededRename: ({ seq, id, title }) =>
+      reask({
+        model: withCardPatch(modifyFields(model, { renames: dropSettled(seq) }), id, card => ({ ...card, title })),
+      }),
 
-    FailedRename: ({ seq, visit, error }) => ({
-      model: modifyFields(model, { renames: dropSettled(seq), maybeRenameError: visitError(model, visit, error) }),
-    }),
+    FailedRename: ({ seq, visit, error }) =>
+      reask({
+        model: modifyFields(model, { renames: dropSettled(seq), maybeRenameError: visitError(model, visit, error) }),
+      }),
 
     ClickedArchive: () =>
       Option.match(selectedCard(model, shownColumns(model)), {
@@ -511,15 +576,17 @@ export const update = (model: Model, message: Message): UpdateReturn =>
         }),
       }),
 
-    SucceededArchive: ({ seq, id }) => ({
-      model: withCards(modifyFields(model, { archiving: dropSettled(seq) }), columns =>
-        mapCards(columns, Array.filter(card => card.id !== id)),
-      ),
-    }),
+    SucceededArchive: ({ seq, id }) =>
+      reask({
+        model: withCards(modifyFields(model, { archiving: dropSettled(seq) }), columns =>
+          mapCards(columns, Array.filter(card => card.id !== id)),
+        ),
+      }),
 
-    FailedArchive: ({ seq, error }) => ({
-      model: modifyFields(model, { archiving: dropSettled(seq), maybeArchiveError: () => Option.some(error) }),
-    }),
+    FailedArchive: ({ seq, error }) =>
+      reask({
+        model: modifyFields(model, { archiving: dropSettled(seq), maybeArchiveError: () => Option.some(error) }),
+      }),
 
     SucceededFetchChecklist: ({ cardId, items }) =>
       Option.exists(findChecklist(model, cardId), state => state._tag === 'Loading')
@@ -548,15 +615,17 @@ export const update = (model: Model, message: Message): UpdateReturn =>
         }),
       }),
 
-    SucceededToggle: ({ seq, cardId, itemId, done }) => ({
-      model: withItems(modifyFields(model, { toggles: dropSettled(seq) }), cardId, items =>
-        items.map(item => (item.id === itemId ? { ...item, done } : item)),
-      ),
-    }),
+    SucceededToggle: ({ seq, cardId, itemId, done }) =>
+      reask({
+        model: withItems(modifyFields(model, { toggles: dropSettled(seq) }), cardId, items =>
+          items.map(item => (item.id === itemId ? { ...item, done } : item)),
+        ),
+      }, Option.some(cardId)),
 
-    FailedToggle: ({ seq, visit, error }) => ({
-      model: modifyFields(model, { toggles: dropSettled(seq), maybeItemError: visitError(model, visit, error) }),
-    }),
+    FailedToggle: ({ seq, visit, cardId, error }) =>
+      reask({
+        model: modifyFields(model, { toggles: dropSettled(seq), maybeItemError: visitError(model, visit, error) }),
+      }, Option.some(cardId)),
 
     UpdatedItemInput: ({ value }) => ({ model: modifyFields(model, { itemInput: () => value }) }),
 
@@ -580,20 +649,48 @@ export const update = (model: Model, message: Message): UpdateReturn =>
         },
       }),
 
-    SucceededAddItem: ({ seq, cardId, item }) => ({
-      model: withItems(modifyFields(model, { itemAdds: dropSettled(seq) }), cardId, items => {
-        if (Array.some(items, existing => existing.id === item.id)) {
-          return items
-        }
-        const next = [...items]
-        next.splice(addSlot(items, seq, existing => existing.maybeAddSeq), 0, { ...item, maybeAddSeq: Option.some(seq) })
-        return next
-      }),
-    }),
+    SucceededAddItem: ({ seq, cardId, item }) =>
+      reask({
+        model: withItems(modifyFields(model, { itemAdds: dropSettled(seq) }), cardId, items => {
+          if (Array.some(items, existing => existing.id === item.id)) {
+            return items
+          }
+          const next = [...items]
+          next.splice(addSlot(items, seq, existing => existing.maybeAddSeq), 0, { ...item, maybeAddSeq: Option.some(seq) })
+          return next
+        }),
+      }, Option.some(cardId)),
 
-    FailedAddItem: ({ seq, visit, error }) => ({
-      model: modifyFields(model, { itemAdds: dropSettled(seq), maybeItemError: visitError(model, visit, error) }),
-    }),
+    FailedAddItem: ({ seq, visit, cardId, error }) =>
+      reask({
+        model: modifyFields(model, { itemAdds: dropSettled(seq), maybeItemError: visitError(model, visit, error) }),
+      }, Option.some(cardId)),
+
+    ReloadedCards: ({ column, ask, cards }) =>
+      model.columns[column]._tag === 'Loaded' && model.columnAsks[column] === ask
+        ? {
+            model: modifyFields(model, {
+              columns: columns => ({
+                ...columns,
+                [column]: ColumnState.Loaded({ cards: cards.map(card => ({ ...card, maybeAddSeq: Option.none() })) }),
+              }),
+            }),
+          }
+        : { model },
+
+    FailedReloadCards: () => ({ model }),
+
+    ReloadedChecklist: ({ cardId, ask, items }) =>
+      Option.exists(findChecklist(model, cardId), state => state._tag === 'Loaded') &&
+      Array.some(model.checklistAsks, a => a.cardId === cardId && a.ask === ask)
+        ? {
+            model: withChecklist(model, cardId, () =>
+              ChecklistState.Loaded({ items: items.map(item => ({ ...item, maybeAddSeq: Option.none() })) }),
+            ),
+          }
+        : { model },
+
+    FailedReloadChecklist: () => ({ model }),
   })
 
 // VIEW

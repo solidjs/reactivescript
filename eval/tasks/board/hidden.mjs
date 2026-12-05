@@ -1,11 +1,11 @@
 // Hidden tests: never shown to the agent. Each follows a line of the brief; none names a race the brief doesn't imply.
-import { ARCHIVED, ARCHIVED_ROWS, DOING, DOING3, DOING_ROWS, DONE, DONE_ROWS, L2, L2_ROWS, TODO, TODO_ROWS, addCard, addItem, archive, card, loaded, move, rename, selected, toggle, withChecklist } from "./fixtures.mjs";
+import { ARCHIVED, ARCHIVED_ROWS, DOING, DOING3, DOING_ROWS, DONE, DONE_ROWS, L2, L2_ROWS, TODO, TODO_ROWS, addCard, addItem, archive, card, loaded, move, rename, selected, toggle, withChecklist, expectedOrHeld, snap, reloads as settle, withServer } from "./fixtures.mjs";
 
 const [W, F] = [card(TODO[0]), card(TODO[1])];          // "#1 Write spec · 0/2", "#2 Fix login · 1/3"
 const [R, D] = [card(DOING[0]), card(DOING[1])];        // "#3 Review PR · 2/2", "#4 Deploy · 0/1"
 const K = card(DONE[0]);                                // "#5 Kickoff · 3/3"
 
-export default [
+export default withServer([
   // tabs
   { name: "the app opens on the board page with both tabs on screen", async run(app) {
     if (!(await app.exists("tab-board")) || !(await app.exists("tab-archive"))) throw new Error("both tabs should be on screen");
@@ -108,8 +108,9 @@ export default [
     await loaded(app);
     await move(app, 1, "down");
     await move(app, 3, "down");
-    await app.fail("moveCard:1,todo,1", "nope");
+    await app.fail("moveCard:1,todo,1", "nope");   // its error and the card back may wait for #3's move
     await app.land("moveCard:3,doing,1", { id: 3, column: "doing", index: 1 });
+    await settle(app, TODO, [DOING[1], DOING[0]], DONE);
     await app.see("move-error", "move error: nope");
     await app.colRows("todo", TODO_ROWS); await app.colRows("doing", [D, R]);
   } },
@@ -166,9 +167,11 @@ export default [
     await addCard(app, "Plan sprint");
     await addCard(app, "Retro");
     await app.colRows("todo", [...TODO_ROWS, "Plan sprint (adding…)", "Retro (adding…)"]);
-    await app.land("addCard:todo,Retro", { id: 8, title: "Retro" });
-    await app.colRows("todo", [...TODO_ROWS, "Plan sprint (adding…)", "#8 Retro · 0/0"]);
+    let held = await snap(app);
+    await app.land("addCard:todo,Retro", { id: 8, title: "Retro" });   // may wait for its re-ask, or for Plan sprint
+    await expectedOrHeld(app, held, () => app.colRows("todo", [...TODO_ROWS, "Plan sprint (adding…)", "#8 Retro · 0/0"]), "Retro accepted");
     await app.land("addCard:todo,Plan sprint", { id: 7, title: "Plan sprint" });
+    await settle(app, [...TODO, { id: 7, title: "Plan sprint", done: 0, total: 0 }, { id: 8, title: "Retro", done: 0, total: 0 }]);   // the server's order
     await app.colRows("todo", [...TODO_ROWS, "#7 Plan sprint · 0/0", "#8 Retro · 0/0"]);
   } },
   { name: "a card being added has no move buttons", async run(app) {
@@ -180,6 +183,7 @@ export default [
     await loaded(app);
     await addCard(app, "Plan sprint");
     await app.land("addCard:todo,Plan sprint", { id: 7, title: "Plan sprint" });
+    await settle(app, [...TODO, { id: 7, title: "Plan sprint", done: 0, total: 0 }]);   // answer To do if the app re-asks it
     await move(app, 7, "up");
     await app.colRows("todo", [W, "#7 Plan sprint · 0/0", F]);
     await app.inAir("moveCard:7,todo,1");
@@ -311,6 +315,8 @@ export default [
     await withChecklist(app);
     await addItem(app, "ship");
     await app.land("addItem:2,ship", { id: 24, text: "ship", done: false });
+    for (let i = 0; i < 3; i++) await app.landIfAsked("fetchChecklist:2", [...L2, { id: 24, text: "ship", done: false }]);   // answer re-asks, if any
+    await settle(app, [TODO[0], { ...TODO[1], total: 4 }]);
     await toggle(app, "ship");
     await app.inAir("toggleItem:2,24,true");
     await app.eq("progress", "2/4 done");
@@ -326,4 +332,4 @@ export default [
     await loaded(app, [...TODO, { id: 8, title: "Old idea", done: 0, total: 0 }]);
     await app.colRows("todo", [...TODO_ROWS, "#8 Old idea · 0/0"]);
   } },
-];
+]);

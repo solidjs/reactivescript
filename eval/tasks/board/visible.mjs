@@ -1,7 +1,7 @@
 // Visible tests: the agent sees and runs these.
-import { ARCHIVED, ARCHIVED_ROWS, DOING, DOING3, DOING_ROWS, DONE_ROWS, L2, L2_ROWS, TODO, TODO_ROWS, addCard, addItem, archive, card, loaded, move, rename, selected, toggle, withChecklist } from "./fixtures.mjs";
+import { ARCHIVED, ARCHIVED_ROWS, DOING, DOING3, DOING_ROWS, DONE_ROWS, L2, L2_ROWS, TODO, TODO_ROWS, addCard, addItem, archive, card, loaded, move, rename, selected, toggle, withChecklist, reloads as settle, withServer } from "./fixtures.mjs";
 
-export default [
+export default withServer([
   // tabs and columns
   { name: "on load: the board page shows three loading columns, then their cards", async run(app) {
     await app.eq("head-todo", "To do"); await app.eq("head-doing", "Doing"); await app.eq("head-done", "Done");
@@ -81,6 +81,7 @@ export default [
     await app.hasValue("new-card", "");
     await app.inAir("addCard:todo,Plan sprint");
     await app.land("addCard:todo,Plan sprint", { id: 7, title: "Plan sprint" });
+    await settle(app, [...TODO, { id: 7, title: "Plan sprint", done: 0, total: 0 }]);   // answer To do if the app re-asks it
     await app.colRows("todo", [...TODO_ROWS, "#7 Plan sprint · 0/0"]);
     if (!(await app.nearCount("card", "#7 ", "right"))) throw new Error("the added card has no move buttons");
   } },
@@ -174,6 +175,8 @@ export default [
     await app.colRows("todo", [card(TODO[0]), "#2 Fix login · 1/4"]);
     await app.hasValue("item-input", "");
     await app.land("addItem:2,ship", { id: 24, text: "ship", done: false });
+    for (let i = 0; i < 3; i++) await app.landIfAsked("fetchChecklist:2", [...L2, { id: 24, text: "ship", done: false }]);   // answer re-asks, if any
+    await settle(app, [TODO[0], { ...TODO[1], total: 4 }]);
     await app.rows("item", [...L2_ROWS, "[ ] ship"]);
     if (!(await app.nearCount("item", "[ ] ship", "toggle"))) throw new Error("the added item has no toggle");
   } },
@@ -213,4 +216,4 @@ export default [
     await loaded(app);
     await app.colRows("todo", TODO_ROWS);
   } },
-];
+]);

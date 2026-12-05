@@ -42,6 +42,21 @@ export function archivePage(signal: AbortSignal): HTMLElement {
     }
     restoring = restoring.filter(r => r.seq !== mine);
     render();
+    void reload();
+  }
+
+  /** after a restore, accepted or declined: the archive as the server has it now, quietly; a newer ask wins */
+  let reloads = 0;
+  async function reload() {
+    const mine = ++reloads;
+    try {
+      const cards = await api.fetchArchived();
+      if (signal.aborted || mine !== reloads || list.status !== "ok") return;
+      list = { status: "ok", cards };
+    } catch {
+      return;
+    }
+    render();
   }
 
   function render() {
