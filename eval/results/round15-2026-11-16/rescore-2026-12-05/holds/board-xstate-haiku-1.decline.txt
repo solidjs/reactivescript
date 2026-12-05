@@ -1,0 +1,77 @@
+  toggle declined: expected screen
+  settled: todo ["#1 Write spec · 0/2","#2 Fix login · 1/3"] doing ["#3 Review PR · 2/2","#4 Deploy · 0/1"] done ["#5 Kickoff · 3/3"] | To do (2) Doing (2) Done (1) | 0/2 done
+  toggle declined: expected screen
+  settled: todo ["#1 Write spec · 0/2","#2 Fix login · 1/4"] doing ["#3 Review PR · 2/2","#4 Deploy · 0/1"] done ["#5 Kickoff · 3/3"] | To do (2) Doing (2) Done (1) | 1/4 done
+  later declined: expected screen
+  settled: todo ["#1 Write spec · 0/2","#2 Fix signup · 1/3"] doing ["#3 Review PR · 2/2","#4 Deploy · 0/1"] done ["#5 Kickoff · 3/3"] | To do (2) Doing (2) Done (1) | null
+  archive declined: expected screen
+  settled: todo ["#1 Write spec · 0/2","#2 Fix signup · 1/3"] doing ["#3 Review PR · 2/2","#4 Deploy · 0/1"] done ["#5 Kickoff · 3/3"] | To do (2) Doing (2) Done (1) | null
+✓ HOLD a column that fails shows its error, and retry asks again
+✗ HOLD a declined move puts the card back and shows the move error
+    locator.click: Timeout 30000ms exceeded.
+✓ HOLD a declined add takes the card away and shows the add error
+✓ HOLD a declined rename puts the title back and shows the rename error
+✓ HOLD a declined archive brings the card back, not selected, with the archive error
+✓ HOLD a checklist that fails shows its error
+✓ HOLD a declined toggle puts all three back and shows the item error
+✓ HOLD a declined item add takes it away and shows the item error
+✓ HOLD a declined restore brings the row back with the restore error
+✓ HOLD an archive that fails shows its error
+✓ HOLD a column's retry shows loading, then the cards
+✗ HOLD a declined reorder puts the cards back in their order
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a declined move from Done puts the card back in Done
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD the move error is cleared when the next move starts
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a move error stays when another move is accepted
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a declined move into Doing enables the right buttons again
+    locator.click: Timeout 30000ms exceeded.
+✓ HOLD a card being added counts in the heading
+✓ HOLD the add error is cleared when the next add starts
+✗ HOLD a declined move puts the detail's column back
+    locator.click: Timeout 30000ms exceeded.
+✓ HOLD the rename error is cleared when another card is selected
+✓ HOLD the rename error is cleared when the next rename starts
+✓ HOLD a declined archive brings the card back in its place
+✓ HOLD the item error is cleared when another card is selected
+✓ HOLD the item error is cleared when the next item action starts
+✓ HOLD a declined item add puts the card's count back
+✗ HOLD an earlier move declined while a later move of the card is out leaves it where the later one put it
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a later move declined after an earlier one was accepted puts the card where the earlier one put it
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD one of two moves declined puts back only its card
+    locator.click: Timeout 30000ms exceeded.
+✓ HOLD a toggle and an item add out together: the progress and the card's count agree
+✓ HOLD a toggle declined after another card was selected puts the first card's count back
+✗ HOLD a rename and a move out together, the move declined: the card goes back with its new title
+    locator.click: Timeout 30000ms exceeded.
+✓ HOLD two renames, the later declined after the earlier was accepted: the earlier title stays
+✓ HOLD a declined archive of a card whose rename is out brings it back with the new title
+✗ HOLD a declined move out of a full Doing disables To do's right again
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a move into Doing that fills it while a move out is pending disables the rest
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a move declined after the board was left shows no move error on the next visit
+    locator.click: Timeout 30000ms exceeded.
+✓ HOLD an archive declined after the board was left shows no archive error on the next visit
+✓ HOLD a restore declined after the archive was left shows no restore error on the next visit
+✓ HOLD a restore declined after another was accepted brings back only its row
+✗ HOLD one of two moves declined puts back only its card
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a move into Doing that fills it while a move out is pending disables the rest
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD an earlier move declined while a later move of the card is out leaves it where the later one put it
+    locator.click: Timeout 30000ms exceeded.
+✓ HOLD a toggle declined after another card was selected puts the first card's count back
+✓ HOLD a toggle and an item add out together: the progress and the card's count agree
+✓ HOLD two renames, the later declined after the earlier was accepted: the earlier title stays
+✗ HOLD a rename and a move out together, the move declined: the card goes back with its new title
+    locator.click: Timeout 30000ms exceeded.
+✓ HOLD a declined archive of a card whose rename is out brings it back with the new title
+✗ HOLD a move error stays when another move is accepted
+    locator.click: Timeout 30000ms exceeded.
+
+29/48 passed

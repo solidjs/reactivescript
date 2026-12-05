@@ -137,9 +137,11 @@ guesses on them, as the server will make them:
    two guesses, one on each answer. A count that the write changes is guessed as a change (`done: c.done + 1`), not
    set to a number worked out from what the screen showed: another write's guess may be in that number, and the
    count stays wrong once that write ends.
-2. **Accepted: re-ask the answers it changed** (`refresh issues`). Its guesses stay until the new answers land (D-34),
-   so the change never blinks out and never shows twice. On a decline re-ask nothing: the guesses revert with the
-   message, in one frame (AC-7).
+2. **Accepted or declined, re-ask the answers it guessed on** (`refresh issues`), after the `try`, so both ways
+   reach it. Its guesses stay until the new answers land (D-34), so an accepted change never blinks out and never
+   shows twice, and a declined one goes back to what the server holds now, with its message, in one frame. A decline
+   is news too: the server may have said no because the data changed under you (another user, a limit), and only its
+   answer shows why.
 3. **A row that wasn't on screen to guess** (the handler's index was -1: a filtered-out row, a list still loading)
    gets the server's answer as a guess after the `await`, until the re-ask lands:
    `if (i < 0) { guess issues := rs => rs.map(x => x.id == r.id ? { ...x, title: r.title } : x) }`.
@@ -155,11 +157,11 @@ export action rename(id: number, title: string, i: number) {    // i: the row's 
     guess detail.title := title
     let r = await renameIssue(id, title)
     if (i < 0) { guess issues := rs => rs.map(x => x.id == r.id ? { ...x, title: r.title } : x) }
-    refresh issues
-    refresh detail
   } catch (e) {
     renameError := e.message
   }
+  refresh issues
+  refresh detail
 }
 ```
 

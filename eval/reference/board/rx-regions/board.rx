@@ -34,10 +34,6 @@ fn colName(c: string): string => c == "todo" ? "To do" : c == "doing" ? "Doing" 
 fn rowsOf(cs: Card[] | null): Row[] =>
   cs == null ? [] : cs.map(c => ({ id: c.id, title: c.title, done: c.done, total: c.total, adding: false }))
 type List = { card: number; items: Item[] }
-fn withCard(cs: Card[] | null, c: Card): Card[] | null => cs == null || cs.some(x => x.id == c.id) ? cs : [...cs, c]
-fn counted(cs: Card[] | null, id: number): Card[] | null => cs == null ? cs : cs.map(c => c.id == id ? { ...c, total: c.total + 1 } : c)
-fn withItem(l: List | null, card: number, it: Item): List | null =>
-  l == null || l.card != card || l.items.some(x => x.id == it.id) ? l : { card: card, items: [...l.items, it] }
 
 // A move as the server makes it: the card leaves `from` and goes into `to` at `index`, counted without it.
 type Move = { id: number; from: string; to: string; index: number; row: Row }
@@ -177,24 +173,26 @@ export component BoardPage() {
       guess done := rs => shifted(rs, "done", m)
       onFlush(() => { moveError := "" })
       await moveCard(m.id, m.to, m.index)
-      // and every column whose answer has it now: another move of this card may have been answered first
-      await reask(["todo", "doing", "done"])
     } catch (e) {
       moveError := e.message
       onFlush(() => { moveError := e.message })
     }
+    // accepted or declined, every column whose answer has it now: another move of this card, or another user, may
+    // have changed it first
+    await reask(["todo", "doing", "done"])
   }
 
   action add(key: number, title: string, at: number) {
     try {
       guess todo[at] := { id: key, title: title, done: 0, total: 0, adding: true }
       onFlush(() => { addError := "" })
-      let r = await addCard("todo", title)
-      todoAns := cs => withCard(cs, { id: r.id, title: r.title, done: 0, total: 0 })
+      await addCard("todo", title)
     } catch (e) {
       addError := e.message
       onFlush(() => { addError := e.message })
     }
+    // accepted or declined, To do as the server has it now (the placeholder stays until it lands)
+    await reask(["todo"])
   }
 
   action rename(i: number, id: number, title: string, col: string, shown: string) {
@@ -202,11 +200,11 @@ export component BoardPage() {
       if (shown == "todo") { guess todo[i].title := title } else if (shown == "doing") { guess doing[i].title := title } else { guess done[i].title := title }
       onFlush(() => { renameError := "" })
       await renameCard(id, title)
-      await reask([col, shown])
     } catch (e) {
       renameError := e.message
       onFlush(() => { renameError := e.message })
     }
+    await reask([col, shown])
   }
 
   action archive(i: number, id: number, col: string, shown: string) {
@@ -217,11 +215,11 @@ export component BoardPage() {
         archiveError := ""
       })
       await archiveCard(id)
-      await reask([col, shown])
     } catch (e) {
       archiveError := e.message
       onFlush(() => { archiveError := e.message })
     }
+    await reask([col, shown])
   }
 
   action toggle(i: number, j: number, card: number, item: number, to: boolean, col: string, shown: string) {
@@ -230,12 +228,12 @@ export component BoardPage() {
       if (shown == "todo") { guess todo[i].done := n => n + (to ? 1 : -1) } else if (shown == "doing") { guess doing[i].done := n => n + (to ? 1 : -1) } else { guess done[i].done := n => n + (to ? 1 : -1) }
       onFlush(() => { itemError := "" })
       await toggleItem(card, item, to)
-      refresh listAns
-      await reask([col, shown])
     } catch (e) {
       itemError := e.message
       onFlush(() => { itemError := e.message })
     }
+    refresh listAns
+    await reask([col, shown])
   }
 
   action addLine(i: number, card: number, key: number, text: string, shown: string) {
@@ -243,15 +241,13 @@ export component BoardPage() {
       guess checklist := ls => [...ls, { id: key, text: text, done: false, adding: true }]
       if (shown == "todo") { guess todo[i].total := n => n + 1 } else if (shown == "doing") { guess doing[i].total := n => n + 1 } else { guess done[i].total := n => n + 1 }
       onFlush(() => { itemError := "" })
-      let it = await addItem(card, text)
-      listAns := l => withItem(l, card, it)
-      todoAns := cs => counted(cs, card)
-      doingAns := cs => counted(cs, card)
-      doneAns := cs => counted(cs, card)
+      await addItem(card, text)
     } catch (e) {
       itemError := e.message
       onFlush(() => { itemError := e.message })
     }
+    refresh listAns
+    await reask([shown])
   }
 
   // a move button: `col` set, to the bottom of that column; `col` empty, `by` places up or down in its own

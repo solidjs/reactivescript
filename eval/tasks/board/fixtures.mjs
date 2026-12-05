@@ -37,3 +37,62 @@ export const ARCHIVED = [{ id: 8, title: "Old idea" }, { id: 9, title: "Spike" }
 export const ARCHIVED_ROWS = ["#8 Old idea", "#9 Spike"];
 /** open the archive tab and land its list */
 export async function archive(app, list = ARCHIVED) { await app.click("tab-archive"); await app.land("fetchArchived:", list); }
+
+// The server's answers to re-asks (board v2, 2026-12-05). An app may re-ask the columns, the checklist or the archive
+// after any write, accepted or declined. After a decline, the tests answer each re-ask that decline started with what
+// the server last said for it (a decline changes nothing there). Between the decline and those answers the screen must
+// stay as it was before the decline or already be settled. A test's own later answer to a key already answered is
+// skipped. Accepted writes' re-asks are answered by the tests themselves (`reloads`).
+const FETCH = /^(fetchCards|fetchChecklist|fetchArchived):/;
+/** the whole board as text, to compare two moments */
+export async function snap(app) {
+  const col = async n => JSON.stringify(await app.page.locator(`[data-testid="col-${n}"] [data-testid="card"]`).allTextContents().then(r => r.map(t => t.replace(/\s+/g, " ").trim())));
+  await app.page.waitForTimeout(60);
+  const t = async id => (await app.exists(id)) ? await app.text(id) : null;
+  return `todo ${await col("todo")} doing ${await col("doing")} done ${await col("done")} | ${await t("head-todo")} ${await t("head-doing")} ${await t("head-done")} | ${await t("progress")} | items ${JSON.stringify(await app.items("item"))}`;
+}
+function server(app) {
+  const last = new Map([["fetchCards:todo", TODO], ["fetchCards:doing", DOING], ["fetchCards:done", DONE]]);
+  const answered = new Set();
+  const land = app.land.bind(app), fail = app.fail.bind(app);
+  const s = Object.create(app);
+  s.land = async (key, value) => {
+    if (FETCH.test(key)) {
+      last.set(key, value);
+      const skip = answered.has(key) && !(await app.pending()).includes(key);
+      answered.delete(key);
+      if (skip) return;
+    }
+    return land(key, value);
+  };
+  s.landIfAsked = async (key, value) => { if ((await app.pending()).includes(key)) return s.land(key, value); if (FETCH.test(key)) { last.set(key, value); answered.delete(key); } };
+  s.landOnly = async (fn, value) => s.land(await app.only(fn), value);
+  s.fail = async (key, message) => {
+    const before = new Set((await app.pending()).filter(k => FETCH.test(k)));
+    const held = await snap(app);
+    await fail(key, message);
+    const reasks = (await app.pending()).filter(k => FETCH.test(k) && !before.has(k) && last.has(k));
+    if (!reasks.length) return;
+    const waiting = await snap(app);
+    for (let i = 0; i < 3; i++) for (const k of reasks) if ((await app.pending()).includes(k)) { await land(k, last.get(k)); answered.add(k); }
+    const settled = await snap(app);
+    if (waiting !== held && waiting !== settled) throw new Error(`while the re-asks of the declined ${key} were out, the screen was neither as before nor settled.\n    before:  ${held}\n    waiting: ${waiting}\n    settled: ${settled}`);
+  };
+  s.failOnly = async (fn, message) => s.fail(await app.only(fn), message);
+  return s;
+}
+/** the tests, run against a server that answers a decline's re-asks */
+export const withServer = tests => tests.map(t => ({ ...t, run: app => t.run(server(app)) }));
+/** the expected screen, or the screen as it was before (a hold: another write still out, nothing torn); else a tear */
+export async function expectedOrHeld(app, held, check, what) {
+  try { await check(); }
+  catch (e) { const now = await snap(app); if (now !== held) throw new Error(`${what}: neither expected (${e.message}) nor as before.\n    before: ${held}\n    now:    ${now}`); }
+}
+/** answer the column re-asks still out, a few rounds (an app may ask again once an answer lands) */
+export async function reloads(app, todo, doing = DOING, done = DONE) {
+  for (let i = 0; i < 3; i++) {
+    if (todo) await app.landIfAsked("fetchCards:todo", todo);
+    if (doing) await app.landIfAsked("fetchCards:doing", doing);
+    if (done) await app.landIfAsked("fetchCards:done", done);
+  }
+}
