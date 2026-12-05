@@ -177,12 +177,13 @@ export component BoardPage() {
       guess done := rs => shifted(rs, "done", m)
       onFlush(() => { moveError := "" })
       await moveCard(m.id, m.to, m.index)
-      // and every column whose answer has it now: another move of this card may have been answered first
-      await reask(["todo", "doing", "done"])
     } catch (e) {
       moveError := e.message
       onFlush(() => { moveError := e.message })
     }
+    // accepted or declined, every column whose answer has it now: another move of this card, or another user, may
+    // have changed it first
+    await reask(["todo", "doing", "done"])
   }
 
   action add(key: number, title: string, at: number) {
@@ -202,11 +203,11 @@ export component BoardPage() {
       if (shown == "todo") { guess todo[i].title := title } else if (shown == "doing") { guess doing[i].title := title } else { guess done[i].title := title }
       onFlush(() => { renameError := "" })
       await renameCard(id, title)
-      await reask([col, shown])
     } catch (e) {
       renameError := e.message
       onFlush(() => { renameError := e.message })
     }
+    await reask([col, shown])
   }
 
   action archive(i: number, id: number, col: string, shown: string) {
@@ -217,11 +218,11 @@ export component BoardPage() {
         archiveError := ""
       })
       await archiveCard(id)
-      await reask([col, shown])
     } catch (e) {
       archiveError := e.message
       onFlush(() => { archiveError := e.message })
     }
+    await reask([col, shown])
   }
 
   action toggle(i: number, j: number, card: number, item: number, to: boolean, col: string, shown: string) {
@@ -230,12 +231,12 @@ export component BoardPage() {
       if (shown == "todo") { guess todo[i].done := n => n + (to ? 1 : -1) } else if (shown == "doing") { guess doing[i].done := n => n + (to ? 1 : -1) } else { guess done[i].done := n => n + (to ? 1 : -1) }
       onFlush(() => { itemError := "" })
       await toggleItem(card, item, to)
-      refresh listAns
-      await reask([col, shown])
     } catch (e) {
       itemError := e.message
       onFlush(() => { itemError := e.message })
     }
+    refresh listAns
+    await reask([col, shown])
   }
 
   action addLine(i: number, card: number, key: number, text: string, shown: string) {

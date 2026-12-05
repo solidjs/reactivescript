@@ -935,10 +935,10 @@ export default component App() {
     try {
       guess detail := d => d == null ? d : { ...d, title: t }
       await fetch("rename:" + sel + "," + t)
-      refresh detail
     } catch (e) {
       log(e)
     }
+    refresh detail
   }
   errored fallback(e) { <p>failed</p> } {
     loading on(sel) fallback { <p>loading…</p> } {
@@ -958,10 +958,10 @@ export default component App() {
     try {
       guess detail := d => d == null ? d : { ...d, title: t }
       await fetch("rename:" + sel + "," + t)
-      refresh detail
     } catch (e) {
       log(e)
     }
+    refresh detail
   }
   errored fallback(e) { <p>failed</p> } {
     loading on(sel) fallback { <p>loading…</p> } {
