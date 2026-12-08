@@ -25,6 +25,8 @@
 - A `catch` expression read with no observer (a component `fn` called from a handler or an action) built a fresh error
   boundary, which had no value while a `refresh` was out, so the click threw `NotReadyError` and was lost. It is now a
   snapshot: the committed value, or the alternative on a matching failure (R-8, S-catch-snapshot).
+- A functional write to a path of a store (`cart.items := items => [...items, 2]`) stored the function instead of
+  applying it to the path's value (W-6, #96, S-store-9).
 
 **New**
 
