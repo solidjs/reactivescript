@@ -1,0 +1,45 @@
+rxc /tmp/claude-0/-home-user/b0c1a8f0-5828-5b86-a816-75e9c36897f9/scratchpad/rxc-r15/release/rxc
+== hidden
+✗ two adds show both, each taking its own id
+✗ a renamed card keeps its new title when it moves
+43/45 passed
+== overlap
+✗ an earlier move declined while a later move of the card is out leaves it where the later one put it
+✗ one of two moves declined puts back only its card
+✗ a move into Doing that fills it while a move out is pending disables the rest
+23/26 passed
+== fuzz
+r15-board-rx-opus-6: 7/20 seeds found a hole
+  seed 3 step 12: duplicate card: "Alpha 2 (adding…)" shows 1 time(s) with 0 add(s) of it in the air, beside its added card
+    add Bravo 1 ; land addCard:todo,Bravo 1 ; add Alpha 2 ; add Alpha 3 ; add Delta 4 ; add Delta 5 ; land addCard:todo,Alpha 3 ; add Alpha 6 ; add Delta 7 ; add Delta 8 ; land addCard:todo,Alpha 2 ; land fetchCards:todo
+  seed 6 step 34: page error: NotReadyError
+    add Bravo 1 ; fail fetchCards:done ; land addCard:todo,Bravo 1 ; land fetchCards:doing ; land fetchCards:todo ; retry-done ; right #3 ; land fetchCards:done ; down #3 ; tab archive ; tab board ; tab archive ; land fetchCards:todo ; land moveCard:3,doing,1 ; tab board ; tab archive ; tab board ; add Alpha 2 ; tab archive ; land fetchCards:done ; tab board ; land fetchCards:doing ; land fetchCards:todo ; fail addCard:todo,Alpha 2 ; left #3 ; left #4 ; right #3 ; fail moveCard:3,doing,0 ; land moveCard:3,todo,3 ; add Alpha 3 ; land moveCard:4,todo,4 ; fail addCard:todo,Alpha 3 ; land fetchArc
+  seed 8 step 36: page error: NotReadyError
+    land fetchCards:doing ; right #3 ; select #4 ; fail fetchCards:done ; left #3 ; add Alpha 1 ; land fetchCards:todo ; tab archive ; tab board ; add Bravo 2 ; land fetchCards:todo ; down #1 ; down #2 ; up #2 ; land fetchChecklist:4 ; up #1 ; land fetchCards:done ; select #5 ; land moveCard:1,todo,1 ; fail addCard:todo,Bravo 2 ; land fetchChecklist:5 ; land addCard:todo,Alpha 1 ; toggle 1 ; select #2 ; fail moveCard:1,todo,0 ; up #2 ; rename Delta ; add Delta 3 ; land fetchArchived: ; land moveCard:2,todo,0 ; land moveCard:2,todo,1 ; land toggleItem:5,52,false ; land renameCard:2,Delta ; land
+  seed 10 step 32: duplicate card: "Alpha 6 (adding…)" shows 1 time(s) with 0 add(s) of it in the air, beside its added card
+    tab archive ; tab board ; add Alpha 1 ; land fetchCards:todo ; select #1 ; land fetchArchived: ; land fetchChecklist:1 ; land fetchCards:done ; add Alpha 2 ; land addCard:todo,Alpha 1 ; fail addCard:todo,Alpha 2 ; land fetchCards:doing ; select #1 ; toggle 0 ; rename Delta ; land toggleItem:1,11,true ; land renameCard:1,Delta ; select #3 ; add Alpha 3 ; tab archive ; tab board ; add Alpha 4 ; add Bravo 5 ; land fetchChecklist:3 ; add Alpha 6 ; add Delta 7 ; add Alpha 8 ; land addCard:todo,Alpha 8 ; add Alpha 9 ; land addCard:todo,Alpha 6 ; land addCard:todo,Delta 7 ; land fetchCards:todo
+  seed 14 step 20: count: card "#4 Deploy · 0/1", progress "2/4 done"
+    add Bravo 1 ; land fetchCards:todo ; select #2 ; up #2 ; select #2 ; land addCard:todo,Bravo 1 ; land fetchChecklist:2 ; down #1 ; add-item ship 2 ; land fetchCards:doing ; land fetchCards:done ; land moveCard:2,todo,0 ; toggle 2 ; right #3 ; select #1 ; rename Alpha ; select #4 ; land toggleItem:2,23,true ; land moveCard:3,done,1 ; land fetchChecklist:4
+  seed 15 step 41: page error: NotReadyError
+    land fetchCards:doing ; select #4 ; left #3 ; land fetchCards:done ; land fetchChecklist:4 ; land fetchCards:todo ; add-item qa 1 ; land addItem:4,qa 1 ; select #3 ; land fetchChecklist:3 ; rename Bravo ; rename Alpha ; rename Alpha ; land renameCard:3,Bravo ; rename Bravo ; select #5 ; land renameCard:3,Alpha ; up #4 ; left #5 ; rename Alpha ; land renameCard:5,Alpha ; land renameCard:3,Bravo ; left #5 ; down #2 ; tab archive ; tab board ; add Bravo 2 ; add Bravo 3 ; tab archive ; tab board ; fail fetchCards:doing ; land fetchCards:done ; land moveCard:4,doing,0 ; land fetchArchived: ; fa
+  seed 17 step 34: count: card "#2 Fix login · 1/3", progress "0/3 done"
+    add Bravo 1 ; land fetchCards:todo ; land fetchCards:done ; add Alpha 2 ; land fetchCards:doing ; right #3 ; right #4 ; right #2 ; land addCard:todo,Bravo 1 ; land moveCard:3,done,1 ; select #2 ; select #4 ; land addCard:todo,Alpha 2 ; land moveCard:2,doing,0 ; land fetchChecklist:4 ; add-item docs 3 ; land moveCard:4,done,2 ; rename Alpha ; add-item docs 4 ; select #3 ; left #5 ; select #11 ; add Bravo 5 ; rename Delta ; select #5 ; add Alpha 6 ; select #2 ; land addItem:4,docs 4 ; select #2 ; select #3 ; land addCard:todo,Alpha 6 ; land fetchChecklist:5 ; land renameCard:4,Alpha ; land f
+== probe results/round15-2026-11-16/trace/holds.mjs
+✓ HOLD two adds show both, each taking its own id
+✓ HOLD one of two moves declined puts back only its card
+✓ HOLD a move into Doing that fills it while a move out is pending disables the rest
+✗ HOLD an earlier move declined while a later move of the card is out leaves it where the later one put it
+✓ HOLD a toggle declined after another card was selected puts the first card's count back
+✓ HOLD a toggle and an item add out together: the progress and the card's count agree
+== probe results/board-probe-2026-11-17/trace/holds-probe3.mjs
+✓ HOLD an add accepted while To do reloads shows the card once
+✓ HOLD two renames, the later declined after the earlier was accepted: the earlier title stays
+== probe results/board-probe-2026-11-17/trace/holds-noc.mjs
+✓ HOLD a move into To do while a card is being added there keeps both
+== probe results/rerun-2026-11-23/trace/holds-board-reopen.mjs
+✓ HOLD the new-card input starts empty when the board opens again
+== probe results/rerun-2026-11-23/trace/holds-item-reload.mjs
+✓ HOLD an item added while the checklist reloads shows once
+== probe results/rerun-2026-11-23/trace/holds-rename-decline.mjs
+✓ HOLD a rename and a move out together, the move declined: the card goes back with its new title
+✓ HOLD a declined archive of a card whose rename is out brings it back with the new title

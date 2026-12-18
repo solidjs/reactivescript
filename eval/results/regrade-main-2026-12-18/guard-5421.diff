@@ -1,0 +1,13 @@
+diff --git a/packages/signals/src/core/lanes.ts b/packages/signals/src/core/lanes.ts
+index 9f3aeca00..56ef2cfad 100644
+--- a/packages/signals/src/core/lanes.ts
++++ b/packages/signals/src/core/lanes.ts
+@@ -604,7 +604,7 @@ export function dissolveLane(l: Transaction, into: Transaction | null, except?:
+         if ((n as Computed<any>)._statusFlags & STATUS_PENDING) {
+           x._inFlight = null;
+           enqueueSub(n as Computed<any>);
+-        } else if (l._held && hadStaged) {
++        } else if (l._held && hadStaged && (n as Computed<any>)._fn !== undefined) {
+           enqueueSub(n as Computed<any>);
+         }
+       }
