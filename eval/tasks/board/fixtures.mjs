@@ -67,6 +67,7 @@ function server(app) {
   };
   s.landIfAsked = async (key, value) => { if ((await app.pending()).includes(key)) return s.land(key, value); if (FETCH.test(key)) { last.set(key, value); answered.delete(key); } };
   s.landOnly = async (fn, value) => s.land(await app.only(fn), value);
+  s.lastAnswer = key => last.get(key);   // what the server last said for a fetch (to answer a re-ask a test leaves unnamed)
   s.fail = async (key, message) => {
     const before = new Set((await app.pending()).filter(k => FETCH.test(k)));
     const held = await snap(app);

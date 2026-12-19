@@ -8,10 +8,12 @@ const [R, D] = [card(DOING[0]), card(DOING[1])];
 const K = card(DONE[0]);
 const c = (id, title, done, total) => ({ id, title, done, total });
 /** answer any column reloads the app asked, with the given server state */
+// a column the test doesn't name is answered, if the app asks for it, with what the server last said for it
 async function reloads(app, todo, doing, done) {
-  if (todo) await app.landIfAsked("fetchCards:todo", todo);
-  if (doing) await app.landIfAsked("fetchCards:doing", doing);
-  if (done) await app.landIfAsked("fetchCards:done", done);
+  for (const [k, v] of [["todo", todo], ["doing", doing], ["done", done]]) {
+    const key = `fetchCards:${k}`;
+    await app.landIfAsked(key, v ?? app.lastAnswer(key));
+  }
 }
 
 export default withServer([
