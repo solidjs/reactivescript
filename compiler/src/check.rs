@@ -728,6 +728,9 @@ fn js_string(s: &str) -> String {
     serde_json::Value::String(s.to_string()).to_string()
 }
 /// A short rendering of an expression, for messages.
+/// W-1a: the methods that change an array in place. Not a Map's or a Set's (`set`, `add`, `delete`, `clear`): without
+/// types those names are as often a record of actions (`reg.add(row)`, S-region-7).
+const MUTATING_METHODS: [&str; 9] = ["push", "pop", "shift", "unshift", "splice", "sort", "reverse", "fill", "copyWithin"];
 pub fn show(e: &Expr) -> String {
     match &e.k {
         ExprKind::Lit(l) => match l {
@@ -1055,6 +1058,33 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// W-1a: `xs.push(x)` on a value reached from a source, an equation, props or a context changes it in place, outside
+    /// its writer: no reader is told, and a store drops the write (Solid's STORE_WRITE_OUTSIDE_SETTER, in dev only).
+    fn mutating_call(&mut self, o: &Expr, p: &str, env: EId, ctx: Ctx) {
+        let mut r = o;
+        while let ExprKind::Member { o, .. } | ExprKind::Index { o, .. } = &r.k {
+            r = o;
+        }
+        let (kind, imported) = match &r.k {
+            ExprKind::Use(_) => (Some(SymKind::Context), false),
+            ExprKind::Id(n) => match self.lookup(env, n) {
+                Some(s) => (Some(self.syms[s].kind), self.syms[s].imported.is_some()),
+                None => (None, false),
+            },
+            _ => (None, false),
+        };
+        if !matches!(kind, Some(SymKind::Source | SymKind::Eq | SymKind::Props | SymKind::Context)) {
+            return;
+        }
+        let (recv, root) = (show(o), show(r));
+        let own = kind == Some(SymKind::Source) && !imported;
+        if own && ctx.imperative {
+            self.err("MUTATING_METHOD", "W-1a", format!("{recv}.{p}(…) changes {root}'s value in place, where no reader sees it and a store drops it: only `:=` and `guess` write a source — write the changed value, `{recv} := v => …` (W-6), e.g. `[...v, x]` for a push"));
+        } else {
+            let owner = if own { String::new() } else { format!(", or call an action {root}'s owner passes that writes it (O-4)") };
+            self.err("MUTATING_METHOD", "W-1a", format!("{recv}.{p}(…) changes {root}'s value in place, where no reader sees it: compute a changed copy (`[...xs, x]`, `xs.toSorted()`, `xs.toSpliced(…)`){owner}"));
+        }
+    }
     fn err(&mut self, code: &str, rule: &str, msg: String) {
         let line = self.line;
         if !self.diags.iter().any(|d| d.code == code && d.line == line && d.msg == msg) {
@@ -2410,6 +2440,11 @@ impl<'a> Checker<'a> {
                         }
                     }
                     self.model.call(s, kind.map(|k| k.as_str()).unwrap_or(""));
+                }
+                if let ExprKind::Member { o, p, .. } = &f.k {
+                    if MUTATING_METHODS.contains(&p.as_str()) {
+                        self.mutating_call(o, p, env, ctx);
+                    }
                 }
                 self.expr(f, env, ctx, None);
                 for a in args {
@@ -4845,5 +4880,23 @@ export default component App() {
 "#;
         let got: Vec<(i64, String)> = codes(src, false).into_iter().filter(|(_, c)| c == "ARGUMENT_COUNT" || c == "UNBOUND").collect();
         assert_eq!(got, vec![(1, "UNBOUND".to_string()), (10, "ARGUMENT_COUNT".to_string()), (12, "ARGUMENT_COUNT".to_string())], "{:?}", codes(src, false));
+    }
+    /// 02 W-1a: an in-place array method on a source's value is refused (#97); a local's, and a record of actions', are not.
+    #[test]
+    fn mutating_method() {
+        let src = r#"context reg: { add: (n: number) => void }
+export default component App() {
+  source store := { users: [1] }
+  sorted = store.users.sort()
+  r = use reg
+  <main>
+    <button onClick={() => { store.users.push(2) }}>a</button>
+    <button onClick={() => { let xs = [1]; xs.push(2); r.add(1); store.users := v => [...v, 2] }}>b</button>
+    <p>{len(sorted)}</p>
+  </main>
+}
+"#;
+        let got: Vec<(i64, String)> = codes(src, false).into_iter().filter(|(_, c)| c == "MUTATING_METHOD").collect();
+        assert_eq!(got, vec![(4, "MUTATING_METHOD".to_string()), (7, "MUTATING_METHOD".to_string())], "{:?}", codes(src, false));
     }
 }

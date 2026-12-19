@@ -161,6 +161,31 @@ export default component App() {
 `go` takes one argument (AC-1f); `go()` is refused the same way.
 
 ```rx
+-- reject: MUTATING_METHOD
+export default component App() {
+  source store := { users: [1] }
+  <main>
+    <button onClick={() => { store.users.push(2) }}>add</button>
+    <p>{len(store.users)}</p>
+  </main>
+}
+```
+
+`push` changes `store.users` in place, outside the store's setter: Solid drops the write and the list stays `[1]`
+(W-1a, #97). The write is `store.users := us => [...us, 2]` (W-6).
+
+```rx
+-- reject: MUTATING_METHOD
+export default component App() {
+  source xs := [3, 1, 2]
+  sorted = xs.sort()
+  <p>{sorted[0]}</p>
+}
+```
+
+An equation that sorts its input in place changes `xs` with no write (W-1a): `xs.toSorted()` is the copy.
+
+```rx
 -- reject: UNKNOWN_COMPONENT
 export default component App() {
   <Nope />

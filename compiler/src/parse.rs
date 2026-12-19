@@ -822,63 +822,6 @@ fn destructuring_ahead(c: &Cursor) -> bool {
     let t = rest.trim_start_matches([' ', '\t']);
     t.starts_with('=') && !t.starts_with("==") && !t.starts_with("=>")
 }
-/// The text an escape in a string or template literal stands for, as JavaScript reads it; the cursor is just past the
-/// `\` (#73). An escape JavaScript would refuse keeps its character.
-fn escape(c: &mut Cursor) -> String {
-    if c.eof() {
-        return String::new();
-    }
-    let e = c.peek();
-    c.bump();
-    let hex = |c: &mut Cursor, n: usize| -> Option<u32> {
-        let h = c.rest().get(..n).filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))?;
-        let v = u32::from_str_radix(h, 16).ok()?;
-        c.i += n;
-        Some(v)
-    };
-    let unit = |c: &mut Cursor| -> Option<u32> {
-        if c.starts_with("{") {
-            let n = c.rest().find('}')?;
-            let v = u32::from_str_radix(c.rest().get(1..n).filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))?, 16).ok().filter(|v| *v <= 0x10FFFF)?;
-            c.i += n + 1;
-            Some(v)
-        } else {
-            hex(c, 4)
-        }
-    };
-    match e {
-        'n' => "\n".into(),
-        't' => "\t".into(),
-        'r' => "\r".into(),
-        'b' => "\u{8}".into(),
-        'f' => "\u{c}".into(),
-        'v' => "\u{b}".into(),
-        '0' if !c.peek().is_ascii_digit() => "\0".into(),
-        '\r' => {
-            c.eat("\n");
-            String::new()
-        }
-        '\n' | '\u{2028}' | '\u{2029}' => String::new(),
-        'x' => hex(c, 2).and_then(char::from_u32).map_or_else(|| "x".into(), |v| v.to_string()),
-        'u' => match unit(c) {
-            // a surrogate pair written as two escapes is one character
-            Some(hi @ 0xD800..=0xDBFF) if c.starts_with("\\u") => {
-                let save = c.i;
-                c.i += 2;
-                match unit(c) {
-                    Some(lo @ 0xDC00..=0xDFFF) => char::from_u32(0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00)).unwrap_or('\u{FFFD}').to_string(),
-                    _ => {
-                        c.i = save;
-                        '\u{FFFD}'.to_string()
-                    }
-                }
-            }
-            Some(v) => char::from_u32(v).unwrap_or('\u{FFFD}').to_string(),
-            None => "u".into(),
-        },
-        other => other.to_string(),
-    }
-}
 /// RG-4b: `{ a, b } = e` is one equation per name, each a projection of `e` that keeps updating.
 fn parse_destructuring_decl(c: &mut Cursor) -> R<Vec<Decl>> {
     let (line, start) = (c.line(), c.i);
@@ -1745,6 +1688,56 @@ fn parse_postfix(c: &mut Cursor) -> R<Expr> {
         }
     }
 }
+/// A quoted string or template's cooked escape (07 §3).
+fn string_escape(c: &mut Cursor, out: &mut String) -> R<()> {
+    fn hex(c: &mut Cursor, count: usize) -> R<u32> {
+        let Some(digits) = c.rest().get(..count).filter(|s| s.bytes().all(|b| b.is_ascii_hexdigit())) else {
+            return c.fail("expected hex digits in string escape");
+        };
+        c.i += count;
+        Ok(u32::from_str_radix(digits, 16).unwrap())
+    }
+    c.bump(); // backslash
+    if c.eof() { return c.fail("unterminated string escape"); }
+    let ch = c.peek();
+    c.bump();
+    out.push(match ch {
+        'n' => '\n',
+        'r' => '\r',
+        't' => '\t',
+        'b' => '\x08',
+        'f' => '\x0c',
+        'v' => '\x0b',
+        '\r' => { c.eat("\n"); return Ok(()); }
+        '\n' | '\u{2028}' | '\u{2029}' => return Ok(()),
+        'x' => char::from_u32(hex(c, 2)?).unwrap(),
+        'u' => {
+            let cp = if c.eat("{") {
+                let start = c.i;
+                while c.peek().is_ascii_hexdigit() { c.bump(); }
+                if c.i == start { return c.fail("expected hex digits in string escape"); }
+                let digits = &c.src[start..c.i];
+                c.expect("}")?;
+                let digits = digits.trim_start_matches('0');
+                if digits.is_empty() { 0 } else { u32::from_str_radix(digits, 16).unwrap_or(u32::MAX) }
+            } else {
+                let high = hex(c, 4)?;
+                if (0xd800..=0xdbff).contains(&high) && c.eat("\\u") {
+                    let low = hex(c, 4)?;
+                    if !(0xdc00..=0xdfff).contains(&low) { return c.fail("invalid Unicode scalar in string escape"); }
+                    0x10000 + ((high - 0xd800) << 10) + low - 0xdc00
+                } else { high }
+            };
+            let Some(scalar) = char::from_u32(cp) else { return c.fail("invalid Unicode scalar in string escape"); };
+            scalar
+        }
+        '0' if !c.peek().is_ascii_digit() => '\0',
+        '0'..='9' => return c.fail("legacy numeric string escape"),
+        _ => ch,
+    });
+    Ok(())
+}
+
 fn parse_primary(c: &mut Cursor) -> R<Expr> {
     c.ws(true);
     let start = c.i;
@@ -1792,12 +1785,14 @@ fn parse_primary(c: &mut Cursor) -> R<Expr> {
                 continue;
             }
             if c.peek() == '\\' {
+                string_escape(c, &mut s)?;
+            } else if c.eat("\r") {
+                c.eat("\n");
+                s.push('\n');
+            } else {
+                s.push(c.peek());
                 c.bump();
-                s.push_str(&escape(c));
-                continue;
             }
-            s.push(c.peek());
-            c.bump();
         }
         c.expect("`")?;
         if !s.is_empty() || parts.is_empty() {
@@ -1810,12 +1805,11 @@ fn parse_primary(c: &mut Cursor) -> R<Expr> {
         let mut s = String::new();
         while !c.eof() && c.peek() != ch {
             if c.peek() == '\\' {
+                string_escape(c, &mut s)?;
+            } else {
+                s.push(c.peek());
                 c.bump();
-                s.push_str(&escape(c));
-                continue;
             }
-            s.push(c.peek());
-            c.bump();
         }
         c.expect(&ch.to_string())?;
         return Ok(ex(start, ExprKind::Lit(Lit::Str(s)), c));

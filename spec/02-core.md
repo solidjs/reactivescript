@@ -175,6 +175,19 @@ Function application `f(e…)` covers both language functions and FFI imports;
   declaration (`source x := e`) it is the initializer (E-4). An equation, a `peek`, a function
   parameter, or an imperative local written with `:=` is a plain local, not a
   source.
+- **W-1a (No in-place mutation).** [taken by default 2026-12-19] A method
+  that changes an array in place (`push`, `pop`, `shift`, `unshift`,
+  `splice`, `sort`, `reverse`, `fill`, `copyWithin`) is not called on a
+  value reached from a source, an equation, props or a context: only `:=`
+  and `guess` write a source (07 decision 20), and an in-place change tells
+  no reader — a store drops it outright (Solid's
+  `STORE_WRITE_OUTSIDE_SETTER`, a dev-only warning). In imperative scope
+  write the changed value (`xs := v => [...v, x]`, W-6); elsewhere compute
+  a changed copy (`xs.toSorted()`). `MUTATING_METHOD` (static). A `Map`'s
+  or `Set`'s methods (`set`, `add`, `delete`, `clear`) are not checked:
+  without types they are as often a record of actions (S-region-7). A plain
+  function that mutates the value it is passed is out of reach. (Found by
+  #97: `store.users.push(2)` compiled and the click did nothing.)
 - **W-2 (No writes in reactive scope).** Reactive scope has no statement
   position; a bare `x := e` there (without `source`) is a parse error, not a
   semantic one.

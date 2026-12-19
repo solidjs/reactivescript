@@ -15,6 +15,9 @@
 
 **Fixed**
 
+- `"\n"`, `"\t"`, `\x41`, `\u{1F30D}` and JavaScript's other escapes in string and template literals lost their
+  backslash and became the letter (`"a\nb"` showed `anb`). They are cooked as JavaScript does; a legacy numeric escape
+  or an escape that is not a Unicode scalar is a parse error (07 §3, #73, S-surface-escapes).
 - `affects` on a keyed or structured source that takes a guess threw `INVALID_AFFECTS_TARGET` in a dev build, so the
   action never reached its `await`, and did nothing in a production build, so `pending?` stayed false (#50,
   S-affects-keyed).
@@ -28,6 +31,9 @@
 
 **New**
 
+- `MUTATING_METHOD` (W-1a): `push`, `pop`, `shift`, `unshift`, `splice`, `sort`, `reverse`, `fill` or `copyWithin` on a
+  value reached from a source, an equation, props or a context is refused. `store.users.push(2)` compiled, and Solid
+  dropped the write, warning only in a dev build (#97). Write `store.users := us => [...us, 2]` (W-6).
 - `ARGUMENT_COUNT` (AC-1f): a call of an action declared in the module with another number of arguments than its
   parameters is refused.
 - `props` in a component declared without props (`component C()`) is `UNBOUND` (RG-4b); it read `undefined`.

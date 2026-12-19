@@ -548,36 +548,49 @@ function parsePostfix(c: Cursor): Expr {
     } else return e;
   }
 }
-/** The text an escape in a string or template literal stands for, as JavaScript reads it; the cursor is just past the
- *  `\\` (#73). An escape JavaScript would refuse keeps its character; a lone surrogate is U+FFFD (as the crate's). */
-function escape(c: Cursor): string {
-  if (c.eof()) return "";
-  const e = c.peek(); c.i++;
-  const hex = (n: number) => { const h = c.src.slice(c.i, c.i + n); if (h.length !== n || !/^[0-9a-fA-F]+$/.test(h)) return undefined; c.i += n; return parseInt(h, 16); };
-  const unit = () => {
-    if (c.peek() !== "{") return hex(4);
-    const n = c.src.indexOf("}", c.i); const h = n < 0 ? "" : c.src.slice(c.i + 1, n);
-    if (!/^[0-9a-fA-F]+$/.test(h) || parseInt(h, 16) > 0x10ffff) return undefined;
-    c.i = n + 1; return parseInt(h, 16);
+/** A quoted string or template's cooked escape (07 §3). */
+function stringEscape(c: Cursor): string {
+  c.i++; // backslash
+  if (c.eof()) c.fail("unterminated string escape");
+  const ch = c.peek(); c.i++;
+  const hex = (count: number) => {
+    const digits = c.src.slice(c.i, c.i + count);
+    if (digits.length !== count || !/^[0-9a-f]+$/i.test(digits)) c.fail("expected hex digits in string escape");
+    c.i += count;
+    return parseInt(digits, 16);
   };
-  const char = (v: number) => v >= 0xd800 && v <= 0xdfff ? "\uFFFD" : String.fromCodePoint(v);
-  switch (e) {
-    case "n": return "\n"; case "t": return "\t"; case "r": return "\r"; case "b": return "\b"; case "f": return "\f"; case "v": return "\v";
-    case "\r": if (c.peek() === "\n") c.i++; return "";
+  switch (ch) {
+    case "n": return "\n";
+    case "r": return "\r";
+    case "t": return "\t";
+    case "b": return "\b";
+    case "f": return "\f";
+    case "v": return "\v";
+    case "\r": c.eat("\n"); return "";
     case "\n": case "\u2028": case "\u2029": return "";
-    case "x": { const v = hex(2); return v === undefined ? "x" : char(v); }
+    case "x": return String.fromCharCode(hex(2));
     case "u": {
-      const hi = unit(); if (hi === undefined) return "u";
-      if (hi >= 0xd800 && hi <= 0xdbff && c.src.startsWith("\\u", c.i)) {   // a surrogate pair written as two escapes is one character
-        const save = c.i; c.i += 2; const lo = unit();
-        if (lo !== undefined && lo >= 0xdc00 && lo <= 0xdfff) return String.fromCodePoint(0x10000 + ((hi - 0xd800) << 10) + (lo - 0xdc00));
-        c.i = save;
+      let cp: number;
+      if (c.eat("{")) {
+        const digits = /^[0-9a-f]+/i.exec(c.src.slice(c.i))?.[0];
+        if (!digits) c.fail("expected hex digits in string escape");
+        c.i += digits.length; c.expect("}");
+        cp = parseInt(digits, 16);
+      } else {
+        cp = hex(4);
+        if (cp >= 0xd800 && cp <= 0xdbff && c.eat("\\u")) {
+          const low = hex(4);
+          if (low < 0xdc00 || low > 0xdfff) c.fail("invalid Unicode scalar in string escape");
+          cp = 0x10000 + ((cp - 0xd800) << 10) + low - 0xdc00;
+        }
       }
-      return char(hi);
+      if (cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) c.fail("invalid Unicode scalar in string escape");
+      return String.fromCodePoint(cp);
     }
-    case "0": if (!/[0-9]/.test(c.peek())) return "\0"; return e;
-    default: return e;
+    case "0": if (!/^[0-9]$/.test(c.peek())) return "\0";
   }
+  if (/^[0-9]$/.test(ch)) c.fail("legacy numeric string escape");
+  return ch;
 }
 function parsePrimary(c: Cursor): Expr {
   c.ws();
@@ -598,14 +611,18 @@ function parsePrimary(c: Cursor): Expr {
     c.i++; const parts: (string | Expr)[] = []; let s = "";
     while (!c.eof() && c.peek() !== "`") {
       if (c.startsWith("${")) { c.i += 2; if (s) parts.push(s); s = ""; c.ws(); parts.push(parseExpr(c)); c.ws(); c.expect("}"); continue; }
-      if (c.peek() === "\\") { c.i++; s += escape(c); continue; }
-      s += c.peek(); c.i++;
+      if (c.peek() === "\\") s += stringEscape(c);
+      else if (c.eat("\r")) { c.eat("\n"); s += "\n"; }
+      else { s += c.peek(); c.i++; }
     }
     c.expect("`"); if (s || !parts.length) parts.push(s); return { k: "tpl", parts };
   }
   if (ch === '"' || ch === "'") {
     c.i++; let s = "";
-    while (!c.eof() && c.peek() !== ch) { if (c.peek() === "\\") { c.i++; s += escape(c); continue; } s += c.peek(); c.i++; }
+    while (!c.eof() && c.peek() !== ch) {
+      if (c.peek() === "\\") s += stringEscape(c);
+      else { s += c.peek(); c.i++; }
+    }
     c.expect(ch); return { k: "lit", v: s };
   }
   const num = /^\d[\d_]*(\.\d+)?/.exec(c.src.slice(c.i));

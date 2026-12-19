@@ -722,6 +722,27 @@ export default component App() {
 }
 ```
 
+### MUTATING_METHOD
+
+Only `:=` and `guess` write a source (W-1a). `push`, `pop`, `shift`, `unshift`, `splice`, `sort`, `reverse`, `fill`
+and `copyWithin` change an array in place, where no reader sees the change; a store drops it (Solid warns only in a dev
+build), so the click does nothing. Write the changed value, functionally so it composes with other writes (W-6). In an
+equation, compute a changed copy (`xs.toSorted()`, `xs.toSpliced(…)`, `[...xs, x]`).
+
+```rx before
+export default component App() {
+  source store := { users: [1] }
+  <button onClick={() => { store.users.push(2) }}>{len(store.users)}</button>
+}
+```
+
+```rx after
+export default component App() {
+  source store := { users: [1] }
+  <button onClick={() => { store.users := us => [...us, 2] }}>{len(store.users)}</button>
+}
+```
+
 ### IO_IN_FN
 
 A `fn` is pure by definition (R-io-2). Code that calls io is an `action`, or the io call moves into the handler.
