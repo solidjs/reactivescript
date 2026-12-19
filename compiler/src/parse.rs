@@ -822,6 +822,63 @@ fn destructuring_ahead(c: &Cursor) -> bool {
     let t = rest.trim_start_matches([' ', '\t']);
     t.starts_with('=') && !t.starts_with("==") && !t.starts_with("=>")
 }
+/// The text an escape in a string or template literal stands for, as JavaScript reads it; the cursor is just past the
+/// `\` (#73). An escape JavaScript would refuse keeps its character.
+fn escape(c: &mut Cursor) -> String {
+    if c.eof() {
+        return String::new();
+    }
+    let e = c.peek();
+    c.bump();
+    let hex = |c: &mut Cursor, n: usize| -> Option<u32> {
+        let h = c.rest().get(..n).filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))?;
+        let v = u32::from_str_radix(h, 16).ok()?;
+        c.i += n;
+        Some(v)
+    };
+    let unit = |c: &mut Cursor| -> Option<u32> {
+        if c.starts_with("{") {
+            let n = c.rest().find('}')?;
+            let v = u32::from_str_radix(c.rest().get(1..n).filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))?, 16).ok().filter(|v| *v <= 0x10FFFF)?;
+            c.i += n + 1;
+            Some(v)
+        } else {
+            hex(c, 4)
+        }
+    };
+    match e {
+        'n' => "\n".into(),
+        't' => "\t".into(),
+        'r' => "\r".into(),
+        'b' => "\u{8}".into(),
+        'f' => "\u{c}".into(),
+        'v' => "\u{b}".into(),
+        '0' if !c.peek().is_ascii_digit() => "\0".into(),
+        '\r' => {
+            c.eat("\n");
+            String::new()
+        }
+        '\n' | '\u{2028}' | '\u{2029}' => String::new(),
+        'x' => hex(c, 2).and_then(char::from_u32).map_or_else(|| "x".into(), |v| v.to_string()),
+        'u' => match unit(c) {
+            // a surrogate pair written as two escapes is one character
+            Some(hi @ 0xD800..=0xDBFF) if c.starts_with("\\u") => {
+                let save = c.i;
+                c.i += 2;
+                match unit(c) {
+                    Some(lo @ 0xDC00..=0xDFFF) => char::from_u32(0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00)).unwrap_or('\u{FFFD}').to_string(),
+                    _ => {
+                        c.i = save;
+                        '\u{FFFD}'.to_string()
+                    }
+                }
+            }
+            Some(v) => char::from_u32(v).unwrap_or('\u{FFFD}').to_string(),
+            None => "u".into(),
+        },
+        other => other.to_string(),
+    }
+}
 /// RG-4b: `{ a, b } = e` is one equation per name, each a projection of `e` that keeps updating.
 fn parse_destructuring_decl(c: &mut Cursor) -> R<Vec<Decl>> {
     let (line, start) = (c.line(), c.i);
@@ -1736,10 +1793,10 @@ fn parse_primary(c: &mut Cursor) -> R<Expr> {
             }
             if c.peek() == '\\' {
                 c.bump();
+                s.push_str(&escape(c));
+                continue;
             }
-            if !c.eof() {
-                s.push(c.peek());
-            }
+            s.push(c.peek());
             c.bump();
         }
         c.expect("`")?;
@@ -1754,10 +1811,10 @@ fn parse_primary(c: &mut Cursor) -> R<Expr> {
         while !c.eof() && c.peek() != ch {
             if c.peek() == '\\' {
                 c.bump();
+                s.push_str(&escape(c));
+                continue;
             }
-            if !c.eof() {
-                s.push(c.peek());
-            }
+            s.push(c.peek());
             c.bump();
         }
         c.expect(&ch.to_string())?;

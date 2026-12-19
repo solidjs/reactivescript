@@ -548,6 +548,37 @@ function parsePostfix(c: Cursor): Expr {
     } else return e;
   }
 }
+/** The text an escape in a string or template literal stands for, as JavaScript reads it; the cursor is just past the
+ *  `\\` (#73). An escape JavaScript would refuse keeps its character; a lone surrogate is U+FFFD (as the crate's). */
+function escape(c: Cursor): string {
+  if (c.eof()) return "";
+  const e = c.peek(); c.i++;
+  const hex = (n: number) => { const h = c.src.slice(c.i, c.i + n); if (h.length !== n || !/^[0-9a-fA-F]+$/.test(h)) return undefined; c.i += n; return parseInt(h, 16); };
+  const unit = () => {
+    if (c.peek() !== "{") return hex(4);
+    const n = c.src.indexOf("}", c.i); const h = n < 0 ? "" : c.src.slice(c.i + 1, n);
+    if (!/^[0-9a-fA-F]+$/.test(h) || parseInt(h, 16) > 0x10ffff) return undefined;
+    c.i = n + 1; return parseInt(h, 16);
+  };
+  const char = (v: number) => v >= 0xd800 && v <= 0xdfff ? "\uFFFD" : String.fromCodePoint(v);
+  switch (e) {
+    case "n": return "\n"; case "t": return "\t"; case "r": return "\r"; case "b": return "\b"; case "f": return "\f"; case "v": return "\v";
+    case "\r": if (c.peek() === "\n") c.i++; return "";
+    case "\n": case "\u2028": case "\u2029": return "";
+    case "x": { const v = hex(2); return v === undefined ? "x" : char(v); }
+    case "u": {
+      const hi = unit(); if (hi === undefined) return "u";
+      if (hi >= 0xd800 && hi <= 0xdbff && c.src.startsWith("\\u", c.i)) {   // a surrogate pair written as two escapes is one character
+        const save = c.i; c.i += 2; const lo = unit();
+        if (lo !== undefined && lo >= 0xdc00 && lo <= 0xdfff) return String.fromCodePoint(0x10000 + ((hi - 0xd800) << 10) + (lo - 0xdc00));
+        c.i = save;
+      }
+      return char(hi);
+    }
+    case "0": if (!/[0-9]/.test(c.peek())) return "\0"; return e;
+    default: return e;
+  }
+}
 function parsePrimary(c: Cursor): Expr {
   c.ws();
   if (/^<style\b/.test(c.src.slice(c.i))) {                           // 07 CSS-5: a stylesheet as a value — its class map
@@ -567,14 +598,14 @@ function parsePrimary(c: Cursor): Expr {
     c.i++; const parts: (string | Expr)[] = []; let s = "";
     while (!c.eof() && c.peek() !== "`") {
       if (c.startsWith("${")) { c.i += 2; if (s) parts.push(s); s = ""; c.ws(); parts.push(parseExpr(c)); c.ws(); c.expect("}"); continue; }
-      if (c.peek() === "\\") c.i++;
+      if (c.peek() === "\\") { c.i++; s += escape(c); continue; }
       s += c.peek(); c.i++;
     }
     c.expect("`"); if (s || !parts.length) parts.push(s); return { k: "tpl", parts };
   }
   if (ch === '"' || ch === "'") {
     c.i++; let s = "";
-    while (!c.eof() && c.peek() !== ch) { if (c.peek() === "\\") { c.i++; } s += c.peek(); c.i++; }
+    while (!c.eof() && c.peek() !== ch) { if (c.peek() === "\\") { c.i++; s += escape(c); continue; } s += c.peek(); c.i++; }
     c.expect(ch); return { k: "lit", v: s };
   }
   const num = /^\d[\d_]*(\.\d+)?/.exec(c.src.slice(c.i));
