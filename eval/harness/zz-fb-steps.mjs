@@ -227,7 +227,7 @@ async function session(browser, url, seed, steps, log, others = false, limit = f
         if (!detail.includes(`#${x.id} ${x.title}`) && (!failed || detail.includes(`#${x.id} `))) note("two views", `card "${x.text}", detail "${detail.slice(0, 80)}"`);
         const prog = await text("progress"); const m = prog && prog.match(/^(\d+)\/(\d+) done$/);
         const list = await text("checklist");
-        if (m && list && !/loading|error/.test(list) && (Number(m[1]) !== x.done || Number(m[2]) !== x.total)) note("count", `card "${x.text}", progress "${prog}"`);
+        if (m && list && !/loading|error/.test(list) && (Number(m[1]) !== x.done || Number(m[2]) !== x.total)) (process.env.NOCOUNT || note("count", `card "${x.text}", progress "${prog}"`));
       }
     }
     if (!settled || lateVisit || !COLS.every(col => b[col])) return;
@@ -350,13 +350,14 @@ async function session(browser, url, seed, steps, log, others = false, limit = f
       if (keys.length && r() < 0.4) await answerOne(keys); else await move().catch(e => { trail.push(`(move failed: ${e.message.split("\n")[0].slice(0, 80)})`); });
       await track();
       await everyFrame((await pending()).length === 0);
-      { const cols = {}; for (const c of COLS) cols[c] = (await page.locator(`[data-testid="col-${c}"] ${sel("card")}`).allTextContents().catch(() => [])).map(norm); console.log(`[${s}] ${trail.slice(-2).join(" ; ")}\n     todo ${JSON.stringify(cols.todo)} doing ${JSON.stringify(cols.doing)} done ${JSON.stringify(cols.done)}\n     air ${JSON.stringify(await pending())} heads ${JSON.stringify(await Promise.all(COLS.map(c => page.locator(`[data-testid="head-${c}"]`).first().textContent({ timeout: 100 }).catch(() => "-"))))} dbg ${await page.locator(`[data-testid="dbg"]`).textContent({ timeout: 100 }).catch(() => '-')} srv ${JSON.stringify(Object.fromEntries(COLS.map(c => [c, srv.cols[c].map(x => x.id)])))}`); }
+      { const cols = {}; for (const c of COLS) cols[c] = (await page.locator(`[data-testid="col-${c}"] ${sel("card")}`).allTextContents().catch(() => [])).map(norm); console.log(`[${s}] ${trail.slice(-2).join(" ; ")}\n     todo ${JSON.stringify(cols.todo)} doing ${JSON.stringify(cols.doing)} done ${JSON.stringify(cols.done)}\n     air ${JSON.stringify(await pending())} heads ${JSON.stringify(await Promise.all(COLS.map(c => page.locator(`[data-testid="head-${c}"]`).first().textContent({ timeout: 100 }).catch(() => "-"))))} dbg ${await page.locator(`[data-testid="dbg"]`).textContent({ timeout: 100 }).catch(() => '-')} srv ${JSON.stringify(Object.fromEntries(COLS.map(c => [c, srv.cols[c].map(x => x.id)])))}\n     detail ${JSON.stringify(((await page.locator(`[data-testid="detail"]`).first().textContent({ timeout: 100 }).catch(() => '-')) || '').replace(/\s+/g,' ').slice(0,200))}`); }
     }
     for (let guard = 0; !found.length && guard < 200; guard++) {
       await track();
       const keys = await pending();
       if (!keys.length) break;
       await answerOne(keys); await track(); await everyFrame((await pending()).length === 0);
+      console.log(`[drain] ${trail.slice(-1)} air ${JSON.stringify(await pending())}\n     detail ${JSON.stringify(((await page.locator(`[data-testid="detail"]`).first().textContent({ timeout: 100 }).catch(() => '-')) || '').replace(/\s+/g,' ').slice(0,200))}`);
     }
     if (errors.length && !found.length) note("page error", errors[0].slice(0, 120));
   } finally { await page.close(); }
