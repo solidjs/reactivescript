@@ -29,6 +29,6 @@ Ryan, 2026-12-18: run on Solid main, and don't publish. He picked "board only, a
 - **Solid bug, rx-opus-4 limit seed 8 (card 2's heading over card 4's checklist).** The checklist is re-asked after a toggle while a move is still out. The selection then goes to `null` and to card 2. The checklist shows that it is loading card 2, and when that fetch fails it shows card 4's list again instead of the error. A plain-Solid browser copy of the app (`trace/sol3`, not kept) goes back the same way and says the card can't be found. The plain-Solid jsdom repro is `repro/failed-fetch-brings-back-previous-list.spec.tsx`, with the draft issue in `repro/issue-failed-fetch-previous-list.md`.
 - **Not traced yet:**
   - rx-opus-2 limit seed 19 (count tear);
-  - rx-opus-3 seed 16 (placeholders left at rest).
+  - rx-opus-3 seed 16 (placeholders left at rest). The screen disagrees with itself at rest: the checklist rows still show "docs 5 (adding…)" and "ship 6 (adding…)", but the progress line under them, which reads the same store, says "0/3 done". The rows list stays stale while the store is right, the same family as the first bug. It is not reduced yet; recheck it once that bug is fixed.
 
   These will be rechecked once the bugs above are fixed.
