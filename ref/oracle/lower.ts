@@ -554,7 +554,7 @@ export class Oracle {
             return;
           }
           if (path.length === 0) b.set(v);
-          else b.setPath((d: any) => { let o = d; for (const k of path.slice(0, -1)) o = o[k]; o[path[path.length - 1]] = v; });
+          else b.setPath((d: any) => { let o = d; for (const k of path.slice(0, -1)) o = o[k]; const last = path[path.length - 1]; o[last] = typeof v === "function" ? (v as (x: unknown) => unknown)(o[last]) : v; });   // W-6 per key
           return;
         }
         throw new Error(`W-1: write to non-source ${s.target.name}`);
