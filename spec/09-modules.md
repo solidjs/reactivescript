@@ -175,7 +175,16 @@ export component Save(props: { v: unrendered action go catches(nothing) })
 - **MO-8c.** A JS import, relative (`./util.js`) or a package's, stays an
   ES import in the compiled module, for the bundler to resolve; no
   `package.json` `#imports` alias is needed. The one exception is `./api`,
-  which is the app's injected API (`createApp({ api })`, CP-4).
+  which is the app's injected API (`createApp({ api })`, CP-4). Every name
+  it imports is the module's export, whatever it is called: `import { fetch }
+  from "./lib.js"` is `lib.js`'s `fetch`, not the language's (#74). Only the
+  scenario prelude, `./prelude`, binds the built-ins and `log` (11 CP-4b).
+- **MO-8d.** An `export type` in a JS module's `.d.rx` binds no value. Its
+  name (including a local alias) appears in the type projection, but not in
+  the emitted JS import or runtime bindings; an import with only such names
+  does not load the JS module (#78). The compiler does not read TypeScript
+  types or infer which imports are types from their uses: declare type
+  exports in `.d.rx` to erase them. No `import type` form is needed.
 
 ## MO-9 — A signature read in place of its module
 

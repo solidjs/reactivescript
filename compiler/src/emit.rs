@@ -283,6 +283,17 @@ impl<'p> Gen<'p> {
     fn js_import(&self, from: &str) -> bool {
         !from.starts_with('.') || (self.by_source && !from.ends_with("/api"))
     }
+    /// A name a JS import binds to the module's own export (MO-8): every name a real import names, whatever it is called
+    /// (`import { fetch } from "./lib.js"` is lib.js's `fetch`, #74). Only the scenario prelude's (`./prelude`) built-ins
+    /// and `log` are the language's (`__B`, CP-4b).
+    fn real_import(&self, from: &str, name: &str) -> bool {
+        self.js_import(from) && !(from.ends_with("/prelude") && (builtin(name) || name == "log"))
+    }
+    /// MO-8d: a name the import's `.d.rx` declares `export type` binds no value: it is in neither the ES import nor the
+    /// module's bindings (#78).
+    fn js_type(&self, declared: &Option<String>, name: &str) -> bool {
+        declared.as_ref().and_then(|dp| self.set.declarations.get(dp)).is_some_and(|ds| ds.iter().any(|y| matches!(y, JsDecl::Type { .. }) && y.name() == name))
+    }
     fn new(u: Usage, set: &'p ModuleSet) -> Self {
         Gen {
             u,
@@ -366,11 +377,8 @@ impl<'p> Gen<'p> {
         }
         // a package's JS (`@solidjs/web/server-functions`): a real import at module level, where a hoisted server fn's wrappers are
         for d in decls {
-            if let Decl::Import { resolved: None, from, names, .. } = d {
-                if !self.js_import(from) {
-                    continue;
-                }
-                let ns: Vec<(String, String)> = names.iter().filter(|n| !builtin(&n.name) && n.name != "log").map(|n| (n.name.clone(), format!("w${}", n.alias))).collect();
+            if let Decl::Import { resolved: None, from, names, declared, .. } = d {
+                let ns: Vec<(String, String)> = names.iter().filter(|n| self.real_import(from, &n.name) && !self.js_type(declared, &n.name)).map(|n| (n.name.clone(), format!("w${}", n.alias))).collect();
                 if !ns.is_empty() {
                     self.top.push(S::ImportNamed(ns, from.clone()));
                 }
@@ -390,7 +398,7 @@ impl<'p> Gen<'p> {
             ExprKind::ServerFn { params, body, .. } => self.server_hoist(name, params, body, true),
             ExprKind::Call { f, args } if matches!(&f.k, ExprKind::Id(_)) => {
                 let ExprKind::Id(fname) = &f.k else { unreachable!() };
-                let found = self.mod_decls.iter().any(|d| matches!(d, Decl::Import { resolved: None, from, names, .. } if self.js_import(from) && names.iter().any(|n| &n.alias == fname)));
+                let found = self.mod_decls.iter().any(|d| matches!(d, Decl::Import { resolved: None, from, names, .. } if names.iter().any(|n| &n.alias == fname && self.real_import(from, &n.name))));
                 if !found {
                     return fail(format!("{name}: a server fn's wrapper is a package's function (here, {fname})"));
                 }
@@ -426,13 +434,16 @@ impl<'p> Gen<'p> {
         let decls = self.mod_decls;
         for x in decls {
             match x {
-                Decl::Import { resolved: None, names, from, declared_errors, .. } => {
+                Decl::Import { resolved: None, names, from, declared, declared_errors, .. } => {
                     for n in names {
-                        if n.name == "log" || builtin(&n.name) {
+                        if self.js_type(declared, &n.name) {
                             continue;
                         }
-                        if self.js_import(from) {
+                        if self.real_import(from, &n.name) {
                             self.set(env, &n.alias, val(format!("w${}", n.alias)));
+                            continue;
+                        }
+                        if n.name == "log" || builtin(&n.name) {
                             continue;
                         }
                         self.set(env, &n.alias, val(mg(&n.alias)));
@@ -635,6 +646,9 @@ impl<'p> Gen<'p> {
                     for n in names {
                         // MO-10a: a declared primitive
                         let x = declared.as_ref().and_then(|dp| self.set.declarations.get(dp)).and_then(|ds| ds.iter().find(|y| y.name() == n.name));
+                        if matches!(x, Some(JsDecl::Type { .. })) {
+                            continue;
+                        }
                         if let Some(JsDecl::Fn { params, refs, shape, instantiates: true, .. }) = x {
                             let mut b = bind(Kind::Jfn, mg(&n.alias));
                             b.f = Some(FnRef { params: params.iter().enumerate().map(|(i, p)| (p.clone(), refs.get(i).copied().unwrap_or(false))).collect(), decl: None });
@@ -684,11 +698,14 @@ impl<'p> Gen<'p> {
             }
         }
         for d in decls {
-            let Decl::Import { resolved: None, names, from, declared_errors, .. } = d else { continue };
+            let Decl::Import { resolved: None, names, from, declared, declared_errors, .. } = d else { continue };
             let n0 = out.len();
             for n in names {
                 let (name, alias) = (&n.name, &n.alias);
-                let v = if self.js_import(from) && !builtin(name) && name != "log" {
+                if self.js_type(declared, name) {
+                    continue;
+                }
+                let v = if self.real_import(from, name) {
                     id(format!("w${alias}"))
                 } else if name == "log" {
                     dot(id("__B"), "log")

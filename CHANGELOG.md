@@ -15,6 +15,11 @@
 
 **Fixed**
 
+- A JS import named like a built-in (`import { fetch } from "./lib.js"`, also `map`, `filter`, `len`, `str`, `sum`,
+  `every`, `indexOf`, `fail`, `log`, with or without an alias) was bound to the scenario prelude's function instead of
+  the module's export. It is the import now; only `./prelude` binds the built-ins (MO-8c, #74).
+- A name a JS module's `.d.rx` declares `export type` compiled to a value import, and the bundle failed with
+  `MISSING_EXPORT`. It binds nothing now, and an import of only types does not load the module (MO-8d, #78).
 - `"\n"`, `"\t"`, `\x41`, `\u{1F30D}` and JavaScript's other escapes in string and template literals lost their
   backslash and became the letter (`"a\nb"` showed `anb`). They are cooked as JavaScript does; a legacy numeric escape
   or an escape that is not a Unicode scalar is a parse error (07 §3, #73, S-surface-escapes).
