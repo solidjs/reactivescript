@@ -94,9 +94,16 @@ Function application `f(e…)` covers both language functions and FFI imports;
 - **E-2 (Lifting).** Every expression in reactive scope denotes an equation. A
   constant is an equation with no inputs. `op(e₁…eₙ)` and `f(e₁…eₙ)` for pure
   `f` are equations whose inputs are the union of their arguments' inputs.
-- **E-3 (Demand).** An equation's body is evaluated only when a reader, an
-  effect's compute half, or another demanded equation reaches it in the current
-  instant. Unreached equations have no observable cost or effect.
+- **E-3 (Eager).** [ruled 2026-12-19, Ryan: Solid's default] An equation is
+  evaluated eagerly, as Solid's `createMemo` is: when it is declared and
+  whenever an input changes, whether or not anything reads it. An equation
+  nothing reads still takes part in holds: a value derived from a held change
+  joins that change (H-3), so a write it also depends on waits with it (#76).
+  An arm that isn't taken is still not evaluated (E-11). (Until 2026-12-19
+  this rule said an unreached equation has no observable cost or effect,
+  which described lazy evaluation the lowering never did. E-5's `peek`
+  note, E-8, P-6 and the interpreter in `ref/src/runtime.ts` still describe
+  that demand model; they follow in a change of their own.)
 - **E-4 (Initializer is an assignment).** A source is declared with `:=`:
   `source x := e` assigns `x` the value of `e` once, in the instant the
   declaration is reached, and `e`'s inputs do not become inputs of `x`. The
@@ -330,7 +337,9 @@ Function application `f(e…)` covers both language functions and FFI imports;
   runs in call order as one instant. Its use is keeping a write out of
   another write's hold: `B`'s writes are a new change, which commits on its
   own unless it joins a hold the way any later change does (H-2, D-8; a
-  write to a held slot, or a reader of both). So `onFlush(() => { open :=
+  write to a held slot, or an equation over both, read or not — a view
+  expression that reads both directly is served the committed value and
+  does not join, H-3; #77). So `onFlush(() => { open :=
   false }); page := 2` closes a menu now while the page loads (S-flush-1),
   where `open := false; page := 2` is one instant and waits for it (W-3).
   A write in `B` lands after the run's own writes; writing one slot in
@@ -370,8 +379,7 @@ An instant proceeds in three phases and no phase overlaps another:
    unchanged (W-4). The run ends.
 2. **Settle.** Let `Δ` be the set of written sources. The instant's **cone** is
    every equation and reader reachable from `Δ` through the input relation.
-   Every demanded equation in the cone (E-3: demanded by a reader or an
-   effect's compute half) is re-evaluated against `σ' = σ[Δ ↦ v]`, in a
+   Every equation in the cone (E-3: eager, read or not) is re-evaluated against `σ' = σ[Δ ↦ v]`, in a
    topological order of the input relation (C-1 guarantees one exists). An
    equation whose re-evaluation yields an equal value is cut (E-6): its
    dependents are not in the cone through it.

@@ -43,8 +43,9 @@ Solid: `createEffect(compute, apply)`; an apply half with no inputs is `onSettle
 
 A position in a **view** (V-5) whose value is shown. Only readers hold (V-7) and
 only readers reach boundaries (V-10). An equation counts only through the
-readers that reach it; an effect, a snapshot read (V-11), or an unread equation
-is never a reader.
+readers that reach it; an effect, a snapshot read (V-11), or an equation is
+never a reader. An equation is still evaluated whether or not it is read (02
+E-3), so one nothing reads joins holds through what it derives from (H-3).
 
 Solid: a render effect.
 
