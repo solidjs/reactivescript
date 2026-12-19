@@ -1,0 +1,7 @@
+I built the sprint board in Foldkit 0.170, with separate files for the board page, the archive page and the shared logic, plus `main.ts`. Every edit (move, rename, add card, archive, toggle, add item, restore) shows on screen at once while the server call is out, and is undone if the server declines it. Each page and each load is numbered, so a slow answer from an earlier load, or from a page you've left, is ignored; `./check` passes and `./test` passes 26/26.
+
+The things I was unsure about:
+- **Reloading after a decline:** when the server declines an edit, the app quietly reloads the affected columns, checklist or archive list. Old data stays on screen while it reloads, so nothing flickers. It does not reload after accepted edits.
+- **Counting the "(adding…)" card:** a card still being added counts in the To do heading.
+- **Disabled buttons:** `add-card` is disabled until To do has loaded, and `add-item` until the checklist has loaded. A `left`/`right` button is also disabled when the column it points to isn't loaded.
+- **Errors after switching cards:** if an edit to a card fails after you've selected another card, its rename or item error isn't shown in the new card's detail.

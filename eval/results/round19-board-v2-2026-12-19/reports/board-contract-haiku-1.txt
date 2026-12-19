@@ -1,0 +1,8 @@
+I built the sprint board in Exact: `app.contract` is the view and `app.ts` the data module, and all 26 visible tests pass after the last change. `./check` is clean with no warnings, and I used 4 of the 15 `./check`/`./test` runs. Writes are queued per mutation and each reply rolls back the optimistic change on a decline. I did not run the hidden tests or the other platforms.
+
+Things I was unsure about:
+- Clicking the already-open tab resets that page's state, which I read as "leaving" it; the brief does not say whether that should happen.
+- Writes are ignored while a column is still loading, rather than queued.
+- I set `appearance="none"` on the header to clear the navigation-bar warning, which draws the header in the page on iOS too.
+
+I left `.prompt`, `BRIEF.md` and `src/` untouched.

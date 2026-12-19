@@ -1,0 +1,3 @@
+I built the sprint board in `/tmp/claude-0/runs/r19/board-xstate-haiku-3/src`: `App.tsx` (default export, a tab machine), `boardMachine.ts`, `archiveMachine.ts`, `requests.ts` (one spawned request actor per server call, reporting back by op id), and the `BoardPage.tsx` and `ArchivePage.tsx` views. `./check` passes and all 26 visible tests pass (`./test` used 4 of its 15 runs, `./check` 4).
+
+Unsure: the hidden tests may read the brief's button names as testids or locate them differently than I assumed, and I never re-fetch after writes, so changes by other users only show on reopen. The only real-time behaviour is the optimistic updates and reverts.

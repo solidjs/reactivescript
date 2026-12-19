@@ -1,0 +1,3 @@
+The sprint board is built in `/tmp/claude-0/runs/r19/board-rx-haiku-6/src/main.rx`. It passes `./check` and all 26 visible tests, using 7 of the 15 check/test runs. It has two pages behind tabs, column and archive stores with guesses and re-asks, and error and retry regions.
+
+I'm unsure about the hidden tests. I assumed every named button needs a `data-testid` equal to its label, which is what made the move, toggle and restore tests pass. The title is trimmed on add and rename, and when a neighbouring column's read fails, the move buttons that depend on it are hidden. The browser console also shows one 404, which I did not trace.

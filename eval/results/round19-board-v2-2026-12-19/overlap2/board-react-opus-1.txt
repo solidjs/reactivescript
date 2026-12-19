@@ -1,0 +1,14 @@
+✗ a later move declined after an earlier one was accepted puts the card where the earlier one put it
+    while the re-asks of the declined moveCard:2,done,1 were out, the screen was neither as before nor settled.
+✓ one of two moves declined puts back only its card
+✓ a move into To do while a card is being added there keeps both
+--
+✗ two renames, the later declined after the earlier was accepted: the earlier title stays
+    while the re-asks of the declined renameCard:2,Fix auth were out, the screen was neither as before nor settled.
+✓ archiving a card whose rename is out keeps it off the board when the rename lands
+✓ a declined archive of a card whose rename is out brings it back with the new title
+--
+✗ a restore declined after another was accepted brings back only its row
+    expected [archived-card] rows ["#9 Spike"], got ["#8 Old idea","#9 Spike"]
+
+23/26 passed

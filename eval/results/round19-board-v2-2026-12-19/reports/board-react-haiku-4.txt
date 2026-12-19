@@ -1,0 +1,7 @@
+Built the sprint board in React 19 and TypeScript under `/tmp/claude-0/runs/r19/board-react-haiku-4/src/`: `App.tsx` (default export, tabs), `BoardPage.tsx`, `ArchivePage.tsx`, and `board.ts` (pure state helpers). `./check` passes and all 26 visible tests pass in `./test`. I used 6 of the 15 check/test runs.
+
+Unsure points:
+- The harness finds row buttons by `data-testid` equal to the label (`left`, `right`, `up`, `down`, `toggle`, `restore`), and compares row text exactly, so buttons sit beside the card text rather than inside it. I inferred this from failures, not from reading the harness.
+- Moves into, and adds to, a column that is still loading or has errored are disabled. The brief does not say this.
+- After a write the board does not re-fetch. Other people's changes show up only when the page is reopened, since the brief asks for loads on open and on retry only.
+- The 404 seen in the browser run is not from the app code and I did not chase it; it is likely a missing favicon.

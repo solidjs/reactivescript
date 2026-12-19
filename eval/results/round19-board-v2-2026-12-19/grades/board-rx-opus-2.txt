@@ -1,0 +1,14 @@
+== hidden
+45/45 passed
+== overlap
+✗ two renames, the later declined after the earlier was accepted: the earlier title stays
+25/26 passed
+== fuzz
+board-rx-opus-2: 0/20 seeds found a hole
+== limit
+3/3 passed
+== fuzz limit
+board-rx-opus-2: 1/20 seeds found a hole
+  (the server's Doing limit declined 4 move(s))
+  seed 19 step 24: count: card "#10 Bravo 1 · 0/0", progress "0/1 done"
+    other: #1 into Doing ; tab archive ; tab board ; add Bravo 1 ; fail fetchCards:done ; tab archive ; land fetchCards:todo ; land fetchCards:doing ; tab board ; land addCard:todo,Bravo 1 ; land fetchCards:todo ; up #10 ; select #10 ; rename Bravo ; land fetchChecklist:10 ; select #10 ; land fetchCards:doing ; select #10 ; rename Alpha ; up #1 ; land fetchArchived: ; add-item ship 2 ; left #3 ; u

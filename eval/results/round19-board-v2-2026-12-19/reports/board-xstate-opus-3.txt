@@ -1,0 +1,14 @@
+I built the sprint board in React 19 and XState v5, and both `./check` and `./test` pass, with all 26 visible tests passing; I used 3 of the 15 allowed runs.
+
+- **How it's built:** an app machine switches between the two pages, and each page runs its own machine, so leaving a page throws it away. Fetches run as `fromPromise` actors that are cancelled when you leave or change the selection, so late answers are ignored. Each write starts its own small actor that reports back to the page.
+- **Instant changes:** the screen shows the server's last data with every unanswered write applied on top in order. A declined write is simply dropped from that list, so it rolls back only itself even when several writes are in the air.
+- **Shared board:** once no writes are in the air, the app quietly re-loads the columns, the open checklist and the archive to pick up other people's changes. An answer that arrives while a write is still out is thrown away, and the next re-load replaces it.
+
+Things I was unsure about:
+- Up/down treats a card that is still "adding…" as a normal neighbour, so the index sent to `moveCard` can count a card the server doesn't have yet.
+- Rename and item errors only show on the card they belong to. If you select another card before the server declines, you won't see the error.
+- If a background re-load fails, the old data stays on screen with no message.
+- Moving a card into a column that hasn't loaded is disabled.
+- I added retry buttons for the checklist and the archive list, which the brief doesn't ask for.
+
+The code is in `/tmp/claude-0/runs/r19/board-xstate-opus-3/src`: `App.tsx`, `BoardPage.tsx`, `ArchivePage.tsx`, `boardMachine.ts`, `archiveMachine.ts`, `appMachine.ts`, `requests.ts`, `board.ts` and `styles.ts`.

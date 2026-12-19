@@ -1,0 +1,29 @@
+:root { --bg: #f6f7f9; --panel: #fff; --text: #1d2330; --muted: #6b7280; --line: #dfe3ea; --accent: #2f6fde; --error: #b42318; color-scheme: light dark; }
+@media (prefers-color-scheme: dark) { :root { --bg: #14171c; --panel: #1d2128; --text: #e6e8ec; --muted: #9aa3b0; --line: #2e333c; --accent: #6d9cf0; --error: #f97066; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+.app { max-width: 1200px; margin: 0 auto; padding: 16px; }
+.tabs { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
+.tabs button { border: 0; background: none; padding: 8px 14px; color: var(--muted); border-bottom: 2px solid transparent; cursor: pointer; font: inherit; }
+.tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+.layout { display: grid; grid-template-columns: 1fr 320px; gap: 16px; align-items: start; }
+@media (max-width: 800px) { .layout { grid-template-columns: 1fr; } }
+.columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 600px) { .columns { grid-template-columns: 1fr; } }
+.column, .detail, .archive-page { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+h1, h2, h3 { margin: 0 0 8px; font-size: 15px; }
+ul { list-style: none; margin: 0; padding: 0; }
+.cards li { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 6px; }
+.cards li.selected { border-color: var(--accent); }
+.card { text-align: left; border: 0; background: none; color: inherit; font: inherit; padding: 0; cursor: pointer; }
+.adding { opacity: .6; }
+.moves { display: flex; gap: 4px; }
+button { font: inherit; }
+.moves button, .rows button, form button, .detail > button { font-size: 12px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--text); cursor: pointer; }
+button:disabled { opacity: .4; cursor: not-allowed; }
+.rows li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; }
+form { display: flex; gap: 6px; margin: 8px 0; flex-wrap: wrap; }
+input { flex: 1; min-width: 0; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--text); font: inherit; }
+.muted { color: var(--muted); }
+.error { color: var(--error); margin: 6px 0; }
+.add-card .error { flex-basis: 100%; }

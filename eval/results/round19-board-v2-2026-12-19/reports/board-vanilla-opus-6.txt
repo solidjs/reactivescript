@@ -1,0 +1,9 @@
+I built the sprint board as a vanilla TypeScript app in `/tmp/claude-0/runs/r19/board-vanilla-opus-6/src/main.ts`, and it passes all 26 visible tests and `./check`. Each list (the columns, each checklist and the archive) is kept as what the server last returned plus an ordered list of the changes still waiting for a reply. If the server declines one change, only that change is undone, even when several are in flight. Replies that arrive late, or after the page they belong to was closed, are ignored.
+
+I was unsure about a few things the brief doesn't settle:
+- **Re-fetching:** the app never re-fetches after a change, so it doesn't pick up other people's edits until the board page is reopened.
+- **Column not loaded:** the left/right buttons and the add button are disabled while the column they would put a card into hasn't loaded.
+- **Card counts:** when a card's checklist loads, the card's `<done>/<total>` on the board is updated from that checklist.
+- **Rename input:** the title stays in the input after a rename rather than being cleared.
+
+I used 8 of the 15 `./check`/`./test` runs.

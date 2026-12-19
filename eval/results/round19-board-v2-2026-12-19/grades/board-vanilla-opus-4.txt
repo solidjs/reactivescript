@@ -1,0 +1,22 @@
+== hidden
+✗ two adds show both, each taking its own id
+44/45 passed
+== overlap
+26/26 passed
+== fuzz
+board-vanilla-opus-4: 1/20 seeds found a hole
+  seed 20 step 42: card count: card "#3 Review PR · 2/2", server 1/2 with 0 toggle(s) and 0 item add(s) of it in the air
+    add Bravo 1 ; land fetchCards:doing ; add Bravo 2 ; select #3 ; fail addCard:todo,Bravo 1 ; land fetchChecklist:3 ; land fetchCards:todo ; land fetchCards:done ; toggle 1 ; land addCard:todo,Bravo 2 ; land toggleItem:3,32,false ; fail fetchCards:todo ; add Delta 3 ; toggle 1 ; toggle 0 ; land fetchChecklist:3 ; left #3 ; up #3 ; add-item docs 4 ; toggle 0 ; select #1 ; rename Delta ; add-item 
+== limit
+3/3 passed
+== fuzz limit
+board-vanilla-opus-4: 4/20 seeds found a hole
+  (the server's Doing limit declined 3 move(s))
+  seed 4 step 41: heading: head-todo counts 6, the column shows 5 cards
+    fail fetchCards:todo ; retry-todo ; tab archive ; land fetchCards:todo ; tab board ; tab archive ; tab board ; land fetchCards:todo ; select #1 ; select #2 ; fail fetchArchived: ; land fetchChecklist:1 ; add-item docs 1 ; up #2 ; select #2 ; add Delta 2 ; up #1 ; land fetchCards:done ; select #2 ; tab archive ; tab board ; tab archive ; tab board ; add Alpha 3 ; other: #1 into Doing ; add Delt
+  seed 6 step 19: heading: head-todo counts 3, the column shows 2 cards
+    land fetchCards:doing ; land fetchCards:todo ; land fetchCards:done ; other: #1 into Doing ; add Bravo 1 ; select #5 ; land fetchChecklist:5 ; add-item qa 2 ; fail addItem:5,qa 2 ; land fetchChecklist:5 ; toggle 1 ; rename Alpha ; right #2 ; select #3 ; land fetchCards:done ; fail toggleItem:5,52,false ; select #4 ; fail moveCard:2,doing,2 ; land fetchCards:doing
+  seed 10 step 10: heading: head-todo counts 2, the column shows 1 cards
+    tab archive ; tab board ; land fetchCards:todo ; land fetchCards:done ; down #1 ; land fetchArchived: ; up #1 ; select #2 ; other: #1 into Doing ; land fetchCards:doing
+  seed 12 step 31: heading: head-todo counts 3, the column shows 2 cards
+    land fetchCards:doing ; land fetchCards:done ; select #5 ; rename Bravo ; add-item ship 1 ; right #4 ; fail fetchChecklist:5 ; fail renameCard:5,Bravo ; right #3 ; land addItem:5,ship 1 ; land fetchCards:done ; land moveCard:3,done,2 ; land moveCard:4,done,1 ; other: #4 into Doing ; fail fetchCards:doing ; land fetchCards:todo ; left #3 ; other: #5 into Doing ; rename Alpha ; down #5 ; select 

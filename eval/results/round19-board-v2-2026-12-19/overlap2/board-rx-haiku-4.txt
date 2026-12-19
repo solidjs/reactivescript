@@ -1,0 +1,27 @@
+✗ a move into a column that is still loading shows once it loads, or waits for it
+    expected [col-doing] cards ["#3 Review PR · 2/2","#4 Deploy · 0/1","#2 Fix login · 1/3"], got []
+✓ an add accepted while To do reloads shows the card once
+✗ toggles keep showing while the checklist reloads
+    page.goto: net::ERR_HTTP_RESPONSE_CODE_FAILURE at http://127.0.0.1:40883/
+✗ an item added while the checklist reloads shows once
+    page.goto: net::ERR_HTTP_RESPONSE_CODE_FAILURE at http://127.0.0.1:40883/
+✗ a toggle and an item add out together: the progress and the card's count agree
+    page.goto: net::ERR_HTTP_RESPONSE_CODE_FAILURE at http://127.0.0.1:40883/
+✗ a toggle accepted after another card was selected keeps the first card's count
+    page.goto: net::ERR_HTTP_RESPONSE_CODE_FAILURE at http://127.0.0.1:40883/
+✗ a toggle declined after another card was selected puts the first card's count back
+    page.goto: net::ERR_HTTP_RESPONSE_CODE_FAILURE at http://127.0.0.1:40883/
+✗ a rename and a move out together, the move declined: the card goes back with its new title
+    page.goto: net::ERR_HTTP_RESPONSE_CODE_FAILURE at http://127.0.0.1:40883/
+✗ two renames, the later declined after the earlier was accepted: the earlier title stays
+    page.goto: net::ERR_HTTP_RESPONSE_CODE_FAILURE at http://127.0.0.1:40883/
+✗ archiving a card whose rename is out keeps it off the board when the rename lands
+    page.goto: net::ERR_HTTP_RESPONSE_CODE_FAILURE at http://127.0.0.1:40883/
+✗ a declined archive of a card whose rename is out brings it back with the new title
+    page.goto: net::ERR_HTTP_RESPONSE_CODE_FAILURE at http://127.0.0.1:40883/
+✗ a declined move out of a full Doing disables To do's right again
+    page.goto: net::ERR_HTTP_RESPONSE_CODE_FAILURE at http://127.0.0.1:40883/
+✓ a move into Doing that fills it while a move out is pending disables the rest
+✓ a move accepted after the board was left shows nothing extra on the next visit
+--
+15/26 passed

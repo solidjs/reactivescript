@@ -1,0 +1,19 @@
+I built the sprint board as plain TypeScript with no framework, in `/tmp/claude-0/runs/r19/board-vanilla-opus-1/src/main.ts`. `./check` passes and `./test` passes 26/26, using 8 of the 15 allowed runs.
+
+**Setup problem:** the `.prompt` file still had unfilled template placeholders (`{{LANG_RULE}}`, `{{API_TYPES}}`, `{{CHECKER}}`, `{{DOCS_RULE}}`). I guessed TypeScript from the `vanilla` arm file and `tsconfig.json`. I found the expected entry point (`src/main.ts`, default export `mount(el)`) from the build errors. That cost 3 of the 8 runs, and this round's other arms likely got the same unfilled prompt.
+
+**How it works:**
+- The screen shows the server's last confirmed state with every change still waiting on the server applied on top. A declined change is dropped, so only that one goes back, even with several in flight.
+- Late answers to an old request are ignored: after leaving a page, after selecting another card, or after a column retry.
+- Doing's limit of 3 counts cards moved there that the server hasn't answered yet.
+- When the server accepts a change, the board uses the values it sends back (column and position, title, ids).
+
+**Choices the brief left open:**
+- **No re-fetching:** the app doesn't re-load the board after a write and doesn't poll. So changes other people make show up only when the board page is opened again, which may matter given the brief calls the board shared.
+- **Moves into a column that hasn't loaded:** the button is disabled.
+- **Card still being added:** it can't be swapped with using `down`.
+- **Adding a checklist item:** this needs the checklist to have loaded.
+- **Rename:** the title box keeps its text after a rename.
+- **Retry buttons I added:** `retry-checklist` and `retry-archive`.
+
+One console 404 showed up during the test run; I didn't track it down, but it's probably the favicon.

@@ -1,0 +1,21 @@
+:root { font-family: system-ui, sans-serif; color: #1f2328; background: #f6f8fa; }
+body { margin: 0; }
+.app { padding: 16px; max-width: 1200px; margin: 0 auto; }
+.tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+.tabs [aria-selected="true"] { font-weight: 600; border-bottom: 2px solid #0969da; }
+.board { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.columns { display: grid; grid-template-columns: repeat(3, minmax(180px, 1fr)); gap: 12px; flex: 3 1 560px; }
+.column { background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 8px; min-width: 0; }
+.column h2, .detail h2 { font-size: 1rem; margin: 0 0 8px; }
+.cards, .items, .archived-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.card-row { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.card { flex: 1 1 auto; text-align: left; padding: 6px 8px; border: 1px solid #d0d7de; border-radius: 6px; background: #fff; cursor: pointer; }
+.card:disabled { color: #57606a; cursor: default; font-style: italic; }
+.card-row.selected .card { border-color: #0969da; box-shadow: 0 0 0 1px #0969da; }
+.moves { display: inline-flex; gap: 2px; }
+.add-card, .row { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.add-card input, .row input { flex: 1 1 120px; min-width: 0; }
+.detail { flex: 1 1 260px; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 12px; }
+.items li { display: flex; gap: 8px; align-items: center; }
+.muted { color: #57606a; }
+.error { color: #cf222e; }

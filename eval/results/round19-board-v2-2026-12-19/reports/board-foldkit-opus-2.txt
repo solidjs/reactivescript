@@ -1,0 +1,9 @@
+I built the sprint board in Foldkit (`/tmp/claude-0/runs/r19/board-foldkit-opus-2/src/main.ts`, with `src/domain.ts` and `src/styles.ts`). `./check` passes and all 26 visible tests pass; I used 4 of the 15 runs. Each column, checklist and the archive list keeps the server's last answer, and every unanswered write is a pending operation drawn on top of it. That is what lets a move, rename, archive, add, toggle or restore show at once and undo cleanly when the server declines, even with other writes still out. Every answer is tagged with its page instance and request id, so late answers from a page you've left, an earlier selection or an older request are ignored.
+
+Choices I made where the brief was unclear:
+- **Re-asking after writes:** after any write is accepted or declined, the app asks the server again for the columns and checklist it touched, so other people's changes show up.
+- **Failed background re-ask:** if one of those re-asks fails, the cards already shown stay up rather than switching to an error.
+- **Adding before To do loads:** `add-card` is disabled until To do has loaded.
+- **`left`/`right` before the target loads:** these are disabled until the column they move into has loaded.
+- **Rename box:** `title-input` is not emptied after a rename, because the brief only says that for the add-card input.
+- **Selected card disappears:** if a re-ask drops the selected card from the board, the detail shows `select a card`.

@@ -1,0 +1,34 @@
+# Board v2 round (exploratory), 2026-12-19
+
+Ryan, 2026-12-18: run on Solid main, and don't publish. He picked "board only, all six arms".
+
+- **Task:** board v2 (`tasks/board`). The server enforces the Doing limit and a second user moves cards. Brief commit 053803c adds two sentences: the board is shared, and the server enforces the limit.
+- **Builds:**
+  - Solid main d01c7bb98 for the rx arm.
+  - rxc at the repo HEAD.
+  - Exact 8c742e6a (pinned as in round 15; current Exact has no `scripts/exact.mjs`).
+  - Foldkit 0.170.0.
+  - Stately docs 7ee0c60.
+  - Every arm used `--inline-docs`, as in round 15.
+- **Runs:** 6 arms × (6 Opus + 6 Haiku) = 72 runs, in seed-19 order (`order.txt`). Each run was a general-purpose subagent that read its desk's `.prompt`. All runs finished. No agent called a thread tool. board-foldkit-haiku-3 deleted its `arm` file; it was restored before grading.
+- **References:** all six grade 0 on the v2 tests: visible 26, hidden 45, overlap 26, limit 3, fuzz 0/20, second-user fuzz 0/20.
+- **Grading:**
+  - `TASK=board FUZZ_ROUND=--r15 LIMIT=1 grade.sh` gives the hidden and overlap tests, 20 fuzz seeds, the limit tests and 20 second-user fuzz seeds (`grades/`).
+  - Overlap was rerun with the 7e14571 test fix (`overlap2/`). An overlap test that answered only To do left an app that re-asks all three columns waiting forever.
+  - Hold probes ran for every arm (`probes/`). A test the app passes as a consistent hold in a probe is not counted (Ryan, 2026-11-25).
+  - The "after the page was left" family is excluded (Ryan, 2026-11-17).
+- **Score:** `score.txt`, and `score-raw.txt` without those exclusions (`python3 score.py <r19 dir>`).
+
+## Tracing so far (rx Opus)
+
+- **Agent pattern, rx-opus-6 limit seed 6 and rx-opus-4 seed 10.** A move button's `disabled` reads a column's answer (`doingAns == null ? -1 : …`). While that answer is re-asked after a write, the button holds the old state, so a To do card's `right` stays enabled while Doing shows 3. Reading `latest doingAns` fixes both seeds.
+- **Solid bug, rx-opus-4 seed 11 (a card shown in Doing and Done).** The store is right, but the screen reading it keeps the previous length after the last guess. The plain-Solid jsdom repro is `repro/guess-hidden-after-reasks-answered-together.spec.tsx`, with the draft issue in `repro/issue-guess-hidden.md`. Three things are all needed to trigger it:
+  - a memo over all three stores under `Show` on the selection;
+  - an `onFlush` that clears the selection;
+  - one answer settling two re-asks of the same key.
+- **Not traced yet:**
+  - rx-opus-2 limit seed 19 (count tear);
+  - rx-opus-3 seed 16 (placeholders left at rest);
+  - rx-opus-4 limit seed 8 (count tear).
+
+  These will be rechecked once the bug above is fixed.

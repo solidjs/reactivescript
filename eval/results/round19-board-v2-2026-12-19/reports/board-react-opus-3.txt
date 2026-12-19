@@ -1,0 +1,8 @@
+I built the sprint board in `src/App.tsx`, with the state logic in `src/boardStore.ts` and `src/archiveStore.ts`. Each page keeps the server's data and a list of changes not yet confirmed, and draws the confirmed data with those changes on top. A declined change is simply dropped, so it undoes cleanly even when other changes are still waiting on the server. After every change, accepted or declined, the app asks the server again for the affected data, and answers that arrive out of order or after you switch cards are ignored. `./check` passes and `./test` passes all 26 visible tests, using 2 of the 15 allowed runs.
+
+The brief left a few things open, and my guesses there are the main risk:
+- Titles and item text are trimmed before sending, and blank input does nothing.
+- The rename input keeps its text after a rename.
+- Moving into a column that hasn't loaded is disabled.
+- I added a retry button to the archive list for when loading fails.
+- If someone else changes a card while my own change to it is still waiting on the server, its checklist count can briefly be off by one until the next answer arrives.

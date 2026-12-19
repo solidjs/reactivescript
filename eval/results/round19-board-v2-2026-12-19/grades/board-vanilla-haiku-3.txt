@@ -1,0 +1,26 @@
+== hidden
+45/45 passed
+== overlap
+✗ an earlier move declined while a later move of the card is out leaves it where the later one put it
+✗ a move into a column that is still loading shows once it loads, or waits for it
+24/26 passed
+== fuzz
+board-vanilla-haiku-3: 4/20 seeds found a hole
+  seed 2 step 41: settled: todo: shows [5,1,2], server [1,2] (order not checked)
+    add Alpha 1 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; tab archive ; tab board ; land fetchArchived: ; add Bravo 2 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; add Alpha 3 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; add Delta 4 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; fail fetchCards:done ; fail fetchCards:todo ; retry-done ; tab archi
+  seed 8 step 42: settled: todo: shows [10,2,11,4], server [3,2,10,4,11] (order not checked)
+    land fetchCards:doing ; right #3 ; select #3 ; fail moveCard:3,done,0 ; left #3 ; rename Alpha ; land fetchCards:todo ; rename Delta ; land moveCard:3,todo,0 ; right #4 ; land moveCard:4,done,0 ; add-item docs 1 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; rename Bravo ; land fetchChecklist:3 ; land renameCard:3,Bravo ; select #2 ; add-item ship 2 ; (move failed: locator.fill: Tim
+  seed 14 step 38: settled: todo: shows [], server [2] (order not checked)
+    add Bravo 1 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; land fetchCards:todo ; select #2 ; right #1 ; select #2 ; land fetchCards:done ; land fetchChecklist:2 ; right #1 ; add-item ship 2 ; land fetchCards:doing ; land moveCard:1,doing,0 ; land moveCard:1,done,1 ; toggle 2 ; right #3 ; select #5 ; rename Alpha ; select #5 ; land toggleItem:2,23,true ; land moveCard:3,done,2 ; lan
+  seed 18 step 39: settled: done: shows [5,3], server [5] (order not checked)
+    land fetchCards:doing ; land fetchCards:done ; select #3 ; right #3 ; land fetchChecklist:3 ; land moveCard:3,done,1 ; add Alpha 1 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; down #5 ; fail moveCard:5,done,1 ; land fetchCards:todo ; right #1 ; down #4 ; rename Delta ; land renameCard:3,Delta ; land moveCard:1,doing,1 ; left #3 ; add-item ship 2 ; rename Bravo ; fail moveCard:4,do
+== limit
+✗ limit: another user filled Doing; our move in is refused as full, and the board shows why
+2/3 passed
+== fuzz limit
+board-vanilla-haiku-3: 2/20 seeds found a hole
+  (the server's Doing limit declined 5 move(s))
+  seed 6 step 30: full beside room: the screen says "move error: Doing is full" and Doing shows 2 card(s); the server's Doing holds 3
+    land fetchCards:doing ; land fetchCards:todo ; land fetchCards:done ; other: #1 into Doing ; add Bravo 1 ; select #5 ; land fetchChecklist:5 ; add-item qa 2 ; fail addItem:5,qa 2 ; land addCard:todo,Bravo 1 ; rename Delta ; rename Bravo ; toggle 0 ; fail renameCard:5,Bravo ; land renameCard:5,Delta ; land toggleItem:5,51,false ; add Alpha 3 ; select #10 ; land addCard:todo,Alpha 3 ; land fetch
+  seed 16 step 25: settled: doing: shows [], server [1] (order not checked)
+    land fetchCards:done ; land fetchCards:doing ; left #3 ; right #4 ; add Alpha 1 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; land moveCard:3,todo,0 ; add Delta 2 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; fail moveCard:4,done,1 ; left #5 ; add Bravo 3 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; right #4 ; land moveCard:4,done,0 ; land fetchCards:todo ;

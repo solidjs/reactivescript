@@ -1,0 +1,11 @@
+I built the sprint board in Foldkit 0.170. `./check` passes and `./test` passes 26/26; I used 2 of the 15 allowed runs.
+
+On screen, every change shows immediately. Underneath, the app keeps what the server last confirmed separately from the writes still waiting for an answer. If the server declines a write, only that one is undone, and other moves, renames, toggles or adds still in flight stay as they are. Each fetch carries a request number and only the latest one for each column, checklist or archive is applied. That means late answers are ignored, including answers meant for a page that has since been closed or a card no longer selected. After each accepted write, the app quietly fetches the affected column (and the checklist) again to pick up other people's changes, without showing "loading".
+
+A few cases the brief doesn't settle, so I chose:
+- A move into a column that hasn't loaded yet is disabled.
+- `up`/`down` are hidden when the neighbouring card is still being added.
+- `title-input` keeps its text after a rename, because the brief only says the add inputs empty.
+- An item error from a card that is no longer selected is dropped.
+
+The code is in `/tmp/claude-0/runs/r19/board-foldkit-opus-3/src/` (`main.ts`, `domain.ts`, `message.ts`, `command.ts`).

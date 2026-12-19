@@ -1,0 +1,11 @@
+I built the sprint board in React 19 and XState v5. All 26 visible tests pass and `./check` is clean, using 4 of the 15 allowed runs. The only console message is one 404 when the page loads, probably the missing favicon.
+
+- **Structure:** an app machine opens the board or the archive as its child, so leaving a tab discards that page. Each board column and the selected card's checklist is its own machine: it loads the data, keeps the cards on screen while it refreshes, and drops replies from requests it has replaced. Each write to the server runs as a short-lived actor that reports back accepted or declined.
+- **Showing changes straight away:** the screen is always what the server last sent, with the user's unfinished changes laid on top. So a declined change only removes itself and never undoes another one still in flight. Accepted changes stay laid on top until a newer fetch shows them, and after any answer to a write the app asks again for the columns, checklist or archive it touched, because others edit the same board.
+- **Where I was unsure:**
+  - Column headings count the "(adding…)" card while it is being added.
+  - Moves into a column that hasn't loaded are disabled.
+  - Rename and item errors only show if that card is still selected when the server declines.
+  - If someone ticks the same checklist item again before the first answer comes back, the card's count stays right whichever answer comes back declined.
+
+Everything is in `/tmp/claude-0/runs/r19/board-xstate-opus-5/src/`: `App.tsx`, `BoardPage.tsx`, `Detail.tsx`, `ArchivePage.tsx` and `model.ts`, with the machines in `machines/`.
