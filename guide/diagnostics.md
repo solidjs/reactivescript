@@ -726,8 +726,10 @@ export default component App() {
 
 Only `:=` and `guess` write a source (W-1a). `push`, `pop`, `shift`, `unshift`, `splice`, `sort`, `reverse`, `fill`
 and `copyWithin` change an array in place, where no reader sees the change; a store drops it (Solid warns only in a dev
-build), so the click does nothing. Write the changed value, functionally so it composes with other writes (W-6). In an
-equation, compute a changed copy (`xs.toSorted()`, `xs.toSpliced(…)`, `[...xs, x]`).
+build), so the click does nothing. Write it explicitly: a functional write gets a draft, as Solid's store setter does,
+and a block that changes it and returns nothing writes the changed draft (W-6). Mind the braces: `us => us.push(2)`
+returns push's result (a length), which would replace the list, so it is refused too. In an equation, compute a changed
+copy (`xs.toSorted()`, `xs.toSpliced(…)`, `[...xs, x]`).
 
 ```rx before
 export default component App() {
@@ -739,7 +741,7 @@ export default component App() {
 ```rx after
 export default component App() {
   source store := { users: [1] }
-  <button onClick={() => { store.users := us => [...us, 2] }}>{len(store.users)}</button>
+  <button onClick={() => { store.users := us => { us.push(2) } }}>{len(store.users)}</button>
 }
 ```
 

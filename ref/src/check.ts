@@ -678,8 +678,18 @@ class Checker {
     if (kind !== "source" && kind !== "eq" && kind !== "props" && kind !== "context") return;
     const recv = show(f.o), root = show(r);
     const own = kind === "source" && !s!.imported;
-    if (own && ctx.scope === "imperative") this.err("MUTATING_METHOD", "W-1a", `${recv}.${f.p}(…) changes ${root}'s value in place, where no reader sees it and a store drops it: only \`:=\` and \`guess\` write a source — write the changed value, \`${recv} := v => …\` (W-6), e.g. \`[...v, x]\` for a push`);
+    if (own && ctx.scope === "imperative") this.err("MUTATING_METHOD", "W-1a", `${recv}.${f.p}(…) changes ${root}'s value in place, where no reader sees it and a store drops it: only \`:=\` and \`guess\` write a source — write it explicitly, changing the draft in a block, \`${recv} := v => { v.${f.p}(…) }\` (W-6)`);
     else this.err("MUTATING_METHOD", "W-1a", `${recv}.${f.p}(…) changes ${root}'s value in place, where no reader sees it: compute a changed copy (\`[...xs, x]\`, \`xs.toSorted()\`, \`xs.toSpliced(…)\`)${own ? "" : `, or call an action ${root}'s owner passes that writes it (O-4)`}`);
+  }
+  /** W-6: `xs := v => v.push(x)` writes what `push` returns (a length), not the changed draft: a draft is changed in a
+   *  block, which returns nothing (Solid's setter keeps the draft when its function returns nothing). */
+  private draftReturn(name: string, e: Expr) {
+    if (e.k !== "fn" || e.stmts || e.body.k !== "call" || e.body.f.k !== "member" || !MUTATING_METHODS.has(e.body.f.p)) return;
+    let r: Expr = e.body.f.o;
+    while (r.k === "member" || r.k === "index") r = r.o;
+    if (r.k !== "id" || !e.params.includes(r.name)) return;
+    const p = e.params.join(", "), m = e.body.f.p;
+    this.err("MUTATING_METHOD", "W-6", `${name} := ${e.params.length === 1 ? p : `(${p})`} => ${show(e.body)} writes what ${m} returns, not the changed ${r.name}: a function that returns a value replaces the slot. Change the draft in a block, \`${name} := ${e.params.length === 1 ? p : `(${p})`} => { ${show(e.body.f.o)}.${m}(…) }\`, which returns nothing and writes the changed draft`);
   }
   private clientCall(e: Expr, env: Env): boolean { const f = e.k === "catch" ? e.e : e; return f.k === "call" && f.f.k === "id" && env.lookup(f.f.name)?.side === "client"; }
   private awaitedCalls = new WeakSet<Expr>();
@@ -985,6 +995,7 @@ class Checker {
             this.err("SERVER_WRITE", "SF-4", `a server function writes ${s.target.ctx ? "use " : ""}${s.target.name}: return the value, and write it in the action that awaited the call (\`let r = await f(…); ${s.target.name} := r\`)`);
             s.target.path.forEach(p => typeof p !== "string" && this.expr(p, env, ctx)); this.expr(s.e, env, ctx); break;
           }
+          this.draftReturn(s.target.name + s.target.path.map(p => typeof p === "string" ? `.${p}` : "[…]").join(""), s.e);   // W-6
           let target: Sym | undefined;
           if (s.target.ctx) {
             const c = this.ctxOf(s.target.name, env);

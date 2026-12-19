@@ -189,8 +189,8 @@ Function application `f(e…)` covers both language functions and FFI imports;
   and `guess` write a source (07 decision 20), and an in-place change tells
   no reader — a store drops it outright (Solid's
   `STORE_WRITE_OUTSIDE_SETTER`, a dev-only warning). In imperative scope
-  write the changed value (`xs := v => [...v, x]`, W-6); elsewhere compute
-  a changed copy (`xs.toSorted()`). `MUTATING_METHOD` (static). A `Map`'s
+  write it explicitly, changing the draft in a block (`xs := v => { v.push(x)
+  }`, W-6); elsewhere compute a changed copy (`xs.toSorted()`). `MUTATING_METHOD` (static). A `Map`'s
   or `Set`'s methods (`set`, `add`, `delete`, `clear`) are not checked:
   without types they are as often a record of actions (S-region-7). A plain
   function that mutates the value it is passed is out of reach. (Found by
@@ -221,7 +221,15 @@ Function application `f(e…)` covers both language functions and FFI imports;
   than to σ. Writes to one slot from several imperative runs in one
   instant therefore compose in run order; value writes still replace. A
   path target applies `f` to the path's value. Solid: the setter's updater
-  form, `setX(f)`. (Found by S-region-7: two fields registering with their
+  form, `setX(f)`. [Ryan 2026-12-19: stores are mutable in setters] `f`'s
+  parameter is a **draft** of the slot, as in Solid's store setter: `f`
+  may change it in place, and when `f` returns nothing (a block body,
+  `xs := v => { v.push(x) }`) the changed draft is written; when it returns
+  a value, that value is written. The write stays explicit: a bare
+  `xs.push(x)` is not a write (W-1a). An expression body that is an
+  in-place method call on the draft (`xs := v => v.push(x)`) writes what
+  the method returns (a length), so it is `MUTATING_METHOD` too, with the
+  block form as its fix (S-store-10). (Found by S-region-7: two fields registering with their
   form in the same instant each read σ and the second value write erased
   the first.)
 

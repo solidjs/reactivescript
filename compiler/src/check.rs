@@ -1079,11 +1079,35 @@ impl<'a> Checker<'a> {
         let (recv, root) = (show(o), show(r));
         let own = kind == Some(SymKind::Source) && !imported;
         if own && ctx.imperative {
-            self.err("MUTATING_METHOD", "W-1a", format!("{recv}.{p}(…) changes {root}'s value in place, where no reader sees it and a store drops it: only `:=` and `guess` write a source — write the changed value, `{recv} := v => …` (W-6), e.g. `[...v, x]` for a push"));
+            self.err("MUTATING_METHOD", "W-1a", format!("{recv}.{p}(…) changes {root}'s value in place, where no reader sees it and a store drops it: only `:=` and `guess` write a source — write it explicitly, changing the draft in a block, `{recv} := v => {{ v.{p}(…) }}` (W-6)"));
         } else {
             let owner = if own { String::new() } else { format!(", or call an action {root}'s owner passes that writes it (O-4)") };
             self.err("MUTATING_METHOD", "W-1a", format!("{recv}.{p}(…) changes {root}'s value in place, where no reader sees it: compute a changed copy (`[...xs, x]`, `xs.toSorted()`, `xs.toSpliced(…)`){owner}"));
         }
+    }
+    /// W-6: `xs := v => v.push(x)` writes what `push` returns (a length), not the changed draft: a draft is changed in a
+    /// block, which returns nothing (Solid's setter keeps the draft when its function returns nothing).
+    fn draft_return(&mut self, name: &str, e: &Expr) {
+        let ExprKind::Fn { params, body, stmts: None } = &e.k else { return };
+        let ExprKind::Call { f, .. } = &body.k else { return };
+        let ExprKind::Member { o, p: m, .. } = &f.k else { return };
+        if !MUTATING_METHODS.contains(&m.as_str()) {
+            return;
+        }
+        let mut r: &Expr = o;
+        while let ExprKind::Member { o, .. } | ExprKind::Index { o, .. } = &r.k {
+            r = o;
+        }
+        let ExprKind::Id(root) = &r.k else { return };
+        if !params.contains(root) {
+            return;
+        }
+        let ps = if params.len() == 1 { params[0].clone() } else { format!("({})", params.join(", ")) };
+        self.err(
+            "MUTATING_METHOD",
+            "W-6",
+            format!("{name} := {ps} => {} writes what {m} returns, not the changed {root}: a function that returns a value replaces the slot. Change the draft in a block, `{name} := {ps} => {{ {}.{m}(…) }}`, which returns nothing and writes the changed draft", show(body), show(o)),
+        );
     }
     fn err(&mut self, code: &str, rule: &str, msg: String) {
         let line = self.line;
@@ -2587,6 +2611,8 @@ impl<'a> Checker<'a> {
                         self.expr(e, env, ctx, None);
                         continue;
                     }
+                    let shown = target.name.clone() + &target.path.iter().map(|p| match p { PathSeg::Name(k) => format!(".{k}"), PathSeg::Expr(_) => "[…]".to_string() }).collect::<String>();
+                    self.draft_return(&shown, e); // W-6
                     let mut tsym = None;
                     if target.is_ctx() {
                         if let Some(c) = self.ctx_of(&target.name, env) {
@@ -4892,11 +4918,13 @@ export default component App() {
   <main>
     <button onClick={() => { store.users.push(2) }}>a</button>
     <button onClick={() => { let xs = [1]; xs.push(2); r.add(1); store.users := v => [...v, 2] }}>b</button>
+    <button onClick={() => { store.users := v => { v.push(2) } }}>c</button>
+    <button onClick={() => { store.users := v => v.push(2) }}>d</button>
     <p>{len(sorted)}</p>
   </main>
 }
 "#;
         let got: Vec<(i64, String)> = codes(src, false).into_iter().filter(|(_, c)| c == "MUTATING_METHOD").collect();
-        assert_eq!(got, vec![(4, "MUTATING_METHOD".to_string()), (7, "MUTATING_METHOD".to_string())], "{:?}", codes(src, false));
+        assert_eq!(got, vec![(4, "MUTATING_METHOD".to_string()), (7, "MUTATING_METHOD".to_string()), (10, "MUTATING_METHOD".to_string())], "{:?}", codes(src, false));
     }
 }
