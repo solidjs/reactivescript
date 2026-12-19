@@ -1,0 +1,39 @@
+rxc /tmp/claude-0/-home-user/b0c1a8f0-5828-5b86-a816-75e9c36897f9/scratchpad/rxc-r15/release/rxc
+== hidden
+45/45 passed
+== overlap
+✗ an earlier move declined while a later move of the card is out leaves it where the later one put it
+✗ one of two moves declined puts back only its card
+✗ a toggle declined after another card was selected puts the first card's count back
+✗ a move into Doing that fills it while a move out is pending disables the rest
+✗ a move declined after the board was left shows no move error on the next visit
+✗ an archive declined after the board was left shows no archive error on the next visit
+✗ a restore declined after the archive was left shows no restore error on the next visit
+19/26 passed
+== fuzz
+p2-board-rx-opus-1: 3/20 seeds found a hole
+  seed 2 step 40: duplicate card: #3 shows in doing and done
+    add Alpha 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; tab archive ; tab board ; land fetchArchived: ; add Bravo 2 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; add Alpha 3 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; add Delta 4 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; fail fetchCards:done ; fail fetchCards:todo ; retry-done ; tab archive ; land fetchCards:done ; fail fetchArchived: ; land fetchCards:doing ; tab board ; add Delta 5 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; add Delta 6 ; (move failed: locator.cli
+  seed 9 step 7: settled: doing: shows [3,4], server [4,3]
+    land fetchCards:done ; select #5 ; land fetchChecklist:5 ; land fetchCards:doing ; down #3 ; land moveCard:3,doing,1 ; land fetchCards:todo
+  seed 18 step 11: settled: doing: shows [3,4], server [3]
+    land fetchCards:doing ; land fetchCards:done ; select #3 ; right #4 ; land fetchChecklist:3 ; land moveCard:4,done,1 ; left #5 ; select #5 ; fail moveCard:5,doing,2 ; land fetchChecklist:5 ; land fetchCards:todo
+== probe results/round15-2026-11-16/trace/holds.mjs
+✓ HOLD two adds show both, each taking its own id
+✓ HOLD one of two moves declined puts back only its card
+✓ HOLD a move into Doing that fills it while a move out is pending disables the rest
+✗ HOLD an earlier move declined while a later move of the card is out leaves it where the later one put it
+✓ HOLD a toggle declined after another card was selected puts the first card's count back
+✓ HOLD a toggle and an item add out together: the progress and the card's count agree
+== probe results/board-probe-2026-11-17/trace/holds-probe3.mjs
+✓ HOLD an add accepted while To do reloads shows the card once
+✓ HOLD two renames, the later declined after the earlier was accepted: the earlier title stays
+== probe results/board-probe-2026-11-17/trace/holds-noc.mjs
+✓ HOLD a move into To do while a card is being added there keeps both
+== probe results/rerun-2026-11-23/trace/holds-board-reopen.mjs
+✓ HOLD the new-card input starts empty when the board opens again
+== probe results/rerun-2026-11-23/trace/holds-item-reload.mjs
+✓ HOLD an item added while the checklist reloads shows once
+== probe results/rerun-2026-11-23/trace/holds-rename-decline.mjs
+✓ HOLD a rename and a move out together, the move declined: the card goes back with its new title
+✓ HOLD a declined archive of a card whose rename is out brings it back with the new title

@@ -22,3 +22,10 @@ board hold probes and the two desk9 ones; round 15's compiler (b071e45). `one.sh
   [`guard-5421.diff`](guard-5421.diff) (enqueue only computeds) clears both seeds; #5412's test still passes.
 - **Still open on main:** round 15 board opus-4 seed 20, `RangeError: Invalid array length` in `actualInsertIntoHeap`
   (from `laneSeams`, and `adjustHeight` in `runHeap`): the #4972 family, also there on 30e7805eb.
+
+## Rerun on main d01c7bb98 (2026-12-19, `main-d01c7bb98/`)
+
+With #5467 (fe5fdb7f8) and #5468 (d01c7bb98) merged: both crashes are gone (probe 3 opus-3 seeds 3 and 15, round 15
+board opus-4 seed 20), and probe 2 opus-2 seed 13's heading tear went too. Nothing else changed; no new holes. The one
+page error left is round 15 board opus-6's NotReadyError, the app's own (a click handler reads a column not loaded yet).
+References still 0 (board with limit tests and limit fuzz, desk9).

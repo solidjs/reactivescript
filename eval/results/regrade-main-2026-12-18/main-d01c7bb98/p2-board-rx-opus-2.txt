@@ -1,0 +1,40 @@
+rxc /tmp/claude-0/-home-user/b0c1a8f0-5828-5b86-a816-75e9c36897f9/scratchpad/rxc-r15/release/rxc
+== hidden
+45/45 passed
+== overlap
+✗ an earlier move declined while a later move of the card is out leaves it where the later one put it
+✗ one of two moves declined puts back only its card
+✗ a toggle and an item add out together: the progress and the card's count agree
+✗ a toggle declined after another card was selected puts the first card's count back
+✗ a move into Doing that fills it while a move out is pending disables the rest
+✗ a move declined after the board was left shows no move error on the next visit
+✗ an archive declined after the board was left shows no archive error on the next visit
+✗ a restore declined after the archive was left shows no restore error on the next visit
+18/26 passed
+== fuzz
+p2-board-rx-opus-2: 3/20 seeds found a hole
+  seed 10 step 30: duplicate card: #1 shows in todo and doing
+    tab archive ; tab board ; add Alpha 1 ; land fetchCards:todo ; select #1 ; land fetchArchived: ; land fetchChecklist:1 ; land fetchCards:done ; add Alpha 2 ; land addCard:todo,Alpha 1 ; fail addCard:todo,Alpha 2 ; land fetchCards:doing ; land fetchCards:todo ; add Bravo 3 ; toggle 0 ; add-item ship 4 ; rename Alpha ; toggle 1 ; land renameCard:1,Alpha ; toggle 1 ; land toggleItem:1,11,true ; fail toggleItem:1,12,true ; land fetchChecklist:1 ; down #2 ; toggle 1 ; land addCard:todo,Bravo 3 ; add-item docs 5 ; land fetchCards:todo ; toggle 1 ; right #1
+  seed 17 step 22: duplicate card: #2 shows in todo and doing
+    add Bravo 1 ; land fetchCards:todo ; land fetchCards:done ; add Alpha 2 ; land fetchCards:doing ; right #3 ; up #1 ; right #1 ; land addCard:todo,Bravo 1 ; land moveCard:1,todo,0 ; select #2 ; select #3 ; land addCard:todo,Alpha 2 ; land moveCard:1,doing,1 ; land fetchChecklist:3 ; add-item docs 3 ; land fetchCards:todo ; rename Alpha ; add-item docs 4 ; select #5 ; left #1 ; right #2
+  seed 20 step 23: heading: head-doing counts 1, the column shows 2 cards
+    add Bravo 1 ; land fetchCards:doing ; add Bravo 2 ; select #3 ; fail addCard:todo,Bravo 1 ; land fetchChecklist:3 ; land fetchCards:todo ; land fetchCards:done ; toggle 1 ; land addCard:todo,Bravo 2 ; land toggleItem:3,32,false ; fail fetchCards:todo ; retry-todo ; toggle 1 ; rename Delta ; land fetchChecklist:3 ; tab archive ; land fetchCards:doing ; tab board ; add-item docs 3 ; toggle 0 ; select #3 ; archive #3
+== probe results/round15-2026-11-16/trace/holds.mjs
+✓ HOLD two adds show both, each taking its own id
+✓ HOLD one of two moves declined puts back only its card
+✓ HOLD a move into Doing that fills it while a move out is pending disables the rest
+✗ HOLD an earlier move declined while a later move of the card is out leaves it where the later one put it
+✓ HOLD a toggle declined after another card was selected puts the first card's count back
+✓ HOLD a toggle and an item add out together: the progress and the card's count agree
+== probe results/board-probe-2026-11-17/trace/holds-probe3.mjs
+✓ HOLD an add accepted while To do reloads shows the card once
+✓ HOLD two renames, the later declined after the earlier was accepted: the earlier title stays
+== probe results/board-probe-2026-11-17/trace/holds-noc.mjs
+✓ HOLD a move into To do while a card is being added there keeps both
+== probe results/rerun-2026-11-23/trace/holds-board-reopen.mjs
+✓ HOLD the new-card input starts empty when the board opens again
+== probe results/rerun-2026-11-23/trace/holds-item-reload.mjs
+✓ HOLD an item added while the checklist reloads shows once
+== probe results/rerun-2026-11-23/trace/holds-rename-decline.mjs
+✓ HOLD a rename and a move out together, the move declined: the card goes back with its new title
+✓ HOLD a declined archive of a card whose rename is out brings it back with the new title
