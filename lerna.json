@@ -1,0 +1,3 @@
+{
+  "packages": ["compiler", "compiler/npm/*", "runtime", "tooling/rx-language-server", "tooling/vscode-rx"]
+}

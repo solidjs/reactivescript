@@ -99,8 +99,10 @@ functions to run in.
 
 ### Releasing
 
-A release is a version bump merged to `main`: `npm version <patch|minor>
---no-git-tag-version` here, whose `version` script brings `npm/*` along. The
+A release is a version bump merged to `main`. Bumps come from Changesets
+(`../.changeset/README.md`): the "Version packages" pull request the
+`changesets` workflow keeps open moves every package to one version, with the
+crate, the locks and `CHANGELOG.md`. The
 `optionalDependencies` on the platform packages are written by the publish
 job, never committed: committed, they would put the platform packages in the
 lock once they are on npm, and the next version bump would leave the lock out
