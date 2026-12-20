@@ -502,7 +502,7 @@ export class Oracle {
       case "arr": { const out: unknown[] = []; for (const i of e.items) { if (i.k === "spread") out.push(...(this.ev(i.e, scope, env) as unknown[])); else out.push(this.ev(i, scope, env)); } return out; }
       case "rec": { const o: Record<string, unknown> = {}; for (const f of e.fields) { if ("spread" in f) Object.assign(o, this.ev(f.spread, scope, env)); else o[f.key] = this.ev(f.v, scope, env); } return o; }
       case "fn": if (e.stmts && inferredAction(e.stmts)) return this.lowerAction(e.params, e.stmts, scope, env);   // AC-1b
-        return (...args: unknown[]) => { const en = new Map(env); e.params.forEach((p, i) => en.set(p, args[i])); return e.stmts ? this.runStmts(e.stmts, scope, en) : this.ev(e.body, scope, en); };
+        return (...args: unknown[]) => { const en = new Map(env); e.params.forEach((p, i) => en.set(p, args[i])); return e.stmts ? this.runStmts(e.stmts, scope, en, true) : this.ev(e.body, scope, en); };
       case "stylemap": return classMap(e.css);                      // 07 CSS-5
       case "call": {
         let f: any, self: any;
@@ -522,9 +522,9 @@ export class Oracle {
   }
 
   // ---- imperative scope ----
-  runStmts(stmts: Stmt[], scope: Scope, env: Map<string, unknown>): unknown {
+  runStmts(stmts: Stmt[], scope: Scope, env: Map<string, unknown>, closure = false): unknown {
     env.set("log", (...a: unknown[]) => { this.log.push(`log(${a.map(fmt).join(", ")})`); });
-    this.imperative++; try { let r: unknown; for (const s of stmts) { r = this.stmt(s, scope, env); if (r instanceof Returned) return r.value; } return r; } finally { this.imperative--; }
+    this.imperative++; try { let r: unknown; for (const s of stmts) { r = this.stmt(s, scope, env); if (r instanceof Returned) return r.value; } return closure ? undefined : r; } finally { this.imperative--; }   // a statement-bodied closure is JS's: its value is what it returns (W-6: a draft write returns nothing)
   }
   private stmt(s: Stmt, scope: Scope, env: Map<string, unknown>): unknown {
     switch (s.k) {
@@ -550,11 +550,11 @@ export class Oracle {
           const path = s.target.path.map(p => typeof p === "string" ? p : String(untrack(() => this.ev(p, scope, env))));
           if (s.k === "optimistic") {
             if (!b.setGuess) throw new Error(`a guess on ${s.target.name}, which the oracle did not mark as guessed`);
-            b.setGuess((d: any) => { if (path.length === 0) return typeof v === "function" ? (v as (x: unknown) => unknown)(d) : v; /* a whole guess is the setter\'s return, which Solid diffs shallowly against the view as guesses */ let o = d; for (const k of path.slice(0, -1)) o = o[k]; const last = path[path.length - 1]; o[last] = typeof v === "function" ? (v as (x: unknown) => unknown)(o[last]) : v; });   // W-6 per key
+            b.setGuess((d: any) => { if (path.length === 0) return typeof v === "function" ? (v as (x: unknown) => unknown)(d) : v; /* a whole guess is the setter\'s return, which Solid diffs shallowly against the view as guesses */ let o = d; for (const k of path.slice(0, -1)) o = o[k]; const last = path[path.length - 1]; if (typeof v !== "function") o[last] = v; else { const r = (v as (x: unknown) => unknown)(o[last]); if (r !== undefined) o[last] = r; } });   // W-6 per key
             return;
           }
           if (path.length === 0) b.set(v);
-          else b.setPath((d: any) => { let o = d; for (const k of path.slice(0, -1)) o = o[k]; o[path[path.length - 1]] = v; });
+          else b.setPath((d: any) => { let o = d; for (const k of path.slice(0, -1)) o = o[k]; const last = path[path.length - 1]; if (typeof v !== "function") o[last] = v; else { const r = (v as (x: unknown) => unknown)(o[last]); if (r !== undefined) o[last] = r; } });   // W-6 per key
           return;
         }
         throw new Error(`W-1: write to non-source ${s.target.name}`);

@@ -222,7 +222,7 @@ export function createApp(opts: { root: any; api?: Record<string, (...a: any[]) 
       if (mode.structured) {
         const [store, setStore] = (createStore as any)(async (draft: Record<string, unknown>) => { const r = fn(draft); const v = r instanceof Flight ? await r.first : await r; if (v && typeof v === "object") { for (const k of Object.keys(draft)) if (!(k in (v as object))) delete draft[k]; Object.assign(draft, v); } }, {});
         const get = () => store; storeAccs.add(get);
-        return [get, { set: () => { throw new Error("a root write to a derived store is not lowered yet"); }, path: (keys, v) => setStore((d: any) => { let o = d; for (const k of keys.slice(0, -1)) o = o[k]; o[keys[keys.length - 1]] = v; }), guess: () => { throw new Error("optimistic over a structured question source is not lowered yet"); } }];
+        return [get, { set: () => { throw new Error("a root write to a derived store is not lowered yet"); }, path: pathWrite(setStore), guess: () => { throw new Error("optimistic over a structured question source is not lowered yet"); } }];
       }
       const [get, set] = createSignal(fn as any, opts as any);
       return [get, { set: set as any, path: () => { throw new Error("a path write to an atomic source"); }, guess: () => { throw new Error("GUESS_NO_QUESTION"); } }];
@@ -288,6 +288,8 @@ export function createApp(opts: { root: any; api?: Record<string, (...a: any[]) 
         step(undefined, false);
       });
     },
+    /** An app build's form of `hoisted` + `reg` (CP-4c, #80): `get`'s hoisted flights, which `refresh` re-asks with it. */
+    hoistedOf(get: Acc, hs: Acc[]) { hoistedOf.set(get, hs); },
     hoisted(name: string, get: Acc) { let l = hoistedBy.get(name); if (!l) hoistedBy.set(name, (l = [])); l.push(get); },
     until: (p: () => unknown) => until(p),                                   // AC-6
     onSettled: (f: () => void) => onSettled(f),                             // EF-7
@@ -344,11 +346,12 @@ export function createApp(opts: { root: any; api?: Record<string, (...a: any[]) 
 }
 export type App = ReturnType<typeof createApp>;
 
-/** A path write `x.a.b := v` as a store setter's mutation. */
-const pathWrite = (setStore: (f: (d: any) => unknown) => void) => (keys: (string | number)[], v: unknown) => setStore((d: any) => { let o = d; for (const k of keys.slice(0, -1)) o = o[k]; o[keys[keys.length - 1]] = v; });
+/** A path write `x.a.b := v` as a store setter's mutation. A function is applied to the path's value as Solid's setter
+ *  form: it may change the draft in place, and returns the new value or nothing (W-6). */
+const pathWrite = (setStore: (f: (d: any) => unknown) => void) => (keys: (string | number)[], v: unknown) => setStore((d: any) => { let o = d; for (const k of keys.slice(0, -1)) o = o[k]; const last = keys[keys.length - 1]; if (typeof v !== "function") o[last] = v; else { const r = (v as (x: unknown) => unknown)(o[last]); if (r !== undefined) o[last] = r; } });   // W-6: a function is applied to the path's value
 /** A guess through an optimistic store's setter: per key, or whole — a whole guess is the setter's return, which Solid
  *  diffs shallowly against the view as guesses. */
-const guessInto = (setStore: (f: (d: any) => unknown) => void) => (v: unknown, keys: (string | number)[] = []) => setStore((d: any) => { if (keys.length === 0) return typeof v === "function" ? (v as (x: unknown) => unknown)(d) : v; let o = d; for (const k of keys.slice(0, -1)) o = o[k]; const last = keys[keys.length - 1]; o[last] = typeof v === "function" ? (v as (x: unknown) => unknown)(o[last]) : v; });
+const guessInto = (setStore: (f: (d: any) => unknown) => void) => (v: unknown, keys: (string | number)[] = []) => setStore((d: any) => { if (keys.length === 0) return typeof v === "function" ? (v as (x: unknown) => unknown)(d) : v; let o = d; for (const k of keys.slice(0, -1)) o = o[k]; const last = keys[keys.length - 1]; if (typeof v !== "function") o[last] = v; else { const r = (v as (x: unknown) => unknown)(o[last]); if (r !== undefined) o[last] = r; } });
 
 /** A keyed answer is returned from the derive, and Solid reconciles it by key at any depth (ST-4a): a row whose key is
  *  still there keeps its object and takes the new leaves, so an equal answer changes nothing (#51, #64). Any other

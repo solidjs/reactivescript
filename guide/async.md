@@ -30,6 +30,18 @@ onFlush(() => { text := "" })
 addTodo(t)
 ```
 
+A write also waits, even from an `onFlush` run, when an **equation** depends on its source and on a source an action
+holds: `both = [open, page]` joins the page's change, so `open := false` waits for page 2 too. That holds whether or
+not anything reads `both`: equations are evaluated eagerly, as Solid's `createMemo` is (E-3, H-3; #76, #77). A view
+expression that reads both directly, `{open}{page}`, does not wait: it is served the committed `page` while `open`
+lands now. So keep the two apart: don't put a value an action holds into the same equation as a value a plain write
+should land in now.
+
+A provision is one equation too: `provide menu = { open: open, disabled: props.disabled }` is a value over both
+sources (RG-7b), so every `use menu` reader joins the holds of both fields. Parts written independently, such as a
+component library's, want one context per value (`provide menuOpen = open`, `provide menuDisabled =
+props.disabled`), so each reader joins only the holds of what it reads (#75).
+
 ## 1. Reading from the server: an equation
 
 ```rx

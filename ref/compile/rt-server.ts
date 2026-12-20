@@ -205,6 +205,7 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
       });
     },
     hoisted(_name: string, _get: Acc) {},
+    hoistedOf(_get: Acc, _hs: Acc[]) {},
     refresh: onServer("refresh"),
     affects: onServer("affects"),
     onSettled: onServer("onSettled"),                                       // EF-7: imperative scope only, and no imperative run happens here (SV-2a)

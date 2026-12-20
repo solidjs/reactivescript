@@ -130,6 +130,12 @@ Added:
 | `throw e` | a failure, in either scope: `x > 0 ? x : throw BadInput(x)` (TC39's throw expression) | R-f-3 |
 | `await e catch (x: A \| B) => alt` | `alt` is the answer when the promise rejects with `A` or `B`; `catch (x) =>` takes every class; only after an `await` (`CATCH_NOT_ON_AWAIT`) | R-f-4 |
 
+String and template literals cook JavaScript's escapes: control escapes
+(`\n`, `\t`, etc.), escaped delimiters and backslashes, `\xHH`, `\uHHHH`,
+`\u{…}`, and backslash-newline continuations. A template's `\${` is text,
+not interpolation. Legacy numeric escapes and Unicode escapes that do not
+form a scalar (including an unpaired surrogate) are rejected.
+
 `await` may appear anywhere in an expression of reactive scope — an
 equation, a reader `{…}`, an attribute or prop, an `if` condition, a `for`
 collection, an effect's input, a provision; the compiler lifts each one to
@@ -178,6 +184,9 @@ attributes are equations, children are readers, components are applied as
   where any of those reads go (R-2, R-f-5). On an HTML element it is read
   where the element is (S-surface-5).
 - `for x in e` keys rows by identity, or by the collection's `key` (ST-4b).
+- An element's `ref={e}` is read once, when the element is made, untracked,
+  as `peek e` reads (Solid applies a ref once). A tracked read there is
+  Solid's `STRICT_READ_UNTRACKED` in a dev build (#79).
 - Text follows JSX: whitespace that contains a line break is not text, a
   line's leading and trailing whitespace is not text, and text that runs
   over two lines is joined by one space. Write `{" "}` where a space is

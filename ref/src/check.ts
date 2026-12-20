@@ -59,6 +59,9 @@ function containsFn(f: Extract<Expr, { k: "fn" }>): boolean {
   const any = (v: unknown): boolean => !!v && typeof v === "object" && (Array.isArray(v) ? v.some(any) : ((v as { k?: string }).k === "fn" || Object.values(v as object).some(any)));
   return any(f.body) || any(f.stmts ?? []);
 }
+/** W-1a: the methods that change an array in place. Not a Map's or a Set's (`set`, `add`, `delete`, `clear`): without
+ *  types those names are as often a record of actions (`reg.add(row)`, S-region-7). */
+const MUTATING_METHODS = new Set(["push", "pop", "shift", "unshift", "splice", "sort", "reverse", "fill", "copyWithin"]);
 /** A short rendering of an expression, for messages. */
 function show(e: Expr): string {
   switch (e.k) {
@@ -665,6 +668,29 @@ class Checker {
   }
 
   /** SF-5b: a call into `client` JS. */
+  /** W-1a: `xs.push(x)` on a value reached from a source, an equation, props or a context changes it in place, outside
+   *  its writer: no reader is told, and a store drops the write (Solid's STORE_WRITE_OUTSIDE_SETTER, in dev only). */
+  private mutatingCall(f: Extract<Expr, { k: "member" }>, env: Env, ctx: Ctx) {
+    let r: Expr = f.o;
+    while (r.k === "member" || r.k === "index") r = r.o;
+    const s = r.k === "id" ? env.lookup(r.name) : undefined;
+    const kind = r.k === "use" ? "context" : s?.kind;
+    if (kind !== "source" && kind !== "eq" && kind !== "props" && kind !== "context") return;
+    const recv = show(f.o), root = show(r);
+    const own = kind === "source" && !s!.imported;
+    if (own && ctx.scope === "imperative") this.err("MUTATING_METHOD", "W-1a", `${recv}.${f.p}(…) changes ${root}'s value in place, where no reader sees it and a store drops it: only \`:=\` and \`guess\` write a source — write it explicitly, changing the draft in a block, \`${recv} := v => { v.${f.p}(…) }\` (W-6)`);
+    else this.err("MUTATING_METHOD", "W-1a", `${recv}.${f.p}(…) changes ${root}'s value in place, where no reader sees it: compute a changed copy (\`[...xs, x]\`, \`xs.toSorted()\`, \`xs.toSpliced(…)\`)${own ? "" : `, or call an action ${root}'s owner passes that writes it (O-4)`}`);
+  }
+  /** W-6: `xs := v => v.push(x)` writes what `push` returns (a length), not the changed draft: a draft is changed in a
+   *  block, which returns nothing (Solid's setter keeps the draft when its function returns nothing). */
+  private draftReturn(name: string, e: Expr) {
+    if (e.k !== "fn" || e.stmts || e.body.k !== "call" || e.body.f.k !== "member" || !MUTATING_METHODS.has(e.body.f.p)) return;
+    let r: Expr = e.body.f.o;
+    while (r.k === "member" || r.k === "index") r = r.o;
+    if (r.k !== "id" || !e.params.includes(r.name)) return;
+    const p = e.params.join(", "), m = e.body.f.p;
+    this.err("MUTATING_METHOD", "W-6", `${name} := ${e.params.length === 1 ? p : `(${p})`} => ${show(e.body)} writes what ${m} returns, not the changed ${r.name}: a function that returns a value replaces the slot. Change the draft in a block, \`${name} := ${e.params.length === 1 ? p : `(${p})`} => { ${show(e.body.f.o)}.${m}(…) }\`, which returns nothing and writes the changed draft`);
+  }
   private clientCall(e: Expr, env: Env): boolean { const f = e.k === "catch" ? e.e : e; return f.k === "call" && f.f.k === "id" && env.lookup(f.f.name)?.side === "client"; }
   private awaitedCalls = new WeakSet<Expr>();
   private serverExprs = new WeakMap<Expr, Sym>();
@@ -896,6 +922,7 @@ class Checker {
           this.expr(p, env, { scope: "imperative", server: ctx.server });                       // the callback is imperative scope
           return;
         }
+        if (e.f.k === "member" && MUTATING_METHODS.has(e.f.p)) this.mutatingCall(e.f, env, ctx);   // W-1a
         if (e.f.k === "id") {
           const s = env.lookup(e.f.name);
           if (ctx.scope === "reactive" && (s?.io || (!s && e.f.name === "log"))) {
@@ -968,6 +995,7 @@ class Checker {
             this.err("SERVER_WRITE", "SF-4", `a server function writes ${s.target.ctx ? "use " : ""}${s.target.name}: return the value, and write it in the action that awaited the call (\`let r = await f(…); ${s.target.name} := r\`)`);
             s.target.path.forEach(p => typeof p !== "string" && this.expr(p, env, ctx)); this.expr(s.e, env, ctx); break;
           }
+          this.draftReturn(s.target.name + s.target.path.map(p => typeof p === "string" ? `.${p}` : "[…]").join(""), s.e);   // W-6
           let target: Sym | undefined;
           if (s.target.ctx) {
             const c = this.ctxOf(s.target.name, env);

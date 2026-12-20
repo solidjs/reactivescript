@@ -187,6 +187,9 @@ pub struct Compiled {
     pub css: String,
     /// CSS-4: each module's own stylesheet, by its output name
     pub module_css: IndexMap<String, String>,
+    /// a dependency's exported components and a fingerprint of the rest of its text, by output name: a dev server swaps the
+    /// components when the fingerprint holds
+    pub module_hot: IndexMap<String, (Vec<String>, String)>,
 }
 
 /// 09 MO-1: one ES module per `.rx` module. A dependency's module is a factory over the app (`__rt.module` runs it once per
@@ -205,6 +208,7 @@ pub fn compile_linked(set: &ModuleSet, extra: &[Vec<Stmt>], by_source: bool) -> 
     let mut files = IndexMap::new();
     let mut paths = IndexMap::new();
     let mut module_css = IndexMap::new();
+    let mut module_hot = IndexMap::new();
     for path in &set.order {
         let p = &set.programs[path];
         let css0 = g.css.len();
@@ -239,13 +243,57 @@ pub fn compile_linked(set: &ModuleSet, extra: &[Vec<Stmt>], by_source: bool) -> 
             body.append(&mut g.top);
             let mut fbody = vec![konst("__B", dot(id("__rt"), "B"))];
             fbody.append(&mut inner);
+            if let Some(shape) = hot_shape(p, set.sources.get(path).map(String::as_str).unwrap_or("")) {
+                module_hot.insert(g.out(path), shape);
+            }
             body.push(S::ExportDefault(Func { name: Some("module".into()), params: vec![P::Id("__rt".into())], directives: vec![], body: fbody, is_async: false, generator: false }));
         }
         module_css.insert(g.out(path), g.css[css0..].join("\n"));
         files.insert(g.out(path), body);
         paths.insert(g.out(path), path.clone());
     }
-    Ok(Compiled { files, paths, entry: g.out(&set.entry), css: g.css.join("\n"), module_css })
+    Ok(Compiled { files, paths, entry: g.out(&set.entry), css: g.css.join("\n"), module_css, module_hot })
+}
+
+/// A dependency's exported components, and a hash of its text outside their bodies (each component's header stays in it);
+/// `None` when that text names a JS import or calls an `.rx` one, which a replay would call again outside its record.
+fn hot_shape(p: &Program, text: &str) -> Option<(Vec<String>, String)> {
+    use std::hash::{Hash, Hasher};
+    let names = |js: bool| -> Vec<String> {
+        p.decls.iter().filter_map(|d| match d { Decl::Import { resolved, names, .. } if resolved.is_none() == js => Some(names), _ => None }).flatten().map(|n| regex::escape(&n.alias)).collect()
+    };
+    let (js, rx) = (names(true), names(false));
+    let mut alts = vec![];
+    if !js.is_empty() {
+        alts.push(format!(r"\b(?:{})\b", js.join("|")));
+    }
+    if !rx.is_empty() {
+        alts.push(format!(r"\b(?:{})\s*\(", rx.join("|")));
+    }
+    let word = (!alts.is_empty()).then(|| regex::Regex::new(&alts.join("|")).ok()).flatten();
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let mut components = vec![];
+    for d in &p.decls {
+        let span = d.span();
+        let (start, end) = (span.start as usize, span.end as usize);
+        let own = text.get(start..end).unwrap_or("");
+        match d {
+            Decl::Component { name, props, props_type, exported, is_default, .. } => {
+                (name, props, props_type, exported, is_default).hash(&mut h);
+                if *exported {
+                    components.push(name.clone());
+                }
+            }
+            Decl::Import { .. } => own.hash(&mut h),
+            _ => {
+                if word.as_ref().is_some_and(|w| w.is_match(own)) {
+                    return None;
+                }
+                own.hash(&mut h);
+            }
+        }
+    }
+    Some((components, format!("{:016x}", h.finish())))
 }
 
 struct Gen<'p> {
@@ -254,6 +302,9 @@ struct Gen<'p> {
     file: String,
     /// Modules imported by source path, for a bundler (`compile_linked`), not as sibling `.mjs` files.
     by_source: bool,
+    /// An app build (`by_source`): the equation each hoisted flight belongs to, so `refresh` re-asks it (`__rt.hoistedOf`),
+    /// in place of the harness's registry (CP-4c, #80).
+    hoisted_by: std::cell::RefCell<HashMap<String, Vec<String>>>,
     css: Vec<String>,
     /// module-level code: hoisted server functions and the module's error classes
     top: Vec<S>,
@@ -283,12 +334,24 @@ impl<'p> Gen<'p> {
     fn js_import(&self, from: &str) -> bool {
         !from.starts_with('.') || (self.by_source && !from.ends_with("/api"))
     }
+    /// A name a JS import binds to the module's own export (MO-8): every name a real import names, whatever it is called
+    /// (`import { fetch } from "./lib.js"` is lib.js's `fetch`, #74). Only the scenario prelude's (`./prelude`) built-ins
+    /// and `log` are the language's (`__B`, CP-4b).
+    fn real_import(&self, from: &str, name: &str) -> bool {
+        self.js_import(from) && !(from.ends_with("/prelude") && (builtin(name) || name == "log"))
+    }
+    /// MO-8d: a name the import's `.d.rx` declares `export type` binds no value: it is in neither the ES import nor the
+    /// module's bindings (#78).
+    fn js_type(&self, declared: &Option<String>, name: &str) -> bool {
+        declared.as_ref().and_then(|dp| self.set.declarations.get(dp)).is_some_and(|ds| ds.iter().any(|y| matches!(y, JsDecl::Type { .. }) && y.name() == name))
+    }
     fn new(u: Usage, set: &'p ModuleSet) -> Self {
         Gen {
             u,
             set,
             file: "main.rx".into(),
             by_source: false,
+            hoisted_by: Default::default(),
             css: vec![],
             top: vec![],
             top_fns: HashSet::new(),
@@ -366,11 +429,8 @@ impl<'p> Gen<'p> {
         }
         // a package's JS (`@solidjs/web/server-functions`): a real import at module level, where a hoisted server fn's wrappers are
         for d in decls {
-            if let Decl::Import { resolved: None, from, names, .. } = d {
-                if !self.js_import(from) {
-                    continue;
-                }
-                let ns: Vec<(String, String)> = names.iter().filter(|n| !builtin(&n.name) && n.name != "log").map(|n| (n.name.clone(), format!("w${}", n.alias))).collect();
+            if let Decl::Import { resolved: None, from, names, declared, .. } = d {
+                let ns: Vec<(String, String)> = names.iter().filter(|n| self.real_import(from, &n.name) && !self.js_type(declared, &n.name)).map(|n| (n.name.clone(), format!("w${}", n.alias))).collect();
                 if !ns.is_empty() {
                     self.top.push(S::ImportNamed(ns, from.clone()));
                 }
@@ -390,7 +450,7 @@ impl<'p> Gen<'p> {
             ExprKind::ServerFn { params, body, .. } => self.server_hoist(name, params, body, true),
             ExprKind::Call { f, args } if matches!(&f.k, ExprKind::Id(_)) => {
                 let ExprKind::Id(fname) = &f.k else { unreachable!() };
-                let found = self.mod_decls.iter().any(|d| matches!(d, Decl::Import { resolved: None, from, names, .. } if self.js_import(from) && names.iter().any(|n| &n.alias == fname)));
+                let found = self.mod_decls.iter().any(|d| matches!(d, Decl::Import { resolved: None, from, names, .. } if names.iter().any(|n| &n.alias == fname && self.real_import(from, &n.name))));
                 if !found {
                     return fail(format!("{name}: a server fn's wrapper is a package's function (here, {fname})"));
                 }
@@ -426,13 +486,16 @@ impl<'p> Gen<'p> {
         let decls = self.mod_decls;
         for x in decls {
             match x {
-                Decl::Import { resolved: None, names, from, declared_errors, .. } => {
+                Decl::Import { resolved: None, names, from, declared, declared_errors, .. } => {
                     for n in names {
-                        if n.name == "log" || builtin(&n.name) {
+                        if self.js_type(declared, &n.name) {
                             continue;
                         }
-                        if self.js_import(from) {
+                        if self.real_import(from, &n.name) {
                             self.set(env, &n.alias, val(format!("w${}", n.alias)));
+                            continue;
+                        }
+                        if n.name == "log" || builtin(&n.name) {
                             continue;
                         }
                         self.set(env, &n.alias, val(mg(&n.alias)));
@@ -635,6 +698,9 @@ impl<'p> Gen<'p> {
                     for n in names {
                         // MO-10a: a declared primitive
                         let x = declared.as_ref().and_then(|dp| self.set.declarations.get(dp)).and_then(|ds| ds.iter().find(|y| y.name() == n.name));
+                        if matches!(x, Some(JsDecl::Type { .. })) {
+                            continue;
+                        }
                         if let Some(JsDecl::Fn { params, refs, shape, instantiates: true, .. }) = x {
                             let mut b = bind(Kind::Jfn, mg(&n.alias));
                             b.f = Some(FnRef { params: params.iter().enumerate().map(|(i, p)| (p.clone(), refs.get(i).copied().unwrap_or(false))).collect(), decl: None });
@@ -684,11 +750,14 @@ impl<'p> Gen<'p> {
             }
         }
         for d in decls {
-            let Decl::Import { resolved: None, names, from, declared_errors, .. } = d else { continue };
+            let Decl::Import { resolved: None, names, from, declared, declared_errors, .. } = d else { continue };
             let n0 = out.len();
             for n in names {
                 let (name, alias) = (&n.name, &n.alias);
-                let v = if self.js_import(from) && !builtin(name) && name != "log" {
+                if self.js_type(declared, name) {
+                    continue;
+                }
+                let v = if self.real_import(from, name) {
                     id(format!("w${alias}"))
                 } else if name == "log" {
                     dot(id("__B"), "log")
@@ -705,7 +774,9 @@ impl<'p> Gen<'p> {
                     return fail(format!("{name} from \"{from}\" is not in the scenario prelude"));
                 };
                 out.push(konst(mg(alias), v));
-                out.push(sexpr(rtc("reg", vec![str(alias.clone()), obj(vec![("value", id(mg(alias)))])])));
+                if !self.by_source {
+                    out.push(sexpr(rtc("reg", vec![str(alias.clone()), obj(vec![("value", id(mg(alias)))])])));
+                }
             }
             at(&mut out, n0, d.line());
         }
@@ -748,7 +819,9 @@ impl<'p> Gen<'p> {
             };
             // RG-7: the declaration is the context's identity
             out.push(konst(mg(name), rtc("context", vec![str(name.clone()), dv])));
-            out.push(sexpr(rtc("reg", vec![str(name.clone()), obj(vec![("value", id(mg(name)))])])));
+            if !self.by_source {
+                out.push(sexpr(rtc("reg", vec![str(name.clone()), obj(vec![("value", id(mg(name)))])])));
+            }
             at(&mut out, n0, d.line());
         }
         for d in decls {
@@ -770,7 +843,9 @@ impl<'p> Gen<'p> {
             let body = self.stmts(body, penv, &Ctx { imp: true, gen: true, ..Ctx::default() }, false)?;
             let gen = E::Func(Box::new(Func { name: None, params: params.iter().map(|p| P::Id(mg(p))).collect(), directives: vec![], body, is_async: false, generator: true }));
             out.push(konst(mg(name), rtc("action", vec![gen])));
-            out.push(sexpr(rtc("reg", vec![str(name.clone()), obj(vec![("value", id(mg(name)))])])));
+            if !self.by_source {
+                out.push(sexpr(rtc("reg", vec![str(name.clone()), obj(vec![("value", id(mg(name)))])])));
+            }
             at(&mut out, n0, d.line());
         }
         for d in decls {
@@ -902,12 +977,20 @@ impl<'p> Gen<'p> {
         }
     }
 
-    fn reg(&self, name: &str, b: &Bind, writer: bool) -> S {
+    /// CP-4c: the harness's registry (a scenario's `handler` rows reach a binding by name). An app build registers
+    /// nothing, so a binding lives only as long as its owner (#80); it only ties an equation to its hoisted flights.
+    fn reg(&self, name: &str, b: &Bind, writer: bool) -> Vec<S> {
+        if self.by_source {
+            return match self.hoisted_by.borrow_mut().remove(name) {
+                Some(hs) => vec![sexpr(rtc("hoistedOf", vec![id(b.js.clone()), E::Arr(hs.into_iter().map(id).collect())]))],
+                None => vec![],
+            };
+        }
         let mut kv = vec![("get", id(b.js.clone()))];
         if writer {
             kv.push(("w", id(b.w.clone().unwrap())));
         }
-        sexpr(rtc("reg", vec![str(name), obj(kv)]))
+        vec![sexpr(rtc("reg", vec![str(name), obj(kv)]))]
     }
     fn value(&mut self, d: &Decl, env: Env) -> R<Vec<S>> {
         if let Decl::Provide { name, e, .. } = d {
@@ -970,7 +1053,11 @@ impl<'p> Gen<'p> {
             };
             out.push(konst(v.clone(), rtc("memo", vec![name.map(str).unwrap_or(E::Null), thunk(f), lv])));
             if let Some(n) = name {
-                out.push(sexpr(rtc("hoisted", vec![str(n), id(v)])));
+                if self.by_source {
+                    self.hoisted_by.borrow_mut().entry(n.to_string()).or_default().push(v.clone());
+                } else {
+                    out.push(sexpr(rtc("hoisted", vec![str(n), id(v)])));
+                }
             }
         }
         Ok(out)
@@ -1029,7 +1116,8 @@ impl<'p> Gen<'p> {
                 if self.u.optimistic.contains(name) {
                     args.push(E::Bool(true)); // AC-3: a guess over a writable — an optimistic layer derived from it
                 }
-                let mut out = vec![S::Const(pair(), rtc("source", args)), self.reg(name, b, true)];
+                let mut out = vec![S::Const(pair(), rtc("source", args))];
+                out.extend(self.reg(name, b, true));
                 prev(&mut out);
                 Ok(out)
             }
@@ -1041,7 +1129,8 @@ impl<'p> Gen<'p> {
                 if let Some(k) = key {
                     args.push(str(k.clone()));
                 }
-                let mut out = vec![S::Const(pair(), rtc("question", args)), self.reg(name, b, true)];
+                let mut out = vec![S::Const(pair(), rtc("question", args))];
+                out.extend(self.reg(name, b, true));
                 prev(&mut out);
                 Ok(out)
             }
@@ -1056,13 +1145,14 @@ impl<'p> Gen<'p> {
                 if let Some(k) = key {
                     args.push(str(k.clone()));
                 }
-                let mut out = vec![S::Const(pair(), rtc("question", args)), self.reg(name, b, true)];
+                let mut out = vec![S::Const(pair(), rtc("question", args))];
+                out.extend(self.reg(name, b, true));
                 prev(&mut out);
                 Ok(out)
             }
             Decl::Eq { name, e, key, deferred, .. } => {
                 let fin = |mut out: Vec<S>, g: &Self| {
-                    out.push(g.reg(name, b, false));
+                    out.extend(g.reg(name, b, false));
                     prev(&mut out);
                     Ok(out)
                 };
@@ -1768,6 +1858,9 @@ impl<'p> Gen<'p> {
                             let h = h.clone();
                             ("class".to_string(), AttrValue::Expr(rtc("scopedClass", vec![self.expr(&a.e, env, &re)?, str(h)])))
                         }
+                        // 07 §4: Solid applies an element's ref once, when the element is made: its expression is read
+                        // once, untracked, as `peek` reads (#79; a tracked read there is Solid's STRICT_READ_UNTRACKED)
+                        (_, "ref", k) if !matches!(k, ExprKind::Fn { .. }) => ("ref".to_string(), AttrValue::Expr(rtc("untrack", vec![thunk(self.expr(&a.e, env, &re)?)]))),
                         _ => self.attr(&a.name, &a.e, env)?,
                     });
                 }
@@ -1890,6 +1983,13 @@ pub struct Lowered {
     pub code: String,
     /// a source map from `code` onto the module's `.rx` text, when one was asked for
     pub map: Option<String>,
+}
+
+/// A module as the JSX Solid's compiler is handed, printed: what `lower_view` compiles, before templates.
+pub fn view_jsx(module: &[S]) -> String {
+    let alloc = oxc_allocator::Allocator::default();
+    let program = crate::oxc::Build::new(&alloc).program(module);
+    oxc_codegen::Codegen::new().build(&program).code
 }
 
 /// Each module's JSX → JavaScript for `target` (`ref/compile/jsx.ts`): dom and ssr with hydration; universal over the
