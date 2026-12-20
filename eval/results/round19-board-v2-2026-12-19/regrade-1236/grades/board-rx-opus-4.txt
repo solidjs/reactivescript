@@ -1,0 +1,13 @@
+== hidden
+45/45 passed
+== overlap
+26/26 passed
+== fuzz
+board-rx-opus-4: 1/20 seeds found a hole
+  seed 10 step 37: limit: Doing shows 3 cards and a To do card's right is enabled
+    tab archive ; tab board ; add Alpha 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; land fetchCards:todo ; select #1 ; land fetchCards:done ; land fetchChecklist:1 ; land fetchCards:doing ; add Alpha 2 ; land fetchArchived: ; fail addCard:todo,Alpha 2 ; land fetchCards:todo ; select #1 ; toggle 0 ; rename Delta ; land toggleItem:1,11,true ; land fetchCards:doing ; land fetchCards:
+== limit
+3/3 passed
+== fuzz limit
+board-rx-opus-4: 0/20 seeds found a hole
+  (the server's Doing limit declined 3 move(s))

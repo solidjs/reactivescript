@@ -55,3 +55,7 @@ With the #5487 fix (#5488) in, `regrade-abf7/` holds the regrade. The #5487 and 
 ## Regrade on Solid main 278e2f94a (2026-12-20)
 
 With the #5490 fix (#5491) in, `regrade-2789/` holds the regrade. The repros for #5490, #5487 and #5484 pass. #5485's repro now passes after its test was changed to accept a whole hold on card 4 (the toggle's re-asks are still out). The rx reference still grades 0. rx-opus-4 seed 11 is fixed, so Opus goes from 0.83 to 0.67 (apps 0 1 1 1 0 1). Haiku is unchanged at 3.50. Still failing: rx-opus-3 seed 16 (checklist rows stale against progress) and rx-opus-2 limit seed 19 (card count stale against progress). Both are untraced. rx-opus-4 seed 10 and rx-opus-6 limit seed 6 are the agent pattern described above.
+
+## Regrade on Solid main 12369f247 (2026-12-20)
+
+With the #5493 fix (#5497) in, `regrade-1236/` holds the regrade, and all five filed repros pass. rx-opus-2 limit seed 19 is fixed, so Opus is 0.50 (apps 0 0 1 1 0 1). Haiku is unchanged at 3.50, and the reference is 0. Of the rx Opus failures, only rx-opus-3 seed 16 (checklist rows stale against progress) is left untraced. The other two are the agent pattern where `disabled` reads the answer.
