@@ -342,7 +342,9 @@ export class Runtime {
       const at0 = node.hasGuess ? node.guess : node.demanded ? node.value : this.pull(node);   /* a guess over a source nothing on screen reads (found by S-app-notes: the list was unmounted) */
       const open = (c: number | null) => c !== null && (c === this.instant || this.groupOpen(c));
       const held = !node.hasGuess && node.hasCommitted && (open(node.heldBy) || [...node.taint].some(open));
-      const base = held ? node.committed : at0;   // a functional guess applies to what the screen shows: an input still held (the handler's own write, adopted by the action, AC-1) is not the screen's yet (#33 U1)
+      // H-11: a functional guess builds on the displayed value. A partial reply can
+      // correct the graph while the screen still shows the shared preview.
+      const base = node.guessShown && this.frozen(node) ? node.shownGuess : held ? node.committed : at0;
       let cur: unknown = base; for (const k of path) cur = isObj(cur) ? cur[k] : undefined;
       const value = typeof v0 === "function" ? applyDraft(v0 as (x: unknown) => unknown, cur) : v0;   // W-6 applies to guesses too
       const at = path.join(".");
