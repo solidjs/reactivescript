@@ -193,7 +193,9 @@ export default component App() {
 
 All the writes of one run land together when the run ends, so after `count := count + 1` the run still reads the old
 `count` (W-3, W-4). Keep the value you wrote in a local and read that. `latest count` misses the write too: it shows
-the writes other changes hold, not this run's (AC-1h). Reading `latest count` before the write is fine.
+the writes other changes hold, not this run's (AC-1h). Reading `latest count` before the write is fine. An action
+the run calls by name is in the same change, so moving the read into it changes nothing: pass the value you wrote as
+an argument.
 
 ```rx before
 export default component App() {

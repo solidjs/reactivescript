@@ -46,12 +46,14 @@ export function inferredAction(stmts: Stmt[]): Trigger | null {
 export const actionWaits = (ss: Stmt[]): boolean => ss.some(s => stmtAwait(s) || s.k === "refresh" || s.k === "affects" || (s.k === "sif" && (actionWaits(s.t) || actionWaits(s.f))) || (s.k === "try" && (actionWaits(s.body) || actionWaits(s.handler ?? []) || actionWaits(s.fin ?? []))));
 export const triggerText = (t: Trigger): string => t === "write+await" ? "it writes and awaits" : `it has \`${t === "optimistic" ? "guess" : t}\``;
 
-export type Finding = { code: "HELD_WRITE" | "STALE_OWN_READ" | "STALE_WRITE_BACK" | "STALE_CAPTURE" | "STALE_NEXT_READ"; name: string; via?: string };
+export type Finding = { code: "HELD_WRITE" | "STALE_OWN_READ" | "STALE_WRITE_BACK" | "STALE_CAPTURE" | "STALE_NEXT_READ"; name: string; via?: string; call?: string };
+/** An action a run calls by name (#116): its parameters, body, and how names in that body resolve to actions. */
+export type Callee = { params: string[]; body: Stmt[]; callee?: (name: string) => Callee | undefined };
 /** A parameter type that names a plain value (an id, a title, a position), not a row: `number`, `string`, `boolean`, literals, `null`. */
 export const scalarType = (t?: string): boolean => !!t && t.split("|").every(m => /^\s*(number|string|boolean|null|undefined|"[^"]*"|'[^']*'|-?\d+(\.\d+)?)\s*$/.test(m));
-export type RunOpts = { ptypes?: (string | undefined)[]; answered?: (name: string) => boolean; stateful?: (name: string) => boolean; isAction?: (name: string) => boolean };
+export type RunOpts = { ptypes?: (string | undefined)[]; answered?: (name: string) => boolean; stateful?: (name: string) => boolean; isAction?: (name: string) => boolean; callee?: (name: string) => Callee | undefined };
 type Path = string[];                                                   // keys from the source; "*" a computed key
-type Dep = { k: string; path: Path; epoch: number };                    // AC-1e: a source read, and the awaits passed when it was read
+type Dep = { k: string; path: Path; epoch: number; caller?: boolean };   // caller: reached a called action through its argument (#116)                    // AC-1e: a source read, and the awaits passed when it was read
 // taint: the source reads each local's value was computed from; epoch: the awaits passed on this path (the most, after a merge)
 type State = { written: Map<string, Path[]>; held: Set<string>; dead: boolean; taint: Map<string, Dep[]>; epoch: number };
 const clone = (s: State): State => ({ written: new Map([...s.written].map(([k, v]) => [k, [...v]])), held: new Set(s.held), dead: s.dead, taint: new Map([...s.taint].map(([k, v]) => [k, [...v]])), epoch: s.epoch });
@@ -80,21 +82,26 @@ const overlaps = (a: Path, b: Path): boolean => { for (let i = 0; i < Math.min(a
  *  finding once per name. */
 export function runFindings(stmts: Stmt[], action: boolean, bound: string[] = [], inferred = false, opts: RunOpts = {}): Finding[] {
   const out: Finding[] = []; const said = new Set<string>();
-  const report = (code: Finding["code"], name: string, via?: string) => { const k = code + name; if (!said.has(k)) { said.add(k); out.push({ code, name, ...(via ? { via } : {}) }); } };
+  const report = (code: Finding["code"], name: string, via?: string, call?: string) => { const k = code + name; if (!said.has(k)) { said.add(k); out.push({ code, name, ...(via ? { via } : {}), ...(call ? { call } : {}) }); } };
   const key = (name: string, ctx?: boolean) => (ctx ? "use " : "") + name;
   // AC-1h: plain writes computed from their own source, in a change that is held — a declared action's body before an
   // `await`, or a plain run's stretch that calls an action by name (it joins that action's change, AC-1). An inferred
   // action's are HELD_WRITE already.
   let next: string[] = []; let joins: string | null = null; let seen = new Set<string>(); const localActions = new Set<string>();   // seen: sources this change read plainly (a functional write beside one still leaves that read stale)
-  const flushNext = (held: boolean) => { if (held && !inferred) next.forEach(n => report("STALE_NEXT_READ", n, joins ?? undefined)); next = []; joins = null; seen = new Set(); };
+  const flushNext = (held: boolean) => { if (held && !inferred) next.forEach(n => report("STALE_NEXT_READ", n, joins ?? undefined, nextCall.get(n))); next = []; nextCall.clear(); joins = null; seen = new Set(); };
+  // #116: an action this run calls by name runs in the same change (AC-1), so its body is walked here too, with what the
+  // run wrote so far as `entry`: a read there of a source the run wrote is STALE_OWN_READ, and a write there computed from
+  // an argument the run computed from the same source joins AC-1h. The called body's own findings are its own (checked
+  // where it is declared); its writes and awaits do not change the run's state.
+  let entry: Map<string, Path[]> | null = null; let inCall: string | null = null; let calleeOf = opts.callee; const visiting = new Set<Stmt[]>(); const nextCall = new Map<string, string>(); let calleeAwaited = false;
   const walk = (ss: Stmt[], st: State, shadow: Set<string>, cl: Closures, depth: Set<Fn>): State => {
     const sh = new Set(shadow); const local = new Map(cl);
     const read = (e: Expr): void => {
       const path: Path = []; let x = e;
       while (x.k === "member" || x.k === "index") { if (x.k === "member") path.unshift(x.p); else { path.unshift(x.i.k === "lit" && typeof x.i.v === "string" ? x.i.v : "*"); read(x.i); } x = x.o; }
       if ((x.k === "id" && !sh.has(x.name)) || x.k === "use") {
-        const k = key(x.name, x.k === "use"); const ws = st.written.get(k);
-        if (ws?.some(w => overlaps(w, path))) report("STALE_OWN_READ", k);
+        const k = key(x.name, x.k === "use"); const ws = (entry ?? st.written).get(k);
+        if (ws?.some(w => overlaps(w, path))) report("STALE_OWN_READ", k, undefined, inCall ?? undefined);
         seen.add(k);
         return;
       }
@@ -103,15 +110,16 @@ export function runFindings(stmts: Stmt[], action: boolean, bound: string[] = []
         case "latest": {                                                // AC-1d (#112): `latest x` sees writes other changes hold, not this change's own
           const lp: Path = []; let y = x.e;
           while (y.k === "member" || y.k === "index") { if (y.k === "member") lp.unshift(y.p); else { lp.unshift(y.i.k === "lit" && typeof y.i.v === "string" ? y.i.v : "*"); read(y.i); } y = y.o; }
-          if ((y.k === "id" && !sh.has(y.name)) || y.k === "use") { const k = key(y.name, y.k === "use"); if (st.written.get(k)?.some(w => overlaps(w, lp))) report("STALE_OWN_READ", k, "latest"); }
+          if ((y.k === "id" && !sh.has(y.name)) || y.k === "use") { const k = key(y.name, y.k === "use"); if ((entry ?? st.written).get(k)?.some(w => overlaps(w, lp))) report("STALE_OWN_READ", k, "latest", inCall ?? undefined); }
           return;
         }
         case "fn": case "serverfn": case "draft": case "pending": case "lit": case "pre": case "peek": case "stylemap": return;
         case "call": {
           const c = calledClosure(x, local);
-          if (!action && !c && x.f.k === "id" && !joins && ((!sh.has(x.f.name) && opts.isAction?.(x.f.name)) || localActions.has(x.f.name))) joins = x.f.name;
+          if (!action && !entry && !c && x.f.k === "id" && !joins && ((!sh.has(x.f.name) && opts.isAction?.(x.f.name)) || localActions.has(x.f.name))) joins = x.f.name;
           x.args.forEach(read);
           if (c) { if (!depth.has(c)) { const inner = new Set(sh); c.params.forEach(p => inner.add(p)); const after = walk(c.stmts!, { ...clone(st), dead: false }, inner, local, new Set([...depth, c])); st.written = after.written; st.held = after.held; st.epoch = after.epoch; } return; }
+          if (x.f.k === "id" && !sh.has(x.f.name)) { const a = calleeOf?.(x.f.name); if (a && !visiting.has(a.body)) callIn(a, x.f.name, x.args); }
           read(x.f); return;
         }
         default:
@@ -142,14 +150,21 @@ export function runFindings(stmts: Stmt[], action: boolean, bound: string[] = []
     // AC-1g: the locals and parameters a write's value names, closures included (a functional write's closure runs at the
     // write, but a local it names was fixed before it) — with each one's taint.
     const caps = (e: Expr): { via: string; d: Dep }[] => { const ns = new Set<string>(); freeNames(e, new Set(), ns); return [...ns].filter(n => sh.has(n)).flatMap(n => (st.taint.get(n) ?? []).map(d => ({ via: n, d }))); };
-    const onAwait = () => { if (action) { st.held.forEach(h => report("HELD_WRITE", h)); st.held.clear(); flushNext(true); } else { st.written.clear(); flushNext(!!joins); } };
+    const callIn = (a: Callee, name: string, args: Expr[]) => {
+      const taint = new Map<string, Dep[]>(); a.params.forEach((p, i) => { if (args[i]) taint.set(p, deps(args[i]).map(d => ({ ...d, caller: true }))); });
+      const saved = { entry, inCall, calleeOf, seen, calleeAwaited }; calleeAwaited = false;
+      entry = entry ?? clone(st).written; inCall = inCall ?? name; calleeOf = a.callee; seen = new Set(); visiting.add(a.body);
+      walk(a.body, { written: clone(st).written, held: new Set(), dead: false, taint, epoch: st.epoch }, new Set(a.params), new Map(), new Set());
+      visiting.delete(a.body); ({ entry, inCall, calleeOf, seen, calleeAwaited } = saved);
+    };
+    const onAwait = () => { if (entry) { calleeAwaited = true; return; } if (action) { st.held.forEach(h => report("HELD_WRITE", h)); st.held.clear(); flushNext(true); } else { st.written.clear(); flushNext(!!joins); } };
     for (const s of ss) {
       if (st.dead) break;
       switch (s.k) {
         case "let": case "expr": {
           read(s.e);
           const d = stmtAwait(s) ? [] : deps(s.e);
-          if (stmtAwait(s)) { st.epoch++; onAwait(); }
+          if (stmtAwait(s)) { if (!entry) st.epoch++; onAwait(); }
           if (s.k === "let") { const c = closureOf(s); sh.add(s.name); st.taint.set(s.name, d); if (c) local.set(s.name, c); else local.delete(s.name); if (s.e.k === "fn" && s.e.stmts && inferredAction(s.e.stmts)) localActions.add(s.name); else localActions.delete(s.name); }
           break;
         }
@@ -158,6 +173,10 @@ export function runFindings(stmts: Stmt[], action: boolean, bound: string[] = []
           if (s.e.k !== "fn") read(s.e);
           const k = key(s.target.name, s.target.ctx);
           const wpath = s.target.path.map(p => typeof p === "string" ? p : p.k === "lit" && typeof p.v === "string" ? p.v : "*");
+          if (entry) {                                                    // #116: only a write from the run's own read, through an argument, before the called body's first `await`
+            if (s.k === "write" && s.e.k !== "fn" && !calleeAwaited && deps(s.e).some(d => d.caller && d.k === k && overlaps(d.path, wpath))) { next.push(k); nextCall.set(k, inCall!); }
+            st.written.set(k, [...(st.written.get(k) ?? []), wpath]); break;
+          }
           const back = s.k === "write" && s.e.k !== "fn" && deps(s.e).some(d => d.k === k && d.epoch < st.epoch && overlaps(d.path, wpath));
           if (back) report("STALE_WRITE_BACK", k);
           else if (s.k === "write" && (s.e.k === "fn" ? seen.has(k) : deps(s.e).some(d => d.k === k && (action || d.epoch === st.epoch) && overlaps(d.path, wpath)))) next.push(k);
