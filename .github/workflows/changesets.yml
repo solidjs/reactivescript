@@ -4,9 +4,9 @@
 # - On a pull request, `check` fails when the PR changes what the packages ship (the compiler, the runtime, the
 #   language server, the VS Code extension) and adds no changeset. A change that ships nothing a user would notice
 #   takes the label `no changeset` instead.
-# - On main, `version` keeps a "Version packages" pull request open while changesets are waiting: every package of the
-#   fixed group bumped to one version, the crate and locks along, and CHANGELOG.md's section written from the
-#   changesets (scripts/version.mjs). Merging it is the release: the compiler, runtime and editor workflows publish a
+# - On main, `version` keeps a "Version packages" pull request (branch changeset-release/main) open while changesets
+#   are waiting: every package of the fixed group bumped to one version, the crate and locks along, and CHANGELOG.md's
+#   section written from the changesets (scripts/version.mjs). Merging it is the release: the compiler, runtime and editor workflows publish a
 #   version that is new, as before.
 name: changesets
 
@@ -59,10 +59,25 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - uses: changesets/action@v1
-        with:
-          version: npm run version
-          title: Version packages
-          commit: Version packages
+      - name: Open or update the Version packages pull request
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -z "$(ls .changeset/*.md | grep -v README.md)" ]; then echo "No changesets waiting."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B changeset-release/main
+          npm run version
+          v=$(node -p 'require("./compiler/package.json").version')
+          git add -A
+          git commit -m "Version packages ($v)"
+          git push -f origin changeset-release/main
+          # the PR's body: the release's section of CHANGELOG.md
+          awk -v h="## $v" '$0 == h { on = 1; next } on && /^## / { exit } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          printf '%s\n\n%s\n' "Merging this releases $v: every package of the fixed group moves to $v, and the compiler, runtime and editor workflows publish it." "$(cat "$RUNNER_TEMP/notes.md")" > "$RUNNER_TEMP/body.md"
+          n=$(gh api "repos/$GITHUB_REPOSITORY/pulls?head=$GITHUB_REPOSITORY_OWNER:changeset-release/main&state=open" --jq '.[0].number // empty')
+          if [ -n "$n" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$n" -f title="Version packages ($v)" -F body=@"$RUNNER_TEMP/body.md" --jq .html_url
+          else
+            gh api "repos/$GITHUB_REPOSITORY/pulls" -f head=changeset-release/main -f base=main -f title="Version packages ($v)" -F body=@"$RUNNER_TEMP/body.md" --jq .html_url
+          fi
