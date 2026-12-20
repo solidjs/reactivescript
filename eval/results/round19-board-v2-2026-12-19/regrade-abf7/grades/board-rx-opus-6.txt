@@ -1,0 +1,13 @@
+== hidden
+45/45 passed
+== overlap
+26/26 passed
+== fuzz
+board-rx-opus-6: 0/20 seeds found a hole
+== limit
+3/3 passed
+== fuzz limit
+board-rx-opus-6: 1/20 seeds found a hole
+  (the server's Doing limit declined 3 move(s))
+  seed 6 step 13: limit: Doing shows 3 cards and a To do card's right is enabled
+    land fetchCards:doing ; land fetchCards:todo ; land fetchCards:done ; other: #1 into Doing ; add Bravo 1 ; select #5 ; land fetchChecklist:5 ; add-item qa 2 ; fail addItem:5,qa 2 ; land fetchCards:done ; toggle 1 ; rename Alpha ; right #2

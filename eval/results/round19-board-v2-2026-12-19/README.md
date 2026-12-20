@@ -47,3 +47,7 @@ The rx reference is still 0. The rx-opus-4 limit seed 8 hole and four failing te
 rx-opus-4 seed 11 still fails. The plain-Solid repro for it is `repro/guess-hidden-after-move-in-of-other-store-row.spec.tsx`, with the draft issue in `repro/issue-guess-hidden-move-in.md`. It's the same symptom as #5484: the store has the guess, but the count on screen is stale. This time the trigger is a guess that moves another store's row into the column.
 
 Finding it needed one more step. The hand-written plain-Solid copies of the app didn't reproduce it, and I didn't pin down why. The compiled .rx output did reproduce it once it ran over a small plain-Solid stand-in for the runtime, in a browser and in jsdom. I cut that down to the repro.
+
+## Regrade on Solid main abf70a4db (2026-12-20)
+
+With the #5487 fix (#5488) in, `regrade-abf7/` holds the regrade. The #5487 and #5484 repros pass, and the rx reference still grades 0. Scores are unchanged (Opus 0.83, Haiku 3.50). rx-opus-4 seed 11 still fails one step later: card 5 moves back from Doing to Done, and the Doing heading keeps the old count. Reduced to `repro/second-guess-hidden-after-reask.spec.tsx` (plain Solid; it also fails on ef4b5ae2a). The issue draft is `repro/issue-second-guess-hidden.md` (not filed).
