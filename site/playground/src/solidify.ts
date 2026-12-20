@@ -357,7 +357,7 @@ export function solidify(code: string): string {
   code = code.replace(/^[ \t]*const v\$(\w+) = __rt\.serverRef\("\1", sf\$\1\);\n/gm, "").replace(/\bsf\$(\w+)\b/g, "$1");
   code = contexts(code, used);
   code = errorClasses(code);
-  code = code.replace(/^[ \t]*__rt\.reg\([^;]*\);\n/gm, "").replace(/^[ \t]*__rt\.hoisted\([^;]*\);\n/gm, "");
+  code = code.replace(/^[ \t]*__rt\.reg\([^;]*\);\n/gm, "").replace(/^[ \t]*__rt\.hoisted(?:Of)?\([^;]*\);\n/gm, "");
   if ((code.match(/\b__o\b/g) ?? []).length === (code.match(/const __o = __rt\.owner\(\);/g) ?? []).length)
     code = code.replace(/^[ \t]*const __o = __rt\.owner\(\);\n/gm, "");
 

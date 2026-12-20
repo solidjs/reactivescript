@@ -59,10 +59,10 @@
     "solid-js": "^2.0.0-rc.23"
   },
   "devDependencies": {
-    "@solidjs/signals": "2.0.5",
-    "@solidjs/web": "2.0.5",
+    "@solidjs/signals": "2.0.6",
+    "@solidjs/web": "2.0.6",
     "esbuild": "^0.28.2",
-    "solid-js": "2.0.5",
+    "solid-js": "2.0.6",
     "typescript": "^6.0.3"
   }
 }
