@@ -209,6 +209,11 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   `x` misses that write too: it shows the writes other changes hold, not
   this run's (AC-1h), so it is `STALE_OWN_READ` as well (#112, taken by
   default 2026-12-20); `latest x` before the write stays valid (S-infer-9).
+  An action the run calls by name runs in the same change (AC-1), so a
+  read in its body of a source the run wrote before the call is
+  `STALE_OWN_READ` too, reported at the run with the call named; the fix
+  is to pass the value as an argument (S-infer-5, S-infer-10; #116, taken
+  by default 2026-12-20). The called body's own findings stay its own.
   Every other read is
   the committed snapshot it always was, with no error. The fix is the local
   the value came from (`let n = count + 1; count := n; … n`) or a functional
@@ -296,7 +301,10 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   functionally (`x := v => …`, W-6, Solid's setter function form). When it
   should show now (a reset), give it its own instant, `onFlush(() => { x :=
   n })` (02 EF-8, S-infer-8). `latest` does not see this run's own write
-  (W-4, AC-1d). Keys count as in AC-1d. Not checked: an inferred action's writes (HELD_WRITE, AC-1c,
+  (W-4, AC-1d). The write may sit in an action the run calls by name:
+  `add(issued + 1)` where `add` writes its argument to `issued` before its
+  first `await` is the same error (S-infer-8; #116, taken by default
+  2026-12-20). Keys count as in AC-1d. Not checked: an inferred action's writes (HELD_WRITE, AC-1c,
   already reports them), a functional write (`x := v => …`, W-6; it reads
   `x` as it stands at the write) unless the same change also reads `x`
   plainly (that read is the stale one: `let n = seq + 1; seq := v => v +

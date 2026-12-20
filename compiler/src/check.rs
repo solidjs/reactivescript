@@ -238,6 +238,8 @@ struct Sym<'a> {
     io_via: Option<String>,
     server_rejects: Option<ServerRejects<'a>>,
     fn_decl: Option<&'a Decl>,
+    /// #116: an action declared here (a run that calls it walks its body), with `decl_env`
+    action_decl: Option<&'a Decl>,
     decl_env: Option<EId>,
     /// MO-10: a declared JS primitive (a fn) or an instance of one, or a part of it (an equation): what its result is
     foreign: Option<FShape>,
@@ -281,6 +283,7 @@ impl<'a> Sym<'a> {
             io_via: None,
             server_rejects: None,
             fn_decl: None,
+            action_decl: None,
             decl_env: None,
             foreign: None,
             reader: false,
@@ -1461,6 +1464,8 @@ impl<'a> Checker<'a> {
                     sym.io = true; // R-io-2: an action is io
                     sym.arity = Some(params.len()); // AC-1f: its parameters
                     sym.waits = Some(action_waits(body)); // AC-1h
+                    sym.action_decl = Some(d); // #116
+                    sym.decl_env = Some(env);
                 }
                 Decl::Fn { params, decls: fdecls, .. } => {
                     sym.params = Some(params.iter().map(|p| SigParam { name: p.name.clone(), r#ref: p.r#ref, ty: p.ty.clone() }).collect());
@@ -2077,7 +2082,7 @@ impl<'a> Checker<'a> {
                         let inner = c.env(Some(env), region);
                         c.stmts(body, inner, Ctx::imperative());
                     });
-                    c.run_checks(body, false, &[], false);
+                    c.run_checks(body, false, &[], false, Some(env));
                 });
                 self.own_source_writes(inputs, body, env);
             }
@@ -2090,7 +2095,7 @@ impl<'a> Checker<'a> {
                 self.comp("action", env, Some(name.clone()), None, |c| c.stmts(body, inner, Ctx { in_action: true, ..Ctx::imperative() }));
                 self.actions.push(ActionRec { name: name.clone(), body, env: inner, line: *line as i64 });
                 let ptypes: Vec<Option<String>> = ptypes.iter().map(|t| t.as_ref().map(|t| if self.scalar_aliases.contains(t.trim()) { "string".to_string() } else { t.clone() })).collect();
-                self.run_checks_with(body, true, params, false, ptypes, Some(inner), None);
+                self.run_checks_with(body, true, params, false, ptypes, Some(inner), None, Some(inner));
             }
             Decl::Server { name, params, body, line, .. } => {
                 let region = self.reg(env);
@@ -2606,11 +2611,16 @@ impl<'a> Checker<'a> {
                         self.actions.push(ActionRec { name: format!("inferred here (AC-1b: {})", trigger_text(w)), body: ss, env: inner, line: self.line });
                     }
                     if !ctx.server {
-                        self.run_checks_with(ss, why.is_some(), params, why.is_some(), vec![], None, Some(inner));
+                        self.run_checks_with(ss, why.is_some(), params, why.is_some(), vec![], None, Some(inner), Some(inner));
                     }
                     return;
                 }
                 self.expr(body, inner, Ctx { imperative: ctx.imperative, in_fn: ctx.in_fn, server: ctx.server, in_action: false }, None);
+                if ctx.imperative && !ctx.server {
+                    // #116: `() => add(n + 1)` is a run too
+                    let run = [Stmt { k: StmtKind::Expr((**body).clone()), span: body.span }];
+                    self.run_checks_with(&run, false, params, false, vec![], None, Some(inner), Some(inner));
+                }
             }
             ExprKind::Draft { seed, body } => {
                 self.expr(seed, env, ctx, None);
@@ -2645,16 +2655,25 @@ impl<'a> Checker<'a> {
 
     // ---- imperative scope (SC-2) ----
     /// AC-1c, AC-1d, AC-1e over one imperative run (`crate::infer`).
-    fn run_checks(&mut self, stmts: &[Stmt], action: bool, bound: &[String], inferred: bool) {
-        self.run_checks_with(stmts, action, bound, inferred, vec![], None, None);
+    fn run_checks(&mut self, stmts: &[Stmt], action: bool, bound: &[String], inferred: bool, callees_in: Option<EId>) {
+        self.run_checks_with(stmts, action, bound, inferred, vec![], None, None, callees_in);
     }
     /// `answers_in`: a declared action's scope, where AC-1g asks which names are sources with a question.
     /// `actions_in`: an arrow's scope, where AC-1h asks which names are actions whose change can outlast the call.
-    fn run_checks_with(&mut self, stmts: &[Stmt], action: bool, bound: &[String], inferred: bool, ptypes: Vec<Option<String>>, answers_in: Option<EId>, actions_in: Option<EId>) {
+    /// `callees_in`: the run's scope, where #116 resolves the actions it calls by name.
+    #[allow(clippy::too_many_arguments)]
+    fn run_checks_with(&mut self, stmts: &[Stmt], action: bool, bound: &[String], inferred: bool, ptypes: Vec<Option<String>>, answers_in: Option<EId>, actions_in: Option<EId>, callees_in: Option<EId>) {
         let answered = |n: &str| answers_in.and_then(|env| self.lookup(env, n)).map_or(false, |t| self.syms[t].kind == SymKind::Source && self.syms[t].question);
         let stateful = |n: &str| answers_in.and_then(|env| self.lookup(env, n)).map_or(false, |t| self.syms[t].kind == SymKind::Source || self.syms[t].kind == SymKind::Eq);
         let is_action = |n: &str| actions_in.and_then(|env| self.lookup(env, n)).map_or(false, |t| self.syms[t].kind == SymKind::Action && self.syms[t].waits != Some(false));
-        let found = run_findings(stmts, action, bound, inferred, &RunOpts { ptypes, answered: if answers_in.is_some() { Some(&answered) } else { None }, stateful: if answers_in.is_some() { Some(&stateful) } else { None }, is_action: if actions_in.is_some() { Some(&is_action) } else { None } });
+        let callee = |scope: Option<usize>, n: &str| -> Option<(&[String], &[Stmt], usize)> {
+            let t = self.lookup(scope.or(callees_in)?, n)?;
+            match (self.syms[t].action_decl, self.syms[t].decl_env) {
+                (Some(Decl::Action { params, body, .. }), Some(denv)) if self.syms[t].kind == SymKind::Action => Some((&params[..], &body[..], denv)),
+                _ => None,
+            }
+        };
+        let found = run_findings(stmts, action, bound, inferred, &RunOpts { ptypes, answered: if answers_in.is_some() { Some(&answered) } else { None }, stateful: if answers_in.is_some() { Some(&stateful) } else { None }, is_action: if actions_in.is_some() { Some(&is_action) } else { None }, callee: if callees_in.is_some() { Some(&callee) } else { None } });
         for f in found {
             let n = &f.name;
             match f.code {
@@ -2663,6 +2682,15 @@ impl<'a> Checker<'a> {
                     self.err("STALE_CAPTURE", "AC-1g", format!("{n} := … after an `await` writes {v}, which is not the server's: {n} is the server's answer, and after the `await` it takes only what the server answered, plain arguments (an id, a title, an index) and its own value at the write (`{n} := rs => …`, finding rows there by id). A row passed in, or read from a source before the `await` or after it, is what the screen showed, and may be stale by now (a rename accepted, a reload, an earlier write declined, a write another action holds) — when the answer alone doesn't say where a row is now, re-ask the answers it left and joined (`refresh`)"))
                 }
                 Code::HeldWrite => self.err("HELD_WRITE", "AC-1c", format!("{n} := … comes before an `await` in a body that is an action because it writes and awaits (AC-1b), so it is held until the body ends (AC-1): for state that shows while the work runs, `guess {n} := …` (a source with a question, ST-5c); for a reset that lands now, `onFlush(() => {{ {n} := … }})` (EF-8); to hold it on purpose, declare the action (`action name() {{ … }}`); or write it after the `await`")),
+                Code::StaleOwnRead if f.call.is_some() => {
+                    let c = f.call.clone().unwrap_or_default();
+                    let (what, sees) = if f.via.as_deref() == Some("latest") { (format!("latest {n}"), "the writes other changes hold, not this one's (AC-1h)") } else { (n.clone(), "the committed value, not the write (W-4)") };
+                    self.err("STALE_OWN_READ", "AC-1d", format!("{c}(…) reads {what} after this change wrote {n}: {c} runs in the same change (AC-1), so its read sees {sees} — pass the value you wrote as an argument (`let v = …; {n} := v; {c}(v)`) and read that"))
+                }
+                Code::StaleNextRead if f.call.is_some() => {
+                    let c = f.call.clone().unwrap_or_default();
+                    self.err("STALE_NEXT_READ", "AC-1h", format!("{c} writes {n} from an argument this run computed from {n}, and the write is held: this run calls {c}, so its writes join that action's change until the change settles (AC-1). Until then the next run reads the committed {n}, not this write, and passes the same value again (a counter mints one id twice). Read it with `latest {n}` (R-9) where the argument is computed, or have {c} write it functionally (`{n} := v => …`, W-6)"))
+                }
                 Code::StaleOwnRead if f.via.as_deref() == Some("latest") => self.err("STALE_OWN_READ", "AC-1d", format!("latest {n} is read after this change wrote {n}: latest shows the writes other changes hold, not this one's (AC-1h), so it misses the write — keep the value you wrote in a local (`let v = …; {n} := v`) and read that")),
                 Code::StaleOwnRead => self.err("STALE_OWN_READ", "AC-1d", format!("{n} is read after this change wrote it: the read sees the committed value, not the write (W-4) — keep the value you wrote in a local (`let v = …; {n} := v`) and read that, or write functionally (`{n} := v => …`, W-6)")),
                 Code::StaleNextRead => {
@@ -2817,7 +2845,7 @@ impl<'a> Checker<'a> {
                     }
                     self.comp("action", env, Some("(inline)".into()), None, |c| c.stmts(body, env, Ctx { in_action: true, ..Ctx::imperative() }));
                     self.actions.push(ActionRec { name: "(inline)".into(), body, env, line: self.line });
-                    self.run_checks(body, true, &[], false);
+                    self.run_checks(body, true, &[], false, Some(env));
                 }
                 StmtKind::Sif { c, t, f } => {
                     self.expr(c, env, ctx, None);

@@ -82,3 +82,22 @@ export default component App() {
 the same run misses the write as a plain read does: the first click shows `1 0`, not `1 1` (#112). Keep the value in
 a local, `let n = count + 1; count := n; seen := n`. Reading `latest count` before the write (S-infer-9) is not
 refused.
+
+```rx
+-- reject: STALE_OWN_READ
+export default component App() {
+  source count := 0
+  source seen := 0
+  action record() { seen := count }
+  action save() {
+    count := 1
+    let r = await fetch("save") catch (e) => ""
+    record()
+  }
+  <div><button onClick={() => save()}>+</button>{count}:{seen}</div>
+}
+```
+
+An action the run calls by name runs in the same change (AC-1), so moving the read into it changes nothing: `record`
+still reads the committed `count`, and the click settles at `1:0` (#116). The diagnostic names the call. Pass the value
+instead: `let n = 1; count := n; …; record(n)`, with `action record(n: number) { seen := n }` (S-infer-10).
