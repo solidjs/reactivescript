@@ -302,6 +302,9 @@ struct Gen<'p> {
     file: String,
     /// Modules imported by source path, for a bundler (`compile_linked`), not as sibling `.mjs` files.
     by_source: bool,
+    /// An app build (`by_source`): the equation each hoisted flight belongs to, so `refresh` re-asks it (`__rt.hoistedOf`),
+    /// in place of the harness's registry (CP-4c, #80).
+    hoisted_by: std::cell::RefCell<HashMap<String, Vec<String>>>,
     css: Vec<String>,
     /// module-level code: hoisted server functions and the module's error classes
     top: Vec<S>,
@@ -348,6 +351,7 @@ impl<'p> Gen<'p> {
             set,
             file: "main.rx".into(),
             by_source: false,
+            hoisted_by: Default::default(),
             css: vec![],
             top: vec![],
             top_fns: HashSet::new(),
@@ -770,7 +774,9 @@ impl<'p> Gen<'p> {
                     return fail(format!("{name} from \"{from}\" is not in the scenario prelude"));
                 };
                 out.push(konst(mg(alias), v));
-                out.push(sexpr(rtc("reg", vec![str(alias.clone()), obj(vec![("value", id(mg(alias)))])])));
+                if !self.by_source {
+                    out.push(sexpr(rtc("reg", vec![str(alias.clone()), obj(vec![("value", id(mg(alias)))])])));
+                }
             }
             at(&mut out, n0, d.line());
         }
@@ -813,7 +819,9 @@ impl<'p> Gen<'p> {
             };
             // RG-7: the declaration is the context's identity
             out.push(konst(mg(name), rtc("context", vec![str(name.clone()), dv])));
-            out.push(sexpr(rtc("reg", vec![str(name.clone()), obj(vec![("value", id(mg(name)))])])));
+            if !self.by_source {
+                out.push(sexpr(rtc("reg", vec![str(name.clone()), obj(vec![("value", id(mg(name)))])])));
+            }
             at(&mut out, n0, d.line());
         }
         for d in decls {
@@ -835,7 +843,9 @@ impl<'p> Gen<'p> {
             let body = self.stmts(body, penv, &Ctx { imp: true, gen: true, ..Ctx::default() }, false)?;
             let gen = E::Func(Box::new(Func { name: None, params: params.iter().map(|p| P::Id(mg(p))).collect(), directives: vec![], body, is_async: false, generator: true }));
             out.push(konst(mg(name), rtc("action", vec![gen])));
-            out.push(sexpr(rtc("reg", vec![str(name.clone()), obj(vec![("value", id(mg(name)))])])));
+            if !self.by_source {
+                out.push(sexpr(rtc("reg", vec![str(name.clone()), obj(vec![("value", id(mg(name)))])])));
+            }
             at(&mut out, n0, d.line());
         }
         for d in decls {
@@ -967,12 +977,20 @@ impl<'p> Gen<'p> {
         }
     }
 
-    fn reg(&self, name: &str, b: &Bind, writer: bool) -> S {
+    /// CP-4c: the harness's registry (a scenario's `handler` rows reach a binding by name). An app build registers
+    /// nothing, so a binding lives only as long as its owner (#80); it only ties an equation to its hoisted flights.
+    fn reg(&self, name: &str, b: &Bind, writer: bool) -> Vec<S> {
+        if self.by_source {
+            return match self.hoisted_by.borrow_mut().remove(name) {
+                Some(hs) => vec![sexpr(rtc("hoistedOf", vec![id(b.js.clone()), E::Arr(hs.into_iter().map(id).collect())]))],
+                None => vec![],
+            };
+        }
         let mut kv = vec![("get", id(b.js.clone()))];
         if writer {
             kv.push(("w", id(b.w.clone().unwrap())));
         }
-        sexpr(rtc("reg", vec![str(name), obj(kv)]))
+        vec![sexpr(rtc("reg", vec![str(name), obj(kv)]))]
     }
     fn value(&mut self, d: &Decl, env: Env) -> R<Vec<S>> {
         if let Decl::Provide { name, e, .. } = d {
@@ -1035,7 +1053,11 @@ impl<'p> Gen<'p> {
             };
             out.push(konst(v.clone(), rtc("memo", vec![name.map(str).unwrap_or(E::Null), thunk(f), lv])));
             if let Some(n) = name {
-                out.push(sexpr(rtc("hoisted", vec![str(n), id(v)])));
+                if self.by_source {
+                    self.hoisted_by.borrow_mut().entry(n.to_string()).or_default().push(v.clone());
+                } else {
+                    out.push(sexpr(rtc("hoisted", vec![str(n), id(v)])));
+                }
             }
         }
         Ok(out)
@@ -1094,7 +1116,8 @@ impl<'p> Gen<'p> {
                 if self.u.optimistic.contains(name) {
                     args.push(E::Bool(true)); // AC-3: a guess over a writable — an optimistic layer derived from it
                 }
-                let mut out = vec![S::Const(pair(), rtc("source", args)), self.reg(name, b, true)];
+                let mut out = vec![S::Const(pair(), rtc("source", args))];
+                out.extend(self.reg(name, b, true));
                 prev(&mut out);
                 Ok(out)
             }
@@ -1106,7 +1129,8 @@ impl<'p> Gen<'p> {
                 if let Some(k) = key {
                     args.push(str(k.clone()));
                 }
-                let mut out = vec![S::Const(pair(), rtc("question", args)), self.reg(name, b, true)];
+                let mut out = vec![S::Const(pair(), rtc("question", args))];
+                out.extend(self.reg(name, b, true));
                 prev(&mut out);
                 Ok(out)
             }
@@ -1121,13 +1145,14 @@ impl<'p> Gen<'p> {
                 if let Some(k) = key {
                     args.push(str(k.clone()));
                 }
-                let mut out = vec![S::Const(pair(), rtc("question", args)), self.reg(name, b, true)];
+                let mut out = vec![S::Const(pair(), rtc("question", args))];
+                out.extend(self.reg(name, b, true));
                 prev(&mut out);
                 Ok(out)
             }
             Decl::Eq { name, e, key, deferred, .. } => {
                 let fin = |mut out: Vec<S>, g: &Self| {
-                    out.push(g.reg(name, b, false));
+                    out.extend(g.reg(name, b, false));
                     prev(&mut out);
                     Ok(out)
                 };
@@ -1833,6 +1858,9 @@ impl<'p> Gen<'p> {
                             let h = h.clone();
                             ("class".to_string(), AttrValue::Expr(rtc("scopedClass", vec![self.expr(&a.e, env, &re)?, str(h)])))
                         }
+                        // 07 §4: Solid applies an element's ref once, when the element is made: its expression is read
+                        // once, untracked, as `peek` reads (#79; a tracked read there is Solid's STRICT_READ_UNTRACKED)
+                        (_, "ref", k) if !matches!(k, ExprKind::Fn { .. }) => ("ref".to_string(), AttrValue::Expr(rtc("untrack", vec![thunk(self.expr(&a.e, env, &re)?)]))),
                         _ => self.attr(&a.name, &a.e, env)?,
                     });
                 }

@@ -184,6 +184,9 @@ attributes are equations, children are readers, components are applied as
   where any of those reads go (R-2, R-f-5). On an HTML element it is read
   where the element is (S-surface-5).
 - `for x in e` keys rows by identity, or by the collection's `key` (ST-4b).
+- An element's `ref={e}` is read once, when the element is made, untracked,
+  as `peek e` reads (Solid applies a ref once). A tracked read there is
+  Solid's `STRICT_READ_UNTRACKED` in a dev build (#79).
 - Text follows JSX: whitespace that contains a line break is not text, a
   line's leading and trailing whitespace is not text, and text that runs
   over two lines is joined by one space. Write `{" "}` where a space is
