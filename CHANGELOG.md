@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
+
+Built and tested against Solid 2.0.6 (the runtime's peer range, `^2.0.0-rc.23`, is unchanged).
 
 **Changed**
 
