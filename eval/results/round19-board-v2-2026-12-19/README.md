@@ -46,4 +46,4 @@ The rx reference is still 0. The rx-opus-4 limit seed 8 hole and four failing te
 
 rx-opus-4 seed 11 still fails. The plain-Solid repro for it is `repro/guess-hidden-after-move-in-of-other-store-row.spec.tsx`, with the draft issue in `repro/issue-guess-hidden-move-in.md`. It's the same symptom as #5484: the store has the guess, but the count on screen is stale. This time the trigger is a guess that moves another store's row into the column.
 
-Finding it needed one more step. The app reproduced as soon as the compiled .rx output ran over a ten-line plain-Solid shim. The hand-written plain-Solid copies didn't, because the eval's JSX compile lowers `<Show>` to a ternary.
+Finding it needed one more step. The hand-written plain-Solid copies of the app didn't reproduce it, and I didn't pin down why. The compiled .rx output did reproduce it once it ran over a small plain-Solid stand-in for the runtime, in a browser and in jsdom. I cut that down to the repro.
