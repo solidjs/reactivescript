@@ -32,3 +32,18 @@ Ryan, 2026-12-18: run on Solid main, and don't publish. He picked "board only, a
   - rx-opus-3 seed 16 (placeholders left at rest). The screen disagrees with itself at rest: the checklist rows still show "docs 5 (adding…)" and "ship 6 (adding…)", but the progress line under them, which reads the same store, says "0/3 done". The rows list stays stale while the store is right, the same family as the first bug. It is not reduced yet; recheck it once that bug is fixed.
 
   These will be rechecked once the bugs above are fixed.
+
+## Regrade on Solid main ef4b5ae2a (2026-12-20)
+
+#5484 and #5485 were fixed by #5486. The rx reference and the 12 rx apps were regraded on ef4b5ae2a, with hold probes: `regrade-ef4b/`. The other arms don't run on Solid.
+
+| Tier | Before | After |
+|---|---|---|
+| Opus | 1.00 | 0.83 |
+| Haiku | 4.17 | 3.50 |
+
+The rx reference is still 0. The rx-opus-4 limit seed 8 hole and four failing tests in rx-haiku-4 are gone.
+
+rx-opus-4 seed 11 still fails. The plain-Solid repro for it is `repro/guess-hidden-after-move-in-of-other-store-row.spec.tsx`, with the draft issue in `repro/issue-guess-hidden-move-in.md`. It's the same symptom as #5484: the store has the guess, but the count on screen is stale. This time the trigger is a guess that moves another store's row into the column.
+
+Finding it needed one more step. The app reproduced as soon as the compiled .rx output ran over a ten-line plain-Solid shim. The hand-written plain-Solid copies didn't, because the eval's JSX compile lowers `<Show>` to a ternary.

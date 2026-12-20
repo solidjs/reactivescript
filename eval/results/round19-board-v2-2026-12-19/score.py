@@ -29,6 +29,7 @@ for tier in ["opus", "haiku"]:
     for a in arms:
         v = [rows[d][0] for d in rows if d.startswith(f"board-{a}-{tier}-")]
         ok = [x for x in v if x is not None]
+        if not ok: continue
         print(f"{tier:6} {a:9} mean {st.mean(ok):5.2f}  apps {' '.join(str(x) for x in v)}")
 if "--detail" in sys.argv:
     for d, (n, kept, fz, fl) in rows.items(): print(d, n, f"fuzz {fz} limitfuzz {fl}", "|", "; ".join(kept))
