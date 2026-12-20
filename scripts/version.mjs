@@ -33,6 +33,7 @@ for (const f of readdirSync(at(".changeset")).sort()) {
   if (named) {
     heading = named[1];
     text = text.slice(named[0].length);
+    text = text.charAt(0).toUpperCase() + text.slice(1);
   }
   entries.push({ heading, text });
 }
