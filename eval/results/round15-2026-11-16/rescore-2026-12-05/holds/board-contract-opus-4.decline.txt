@@ -1,0 +1,105 @@
+  decline moveCard:2,doing,2: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done; settled at once
+  decline addCard:todo,Plan sprint: re-asked fetchCards:todo; settled at once
+  decline renameCard:2,Fix signup: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done; settled at once
+  decline archiveCard:2: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done; settled at once
+  decline toggleItem:2,22,true: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done, fetchChecklist:2; settled at once
+  decline addItem:2,ship: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done, fetchChecklist:2; settled at once
+  decline restoreCard:8: re-asked fetchArchived:; settled at once
+  decline moveCard:1,todo,1: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done; settled at once
+  decline moveCard:5,doing,2: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done; settled at once
+  decline moveCard:1,todo,1: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done; settled at once
+  decline moveCard:1,todo,1: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done; settled at once
+  decline moveCard:2,doing,2: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done; settled at once
+  decline addCard:todo,Plan sprint: re-asked fetchCards:todo; settled at once
+  decline addCard:todo,Plan sprint: re-asked fetchCards:todo; settled at once
+  decline moveCard:2,doing,2: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done; settled at once
+  decline renameCard:2,Fix signup: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done; settled at once
+  decline renameCard:2,Fix signup: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done; settled at once
+  decline archiveCard:3: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done; settled at once
+  decline toggleItem:2,22,true: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done, fetchChecklist:2; settled at once
+  decline toggleItem:2,22,true: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done, fetchChecklist:2; settled at once
+  decline addItem:2,ship: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done, fetchChecklist:2; settled at once
+  decline moveCard:2,doing,2: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done; settled at once
+  decline moveCard:3,done,1: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done; settled at once
+  decline toggleItem:2,22,true: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done, fetchChecklist:2; settled at once
+  decline toggleItem:2,22,true: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done; settled at once
+  decline moveCard:2,doing,2: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done; settled at once
+  decline archiveCard:2: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done; settled at once
+  decline moveCard:6,done,1: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done; settled at once
+  decline moveCard:6,done,1: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done; settled at once
+  decline moveCard:3,done,1: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done; settled at once
+  #3 declined: expected screen
+  settled: todo ["#1 Write spec · 0/2","#2 Fix login · 1/3"] doing ["#3 Review PR · 2/2"] done ["#5 Kickoff · 3/3","#4 Deploy · 0/1"] | To do (2) Doing (1) Done (2) | null
+  decline moveCard:6,done,1: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done; settled at once
+  #6 declined: expected screen
+  settled: todo ["#1 Write spec · 0/2"] doing ["#3 Review PR · 2/2","#4 Deploy · 0/1","#6 Write docs · 0/0","#2 Fix login · 1/3"] done ["#5 Kickoff · 3/3"] | To do (1) Doing (4) Done (1) | null
+  decline moveCard:2,doing,2: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done; settled at once
+  earlier declined: expected screen
+  settled: todo ["#1 Write spec · 0/2"] doing ["#3 Review PR · 2/2","#4 Deploy · 0/1"] done ["#5 Kickoff · 3/3","#2 Fix login · 1/3"] | To do (1) Doing (2) Done (2) | null
+  decline toggleItem:2,22,true: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done; settled at once
+  toggle declined: expected screen
+  settled: todo ["#1 Write spec · 0/2","#2 Fix login · 1/3"] doing ["#3 Review PR · 2/2","#4 Deploy · 0/1"] done ["#5 Kickoff · 3/3"] | To do (2) Doing (2) Done (1) | 0/2 done
+  decline toggleItem:2,22,true: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done, fetchChecklist:2; settled at once
+  toggle declined: expected screen
+  settled: todo ["#1 Write spec · 0/2","#2 Fix login · 1/4"] doing ["#3 Review PR · 2/2","#4 Deploy · 0/1"] done ["#5 Kickoff · 3/3"] | To do (2) Doing (2) Done (1) | 1/4 done
+  later declined: expected screen
+  settled: todo ["#1 Write spec · 0/2","#2 Fix signup · 1/3"] doing ["#3 Review PR · 2/2","#4 Deploy · 0/1"] done ["#5 Kickoff · 3/3"] | To do (2) Doing (2) Done (1) | null
+  decline moveCard:2,doing,2: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done; settled at once
+  move declined: expected screen
+  settled: todo ["#1 Write spec · 0/2","#2 Fix signup · 1/3"] doing ["#3 Review PR · 2/2","#4 Deploy · 0/1"] done ["#5 Kickoff · 3/3"] | To do (2) Doing (2) Done (1) | null
+  decline archiveCard:2: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done; settled at once
+  archive declined: expected screen
+  settled: todo ["#1 Write spec · 0/2","#2 Fix signup · 1/3"] doing ["#3 Review PR · 2/2","#4 Deploy · 0/1"] done ["#5 Kickoff · 3/3"] | To do (2) Doing (2) Done (1) | null
+  decline moveCard:1,todo,1: re-asked fetchCards:todo, fetchCards:doing, fetchCards:done; settled at once
+✓ HOLD a column that fails shows its error, and retry asks again
+✓ HOLD a declined move puts the card back and shows the move error
+✓ HOLD a declined add takes the card away and shows the add error
+✓ HOLD a declined rename puts the title back and shows the rename error
+✓ HOLD a declined archive brings the card back, not selected, with the archive error
+✓ HOLD a checklist that fails shows its error
+✓ HOLD a declined toggle puts all three back and shows the item error
+✓ HOLD a declined item add takes it away and shows the item error
+✓ HOLD a declined restore brings the row back with the restore error
+✓ HOLD an archive that fails shows its error
+✓ HOLD a column's retry shows loading, then the cards
+✓ HOLD a declined reorder puts the cards back in their order
+✓ HOLD a declined move from Done puts the card back in Done
+✓ HOLD the move error is cleared when the next move starts
+✗ HOLD a move error stays when another move is accepted
+    expected [move-error] to show "move error: nope", it shows nothing (no such element)
+✓ HOLD a declined move into Doing enables the right buttons again
+✓ HOLD a card being added counts in the heading
+✓ HOLD the add error is cleared when the next add starts
+✓ HOLD a declined move puts the detail's column back
+✓ HOLD the rename error is cleared when another card is selected
+✓ HOLD the rename error is cleared when the next rename starts
+✓ HOLD a declined archive brings the card back in its place
+✓ HOLD the item error is cleared when another card is selected
+✓ HOLD the item error is cleared when the next item action starts
+✓ HOLD a declined item add puts the card's count back
+✓ HOLD an earlier move declined while a later move of the card is out leaves it where the later one put it
+✓ HOLD a later move declined after an earlier one was accepted puts the card where the earlier one put it
+✓ HOLD one of two moves declined puts back only its card
+✓ HOLD a toggle and an item add out together: the progress and the card's count agree
+✓ HOLD a toggle declined after another card was selected puts the first card's count back
+✓ HOLD a rename and a move out together, the move declined: the card goes back with its new title
+✓ HOLD two renames, the later declined after the earlier was accepted: the earlier title stays
+✓ HOLD a declined archive of a card whose rename is out brings it back with the new title
+✓ HOLD a declined move out of a full Doing disables To do's right again
+✓ HOLD a move into Doing that fills it while a move out is pending disables the rest
+✓ HOLD a move declined after the board was left shows no move error on the next visit
+✓ HOLD an archive declined after the board was left shows no archive error on the next visit
+✓ HOLD a restore declined after the archive was left shows no restore error on the next visit
+✓ HOLD a restore declined after another was accepted brings back only its row
+✓ HOLD one of two moves declined puts back only its card
+✓ HOLD a move into Doing that fills it while a move out is pending disables the rest
+✓ HOLD an earlier move declined while a later move of the card is out leaves it where the later one put it
+✓ HOLD a toggle declined after another card was selected puts the first card's count back
+✓ HOLD a toggle and an item add out together: the progress and the card's count agree
+✓ HOLD two renames, the later declined after the earlier was accepted: the earlier title stays
+✓ HOLD a rename and a move out together, the move declined: the card goes back with its new title
+✓ HOLD a declined archive of a card whose rename is out brings it back with the new title
+✗ HOLD a move error stays when another move is accepted
+    expected [move-error] to show "move error: nope", it shows nothing (no such element)
+
+46/48 passed

@@ -1,0 +1,11 @@
+I built the sprint board in `/tmp/claude-0/runs/r19/board-rx-opus-4/src/main.rx`. The checker reports no errors and all 26 visible tests pass. I used 5 of the 15 check/test runs.
+
+It has two tabs. The board page holds its three columns, the selection, the checklist and all the error messages, so leaving the tab throws all of that away. Each move, add, rename, archive, toggle and item add shows on screen straight away and goes back if the server declines. After every write, accepted or declined, the app asks the server for the affected lists again. The archive page loads its own list and can restore cards.
+
+What I was unsure about:
+- **Retry:** each column's retry button bumps a counter so the column asks the server again and shows `loading`. A plain re-ask would have kept the error on screen until the answer came back.
+- **Re-asking after writes:** after a rename, archive, toggle or item add, the app asks for all three columns again, not just the card's own column, in case another write moved the card meanwhile.
+- **Rename input:** it is not cleared after a rename, because the brief doesn't say to.
+- **Buttons that wait:** I disabled `add-card` while To do hasn't loaded or has failed, and a card's move button while the column it would move to hasn't loaded or has failed. The brief doesn't ask for either.
+
+The test run shows one 404 console error, which looks like a missing resource such as a favicon.

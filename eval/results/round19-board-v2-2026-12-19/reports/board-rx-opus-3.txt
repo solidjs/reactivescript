@@ -1,0 +1,12 @@
+I built the sprint board in ReactiveScript. `./check` is clean and all 26 visible tests pass; I used 4 of the 15 runs.
+
+The app is in `/tmp/claude-0/runs/r19/board-rx-opus-3/src/`:
+- **`main.rx`**: the two tabs, `tab-board` and `tab-archive`. Only the open page is mounted, so leaving a page throws away all of its state.
+- **`Board.rx`**: the three columns, the detail panel and its checklist. Each column loads on its own, shows its own loading and error states, and has a retry that shows `loading` again. Every write shows on screen straight away and goes back if the server declines it. After each write the app asks the server for the affected lists again. Each kind of error has its own message, cleared as the brief says.
+- **`ArchivePage.rx`**: the archived list, with restore.
+
+A few things I wasn't sure about:
+- **Work-in-progress limit and move targets:** these use a card count that each column reports up to the board. While a column is still loading or has failed, it reports no count, so moves into that column are disabled.
+- **Add-card button:** it is disabled until To do has loaded. The brief doesn't say this; I added it so a new card isn't added to a column that hasn't loaded yet.
+- **Detail when a column fails:** if any column has failed, the detail shows "can't show this card right now" instead of the selected card. That's because finding which column a card is in needs all three lists.
+- **The 404 in the test log:** one test logged a failed resource load. I didn't investigate it; it may be a missing favicon.

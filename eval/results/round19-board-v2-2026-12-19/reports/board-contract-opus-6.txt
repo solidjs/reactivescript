@@ -1,0 +1,7 @@
+I built the sprint board in `/tmp/claude-0/runs/r19/board-contract-opus-6/app.contract` and `app.ts`, and all 26 visible tests pass. Board and Archive are two tabs, and the page you leave is removed and loads again when you come back. Each column is its own data request, and every action (move, add, rename, archive, toggle, add item, restore) shows on screen at once. If the server declines one, it drops out and the error comes from the server's message. Writes are sent in parallel, so a second click goes to the server straight away. I checked this, and that errors clear when the next action of the same kind starts, with temporary tests that I then removed.
+
+Things I was unsure about:
+- **Card counts:** the selected card's count on the board comes from its loaded checklist, not from the column data.
+- **Failed reload:** if a column's reload fails after a write, the column shows the error and its retry button in place of its cards.
+- **Move position:** the index sent for a move counts any card still being added in that column, because that is how the board shows it.
+- **Rename box:** it keeps its text after a rename, because the brief only says it starts empty.

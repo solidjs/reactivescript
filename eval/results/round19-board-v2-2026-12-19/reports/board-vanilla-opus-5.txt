@@ -1,0 +1,7 @@
+I built the sprint board as a plain TypeScript app with no framework, in `/tmp/claude-0/runs/r19/board-vanilla-opus-5/src/main.ts`; `./check` passes and `./test` passes 26/26, using 6 of the 15 runs. The screen is the last server data with every unanswered write replayed on top. That way a declined write undoes only itself even when other writes are still out, and late answers from a page the user has left, or from an old selection, are ignored. I wasn't sure about a few cases the brief doesn't settle:
+- I never re-fetch after a write.
+- Move positions count "(adding…)" placeholder cards as shown.
+- Buttons that move a card into a column that hasn't loaded are disabled.
+- Rename and item errors appear only if that card is still selected when the server declines.
+
+The prompt file had unfilled template placeholders (`{{LANG_RULE}}`, `{{CHECKER}}` and others), so I took the language and entry point from the `arm` file ("vanilla") and the harness's build error (`src/main.ts`, default export `mount`).

@@ -1,0 +1,13 @@
+== hidden
+45/45 passed
+== overlap
+26/26 passed
+== fuzz
+board-react-opus-3: 0/20 seeds found a hole
+== limit
+3/3 passed
+== fuzz limit
+board-react-opus-3: 1/20 seeds found a hole
+  (the server's Doing limit declined 3 move(s))
+  seed 12 step 30: card count: card "#5 Bravo · 3/5", server 3/4 with 0 toggle(s) and 0 item add(s) of it in the air
+    land fetchCards:doing ; land fetchCards:done ; select #5 ; rename Bravo ; add-item ship 1 ; right #4 ; fail fetchChecklist:5 ; fail renameCard:5,Bravo ; right #3 ; land moveCard:4,done,1 ; land fetchCards:doing ; land fetchCards:done ; land addItem:5,ship 1 ; other: #5 into Doing ; fail fetchCards:doing ; land fetchCards:todo ; left #3 ; other: #2 into Doing ; rename Alpha ; down #5 ; select #

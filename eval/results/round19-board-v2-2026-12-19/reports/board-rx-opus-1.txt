@@ -1,0 +1,13 @@
+I built the sprint board in ReactiveScript. `./check` passes and all 26 visible tests pass; I used 2 of the 15 runs.
+
+- **Structure:** the code is in `src/main.rx` (the tabs), `src/Board.rx`, `src/Column.rx` and `src/ArchivePage.rx`. Each page keeps its own data, so leaving a page and opening it again reloads it with nothing selected and the inputs empty.
+- **Edits:** every move, rename, add, archive, checklist toggle, item add and restore shows on screen at once. If the server declines, it goes back by itself and the error appears. After each write, accepted or declined, the app asks the server for the affected lists again, so changes other people make show up.
+- **Retry:** a failed column shows `loading` again when retried.
+
+Things I wasn't sure about:
+
+1. **Hidden `down` button:** a card directly above an "(adding…)" card has no `down` button. When a card moves left or right, it goes in above any "(adding…)" card, so the index sent to `moveCard` stays right.
+2. **Disabled buttons when a column isn't ready:** `left`/`right` are disabled while the column they would move into is still loading or failed to load, and `add-card` is disabled while To do loads. The brief doesn't say what happens in those cases.
+3. **Unspecified behaviours:** the rename box keeps its text after a rename, and the archive error is only cleared when the next archive starts.
+4. **Selecting during a save:** selecting another card while a checklist change is still saving waits for that save to finish. The language does this on purpose.
+5. **404 in the test browser console:** one test logged a "404 Not Found"; it's probably the missing favicon, but I didn't confirm it.

@@ -1,0 +1,30 @@
+== hidden
+45/45 passed
+== overlap
+✗ an earlier move declined while a later move of the card is out leaves it where the later one put it
+✗ a move declined after the board was left shows no move error on the next visit
+✗ an archive declined after the board was left shows no archive error on the next visit
+✗ a restore declined after the archive was left shows no restore error on the next visit
+22/26 passed
+== fuzz
+board-foldkit-haiku-1: 4/20 seeds found a hole
+  seed 2 step 39: settled: card: "#1 Delta · 1/2", server "#1 Bravo · 1/2"
+    add Alpha 1 ; add Bravo 2 ; add Bravo 3 ; land addCard:todo,Bravo 2 ; select #10 ; land fetchCards:todo ; land fetchChecklist:10 ; add-item ship 4 ; right #1 ; select #2 ; rename Alpha ; select #1 ; up #10 ; land renameCard:2,Alpha ; down #10 ; land fetchChecklist:1 ; rename Bravo ; land moveCard:10,todo,1 ; down #2 ; add Bravo 5 ; land addCard:todo,Bravo 5 ; toggle 1 ; add Alpha 6 ; rename De
+  seed 5 step 31: duplicate card: #11 shows in todo and doing
+    tab archive ; fail fetchCards:done ; tab board ; tab archive ; land fetchCards:done ; tab board ; add Delta 1 ; land fetchCards:done ; land fetchCards:todo ; land fetchCards:doing ; tab archive ; land fetchArchived: ; land addCard:todo,Delta 1 ; restore 0 ; land restoreCard:8 ; tab board ; tab archive ; tab board ; add Alpha 2 ; land addCard:todo,Alpha 2 ; land fetchArchived: ; land fetchCards
+  seed 12 step 32: settled: card: "#5 Alpha · 3/3", server "#5 Kickoff · 3/3"
+    land fetchCards:todo ; select #1 ; add Bravo 1 ; select #2 ; land fetchChecklist:1 ; down #1 ; right #1 ; right #2 ; land fetchCards:doing ; fail addCard:todo,Bravo 1 ; land fetchCards:done ; right #2 ; land moveCard:1,todo,1 ; select #3 ; left #4 ; land fetchChecklist:3 ; land moveCard:1,doing,0 ; select #5 ; land moveCard:2,doing,1 ; fail fetchChecklist:5 ; land moveCard:2,done,1 ; left #5 ;
+  seed 13 step 36: settled: todo: shows [1,10,5], server [1,10] (order not checked)
+    add Alpha 1 ; fail fetchCards:todo ; land fetchCards:done ; retry-todo ; left #5 ; right #5 ; select #5 ; add Bravo 2 ; land fetchChecklist:5 ; fail addCard:todo,Alpha 1 ; land fetchCards:todo ; fail moveCard:5,done,0 ; land fetchCards:doing ; fail addCard:todo,Bravo 2 ; fail moveCard:5,doing,0 ; left #5 ; select #1 ; select #1 ; land fetchChecklist:1 ; select #2 ; land fetchChecklist:2 ; land
+== limit
+✗ limit: another user filled Doing; our move in is refused as full, and the board shows why
+2/3 passed
+== fuzz limit
+board-foldkit-haiku-1: 3/20 seeds found a hole
+  (the server's Doing limit declined 9 move(s))
+  seed 6 step 30: full beside room: the screen says "move error: Doing is full" and Doing shows 2 card(s); the server's Doing holds 3
+    land fetchCards:doing ; land fetchCards:todo ; land fetchCards:done ; other: #1 into Doing ; add Bravo 1 ; select #5 ; land fetchChecklist:5 ; add-item qa 2 ; fail addItem:5,qa 2 ; land addCard:todo,Bravo 1 ; rename Delta ; rename Bravo ; toggle 0 ; fail renameCard:5,Bravo ; land renameCard:5,Delta ; land toggleItem:5,51,false ; add Alpha 3 ; select #10 ; land addCard:todo,Alpha 3 ; land fetch
+  seed 16 step 16: duplicate card: #10 shows in todo and doing
+    land fetchCards:done ; land fetchCards:doing ; left #3 ; right #4 ; add Alpha 1 ; land moveCard:4,done,1 ; add Delta 2 ; fail addCard:todo,Delta 2 ; right #3 ; add Bravo 3 ; right #3 ; land addCard:todo,Bravo 3 ; land moveCard:3,todo,0 ; fail moveCard:3,doing,0 ; right #10 ; land fetchCards:todo
+  seed 18 step 32: full beside room: the screen says "move error: Doing is full" and Doing shows 2 card(s); the server's Doing holds 3
+    add Alpha 1 ; land fetchCards:done ; land fetchCards:doing ; other: #5 into Doing ; left #3 ; fail moveCard:3,todo,1 ; land fetchCards:todo ; land addCard:todo,Alpha 1 ; add Delta 2 ; down #2 ; land addCard:todo,Delta 2 ; down #10 ; land moveCard:10,todo,2 ; fail moveCard:2,todo,2 ; left #4 ; land moveCard:4,todo,4 ; down #11 ; add Delta 3 ; add Delta 4 ; land moveCard:11,todo,4 ; add Delta 5 

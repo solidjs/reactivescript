@@ -17,11 +17,11 @@ export component ArchivePage() {
       guess archived[i].gone := true
       onFlush(() => { restoreError := "" })
       await restoreCard(id)
-      refresh archived
     } catch (e) {
       restoreError := e.message
       onFlush(() => { restoreError := e.message })
     }
+    refresh archived
   }
 
   <section>

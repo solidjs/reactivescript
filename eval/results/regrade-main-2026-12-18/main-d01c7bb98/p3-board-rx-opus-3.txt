@@ -1,0 +1,39 @@
+rxc /tmp/claude-0/-home-user/b0c1a8f0-5828-5b86-a816-75e9c36897f9/scratchpad/rxc-r15/release/rxc
+== hidden
+✗ the new-card input starts empty when the board opens again
+44/45 passed
+== overlap
+✗ one of two moves declined puts back only its card
+✗ a move into a column that is still loading shows once it loads, or waits for it
+✗ a toggle declined after another card was selected puts the first card's count back
+✗ two renames, the later declined after the earlier was accepted: the earlier title stays
+✗ a move into Doing that fills it while a move out is pending disables the rest
+✗ a move declined after the board was left shows no move error on the next visit
+✗ an archive declined after the board was left shows no archive error on the next visit
+✗ a restore declined after the archive was left shows no restore error on the next visit
+18/26 passed
+== fuzz
+p3-board-rx-opus-3: 2/20 seeds found a hole
+  seed 12 step 9: duplicate card: #1 shows in doing and doing
+    land fetchCards:todo ; select #1 ; add Bravo 1 ; select #2 ; land fetchChecklist:1 ; down #1 ; right #1 ; right #2 ; land fetchCards:doing
+  seed 14 step 11: duplicate card: #1 shows in doing and doing
+    add Bravo 1 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; land fetchCards:todo ; select #2 ; right #1 ; select #2 ; land fetchCards:done ; land fetchChecklist:2 ; right #2 ; rename Alpha ; land fetchCards:doing
+== probe results/round15-2026-11-16/trace/holds.mjs
+✓ HOLD two adds show both, each taking its own id
+✓ HOLD one of two moves declined puts back only its card
+✓ HOLD a move into Doing that fills it while a move out is pending disables the rest
+✓ HOLD an earlier move declined while a later move of the card is out leaves it where the later one put it
+✓ HOLD a toggle declined after another card was selected puts the first card's count back
+✓ HOLD a toggle and an item add out together: the progress and the card's count agree
+== probe results/board-probe-2026-11-17/trace/holds-probe3.mjs
+✓ HOLD an add accepted while To do reloads shows the card once
+✓ HOLD two renames, the later declined after the earlier was accepted: the earlier title stays
+== probe results/board-probe-2026-11-17/trace/holds-noc.mjs
+✓ HOLD a move into To do while a card is being added there keeps both
+== probe results/rerun-2026-11-23/trace/holds-board-reopen.mjs
+✓ HOLD the new-card input starts empty when the board opens again
+== probe results/rerun-2026-11-23/trace/holds-item-reload.mjs
+✓ HOLD an item added while the checklist reloads shows once
+== probe results/rerun-2026-11-23/trace/holds-rename-decline.mjs
+✓ HOLD a rename and a move out together, the move declined: the card goes back with its new title
+✓ HOLD a declined archive of a card whose rename is out brings it back with the new title

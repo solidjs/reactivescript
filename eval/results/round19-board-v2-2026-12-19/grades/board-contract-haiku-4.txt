@@ -1,0 +1,37 @@
+== hidden
+✗ a move error stays when another move is accepted
+✗ two adds show both, each taking its own id
+43/45 passed
+== overlap
+✗ a move into a column that is still loading shows once it loads, or waits for it
+✗ toggles keep showing while the checklist reloads
+✗ an item added while the checklist reloads shows once
+✗ a toggle and an item add out together: the progress and the card's count agree
+✗ a toggle accepted after another card was selected keeps the first card's count
+✗ a move declined after the board was left shows no move error on the next visit
+✗ an archive declined after the board was left shows no archive error on the next visit
+✗ a restore declined after the archive was left shows no restore error on the next visit
+18/26 passed
+== fuzz
+board-contract-haiku-4: 7/20 seeds found a hole
+  seed 3 step 32: count: card "#12 Alpha 2 · 0/0", progress "0/1 done"
+    add Bravo 1 ; land addCard:todo,Bravo 1 ; add Alpha 2 ; add Alpha 3 ; add Delta 4 ; add Delta 5 ; land addCard:todo,Alpha 3 ; add Alpha 6 ; add Delta 7 ; add Delta 8 ; land addCard:todo,Alpha 2 ; land fetchCards:todo ; down #1 ; up #12 ; land addCard:todo,Delta 5 ; up #10 ; down #1 ; up #10 ; up #12 ; add Delta 9 ; tab archive ; tab board ; land fetchCards:todo ; fail moveCard:12,todo,3 ; up #
+  seed 7 step 40: count: card "#5 Kickoff · 3/3", progress "3/4 done"
+    land fetchCards:todo ; right #2 ; select #1 ; right #1 ; rename Alpha ; land fetchCards:done ; fail renameCard:1,Alpha ; left #5 ; land moveCard:2,doing,0 ; add Delta 1 ; tab archive ; tab board ; tab archive ; tab board ; land moveCard:1,doing,1 ; land fetchCards:doing ; land fetchCards:todo ; up #3 ; land fetchCards:done ; land moveCard:3,doing,2 ; land fetchCards:todo ; land fetchCards:doin
+  seed 8 step 45: card count: card "#4 Alpha · 0/3", server 0/2 with 0 toggle(s) and 0 item add(s) of it in the air
+    land fetchCards:doing ; right #3 ; select #4 ; fail moveCard:3,done,0 ; left #3 ; rename Alpha ; land fetchCards:todo ; rename Delta ; land fetchCards:doing ; right #4 ; land moveCard:4,done,0 ; add-item docs 1 ; rename Bravo ; fail moveCard:3,todo,0 ; land renameCard:4,Bravo ; select #2 ; add-item ship 2 ; select #2 ; right #2 ; land fetchChecklist:4 ; left #3 ; add Delta 3 ; left #2 ; up #2 
+  seed 10 step 22: card count: card "#1 Alpha · 1/4", server 0/3 with 3 toggle(s) and 0 item add(s) of it in the air
+    tab archive ; tab board ; add Alpha 1 ; land fetchCards:todo ; select #1 ; land fetchArchived: ; land fetchChecklist:1 ; land fetchCards:done ; add Alpha 2 ; land addCard:todo,Alpha 1 ; fail addCard:todo,Alpha 2 ; land fetchCards:doing ; land fetchCards:todo ; add Bravo 3 ; toggle 0 ; add-item ship 4 ; rename Alpha ; toggle 1 ; land renameCard:1,Alpha ; toggle 1 ; land addItem:1,ship 4 ; land 
+  seed 14 step 18: card count: card "#2 Fix login · 1/3", server 1/4 with 2 toggle(s) and 0 item add(s) of it in the air
+    add Bravo 1 ; land fetchCards:todo ; select #2 ; right #1 ; select #2 ; land addCard:todo,Bravo 1 ; fail moveCard:1,doing,0 ; down #2 ; add-item ship 2 ; land fetchCards:doing ; land fetchCards:done ; land fetchChecklist:2 ; toggle 2 ; right #3 ; select #2 ; toggle 0 ; select #4 ; land addItem:2,ship 2
+  seed 15 step 42: count: card "#1 Write spec · 0/4", progress "0/3 done"
+    land fetchCards:doing ; select #4 ; left #3 ; land fetchCards:done ; fail moveCard:3,todo,0 ; land fetchCards:todo ; archive #4 ; land fetchChecklist:4 ; land fetchCards:done ; select #3 ; land archiveCard:4 ; land fetchCards:todo ; fail fetchCards:doing ; rename Bravo ; archive #3 ; fail archiveCard:3 ; land renameCard:3,Bravo ; land fetchCards:doing ; land fetchChecklist:3 ; left #3 ; right 
+  seed 20 step 16: count: card "#3 Delta · 1/2", progress "2/2 done"
+    add Bravo 1 ; land fetchCards:doing ; add Bravo 2 ; select #3 ; fail addCard:todo,Bravo 1 ; land fetchChecklist:3 ; land fetchCards:todo ; land fetchCards:done ; toggle 1 ; land addCard:todo,Bravo 2 ; land toggleItem:3,32,false ; fail fetchCards:todo ; retry-todo ; toggle 1 ; rename Delta ; land fetchCards:doing
+== limit
+3/3 passed
+== fuzz limit
+board-contract-haiku-4: 1/20 seeds found a hole
+  (the server's Doing limit declined 4 move(s))
+  seed 12 step 12: card count: card "#5 Kickoff · 3/5", server 3/4 with 0 toggle(s) and 0 item add(s) of it in the air
+    land fetchCards:doing ; land fetchCards:done ; select #5 ; rename Bravo ; add-item ship 1 ; right #3 ; fail fetchChecklist:5 ; fail renameCard:5,Bravo ; right #4 ; land addItem:5,ship 1 ; land fetchCards:doing ; land fetchCards:done

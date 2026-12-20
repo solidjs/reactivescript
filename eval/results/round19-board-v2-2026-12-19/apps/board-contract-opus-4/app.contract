@@ -1,0 +1,351 @@
+// Sprint board: the view. app.ts answers what it asks for, and its overlay shows each
+// write on the board before the server answers it.
+shape Card
+  id: number
+  title: string
+  done: number
+  total: number
+  adding: bool
+
+shape Item
+  id: number
+  text: string
+  done: bool
+  adding: bool
+
+shape Archived
+  id: number
+  title: string
+
+shape Moved
+  id: number
+  column: string
+  index: number
+
+shape Titled
+  id: number
+  title: string
+
+shape Ack
+  id: number
+
+shape Toggled
+  id: number
+  done: bool
+
+shape NewItem
+  id: number
+  text: string
+  done: bool
+
+// A declined write as app.ts noted it: its kind, its card, and the number of the
+// latest send of its kind when it was declined. It shows while no action of its kind
+// has started since.
+shape Decline
+  kind: string
+  card: number
+  stamp: number
+  message: string
+
+shape Col
+  key: string
+  name: string
+  status: string
+  error: string
+  cards: Card[]
+
+routes nav
+  tab board "/"
+  tab archive "/archive"
+
+fn colKey(i: number): string = i == 0 ? "todo" : i == 1 ? "doing" : "done"
+fn pickN(i: number, a: number, b: number, c: number): number = i == 0 ? a : i == 1 ? b : c
+fn cardLine(c: Card): string = c.adding ? `${c.title} (adding…)` : `#${c.id} ${c.title} · ${c.done}/${c.total}`
+fn itemLine(i: Item): string = `${i.done ? "[x]" : "[ ]"} ${i.text}${i.adding ? " (adding…)" : ""}`
+fn declineOf(log: Decline[], kind: string, now: number): string = log.filter(d => d.kind == kind and d.stamp >= now).map(d => d.message).join("")
+fn cardDeclineOf(log: Decline[], kind: string, now: number, card: number): string = log.filter(d => d.kind == kind and d.stamp >= now and d.card == card).map(d => d.message).join("")
+fn failMessage(f: option<Failure>): string = match f { case some(x) => x.message, case none => "" }
+fn either(a: string, b: string): string = a != "" ? a : b
+fn heading(c: Col): string = c.status == "ok" ? `${c.name} (${c.cards.length})` : c.name
+
+component SprintBoard
+  state sel = 0
+  state newCard = ""
+  state titleDraft = ""
+  state itemDraft = ""
+  state moveN = 0
+  state addN = 0
+  state archiveN = 0
+  state renameN = 0
+  state itemN = 0
+  state restoreN = 0
+  state renameOn = 0
+  state itemOn = 0
+
+  derive onBoard = nav.tab == "board"
+  derive onArchive = nav.tab == "archive"
+
+  resource todo = fetchCards("todo") when onBoard as shape Card[] else empty()
+  resource doing = fetchCards("doing") when onBoard as shape Card[] else empty()
+  resource done = fetchCards("done") when onBoard as shape Card[] else empty()
+  resource checklist = fetchChecklist(sel) when onBoard and sel > 0 as shape Item[] else empty()
+  resource archived = fetchArchived() when onArchive as shape Archived[] else empty()
+  resource declines = writeErrors() as shape Decline[] else empty()
+
+  mutation moved as shape Moved parallel refreshes todo, doing, done, declines
+  mutation renamed as shape Titled parallel refreshes todo, doing, done, declines
+  mutation addedCard as shape Titled parallel refreshes todo, declines
+  mutation archivedCard as shape Ack parallel refreshes todo, doing, done, declines
+  mutation toggled as shape Toggled parallel refreshes checklist, todo, doing, done, declines
+  mutation addedItem as shape NewItem parallel refreshes checklist, todo, doing, done, declines
+  mutation restored as shape Ack parallel refreshes archived, declines
+
+  derive todoStatus = failed(todo) ? "error" : not current(todo) ? "loading" : "ok"
+  derive doingStatus = failed(doing) ? "error" : not current(doing) ? "loading" : "ok"
+  derive doneStatus = failed(done) ? "error" : not current(done) ? "loading" : "ok"
+  derive todoError = match failure(todo) { case some(f) => f.message, case none => "" }
+  derive doingError = match failure(doing) { case some(f) => f.message, case none => "" }
+  derive doneError = match failure(done) { case some(f) => f.message, case none => "" }
+  derive cols = [Col(key="todo", name="To do", status=todoStatus, error=todoError, cards=todo), Col(key="doing", name="Doing", status=doingStatus, error=doingError, cards=doing), Col(key="done", name="Done", status=doneStatus, error=doneError, cards=done)]
+  derive doingFull = doing.length >= 3
+
+  derive moveError = either(declineOf(declines, "move", moveN), failMessage(failure(moved)))
+  derive addError = either(declineOf(declines, "add", addN), failMessage(failure(addedCard)))
+  derive archiveError = either(declineOf(declines, "archive", archiveN), failMessage(failure(archivedCard)))
+  derive renameError = either(cardDeclineOf(declines, "rename", renameN, sel), renameOn == sel ? failMessage(failure(renamed)) : "")
+  derive itemError = either(cardDeclineOf(declines, "item", itemN, sel), itemOn == sel ? either(failMessage(failure(toggled)), failMessage(failure(addedItem))) : "")
+  derive restoreError = either(declineOf(declines, "restore", restoreN), failMessage(failure(restored)))
+  derive archivedError = match failure(archived) { case some(f) => f.message, case none => "" }
+
+  derive selTodo = todo.filter(c => c.id == sel)
+  derive selDoing = doing.filter(c => c.id == sel)
+  derive selDone = done.filter(c => c.id == sel)
+  derive selCard = first(selTodo.concat(selDoing).concat(selDone))
+  derive selColumn = selTodo.length > 0 ? "To do" : selDoing.length > 0 ? "Doing" : "Done"
+  derive checklistStatus = failed(checklist) ? "error" : not current(checklist) ? "loading" : "ok"
+  derive checklistError = match failure(checklist) { case some(f) => f.message, case none => "" }
+  derive doneItems = checklist.filter(i => i.done).length
+
+  action reset
+    sel = 0
+    newCard = ""
+    titleDraft = ""
+    itemDraft = ""
+    moveN = moveN + 1
+    addN = addN + 1
+    archiveN = archiveN + 1
+    renameN = renameN + 1
+    itemN = itemN + 1
+    restoreN = restoreN + 1
+    renameOn = 0
+    itemOn = 0
+    moved = none
+    renamed = none
+    addedCard = none
+    archivedCard = none
+    toggled = none
+    addedItem = none
+    restored = none
+  action pick(name: string)
+    reset()
+    nav = select(nav, name)
+  action follow(url: string)
+    reset()
+    nav = go(nav, url)
+  action back
+    nav = back(nav)
+
+  action retry(key: string)
+    if key == "todo"
+      refresh todo
+    else if key == "doing"
+      refresh doing
+    else
+      refresh done
+
+  action move(c: Card, to: string, index: number)
+    let n = moveN + 1
+    moveN = n
+    moved = none
+    send moved = moveCard(c.id, to, index, c.title, c.done, c.total, n)
+
+  action editNewCard(v: string)
+    newCard = v
+  action addCard
+    if newCard.trim() != ""
+      let n = addN + 1
+      addN = n
+      addedCard = none
+      send addedCard = addCard("todo", newCard.trim(), n)
+      newCard = ""
+
+  action leaveCard
+    titleDraft = ""
+    itemDraft = ""
+    renameN = renameN + 1
+    itemN = itemN + 1
+    renameOn = 0
+    itemOn = 0
+    renamed = none
+    toggled = none
+    addedItem = none
+
+  action choose(id: number)
+    if id != sel
+      sel = id
+      leaveCard()
+
+  action editTitle(v: string)
+    titleDraft = v
+  action rename
+    if titleDraft.trim() != "" and sel > 0
+      let n = renameN + 1
+      renameN = n
+      renameOn = sel
+      renamed = none
+      send renamed = renameCard(sel, titleDraft.trim(), n)
+
+  action archive
+    if sel > 0
+      let n = archiveN + 1
+      archiveN = n
+      archivedCard = none
+      send archivedCard = archiveCard(sel, n)
+      sel = 0
+      leaveCard()
+
+  action toggle(id: number, to: bool)
+    if sel > 0
+      let n = itemN + 1
+      itemN = n
+      itemOn = sel
+      toggled = none
+      addedItem = none
+      send toggled = toggleItem(sel, id, to, n)
+
+  action editItem(v: string)
+    itemDraft = v
+  action addItem
+    if itemDraft.trim() != "" and sel > 0
+      let n = itemN + 1
+      itemN = n
+      itemOn = sel
+      toggled = none
+      addedItem = none
+      send addedItem = addItem(sel, itemDraft.trim(), n)
+      itemDraft = ""
+
+  action restore(id: number)
+    let n = restoreN + 1
+    restoreN = n
+    restored = none
+    send restored = restoreCard(id, n)
+
+  view
+    main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow display="flex" flex-direction="column" width="100%" height="100%"
+      row role="tablist" gap=8 padding="8px 16px" testId="tabs"
+        button role="tab" aria-controls="panel-board" aria-selected=onBoard press=pick("board") testId="tab-board"
+          text "Board"
+        button role="tab" aria-controls="panel-archive" aria-selected=onArchive press=pick("archive") testId="tab-archive"
+          text "Archive"
+      column flex=1 min-height=0 position="relative"
+        for t in nav.tabs key=t.name
+          column role="tabpanel" id=`panel-${t.name}` position="absolute" inset=0
+            for e in t.stack key=e.id
+              column navigationKey=`${e.id}` navigationScroll=`content-${e.id}` position="absolute" inset=0 display="flex" flex-direction="column"
+                header
+                  text (e.name == "board" ? "Sprint board" : "Archive") role="heading" aria-level=1
+                scroll id=`content-${e.id}` flex=1 min-height=0 padding=16
+                  if e.name == "board" and onBoard
+                    column gap=16
+                      if moveError != ""
+                        text `move error: ${moveError}` color="-exact-system-red" role="alert" testId="move-error"
+                      if archiveError != ""
+                        text `archive error: ${archiveError}` color="-exact-system-red" role="alert" testId="archive-error"
+                      row gap=12 flex-wrap="wrap" align-items="flex-start"
+                        for col, ci in cols key=col.key
+                          column flex="1 1 14rem" min-width=0 gap=8 padding=12 border-radius=12 background-color="-exact-secondary-background" testId=`col-${col.key}`
+                            text heading(col) role="heading" aria-level=2 font="-exact-headline" testId=`head-${col.key}`
+                            if col.status == "loading"
+                              text "loading" color="-exact-secondary-label"
+                            else if col.status == "error"
+                              text `error: ${col.error}` color="-exact-system-red"
+                              button press=retry(col.key) buttonStyle="bordered" testId=`retry-${col.key}`
+                                text "Retry"
+                            else
+                              for c, i in col.cards key=c.id
+                                row gap=4 align-items="center" flex-wrap="wrap" padding=8 border-radius=8 background-color="-exact-background"
+                                  if c.adding
+                                    text cardLine(c) flex=1 min-width=0 color="-exact-secondary-label" testId="card"
+                                  else
+                                    text cardLine(c) flex=1 min-width=0 press=choose(c.id) cursor="pointer" font-weight=(c.id == sel ? 600 : 400) testId="card"
+                                    if ci > 0
+                                      button press=move(c, colKey(ci - 1), pickN(ci - 1, todo.length, doing.length, done.length)) disabled=(ci == 2 and doingFull) aria-label=`Move #${c.id} left` testId="left"
+                                        text "Left"
+                                    if ci < 2
+                                      button press=move(c, colKey(ci + 1), pickN(ci + 1, todo.length, doing.length, done.length)) disabled=(ci == 0 and doingFull) aria-label=`Move #${c.id} right` testId="right"
+                                        text "Right"
+                                    if i > 0
+                                      button press=move(c, col.key, i - 1) aria-label=`Move #${c.id} up` testId="up"
+                                        text "Up"
+                                    if i < col.cards.length - 1
+                                      button press=move(c, col.key, i + 1) aria-label=`Move #${c.id} down` testId="down"
+                                        text "Down"
+                            if col.key == "todo"
+                              row gap=8 align-items="center"
+                                input value=newCard input=editNewCard submit=addCard placeholder="New card" aria-label="New card title" flex=1 min-width=0 testId="new-card"
+                                button press=addCard disabled=(newCard.trim() == "") buttonStyle="filled" testId="add-card"
+                                  text "Add"
+                              if addError != ""
+                                text `add error: ${addError}` color="-exact-system-red" role="alert" testId="add-error"
+                      column gap=8 padding=12 border-radius=12 background-color="-exact-secondary-background" testId="detail"
+                        match selCard
+                          case none
+                            text "select a card" color="-exact-secondary-label"
+                          case some(c)
+                            text `#${c.id} ${c.title}` role="heading" aria-level=2 font="-exact-headline" testId="detail-title"
+                            text `in ${selColumn}` color="-exact-secondary-label" testId="detail-column"
+                            row gap=8 align-items="center"
+                              input value=titleDraft input=editTitle submit=rename placeholder="New title" aria-label="New title" flex=1 min-width=0 testId="title-input"
+                              button press=rename disabled=(titleDraft.trim() == "") buttonStyle="bordered" testId="rename"
+                                text "Rename"
+                              button press=archive destructive=true buttonStyle="bordered" testId="archive"
+                                text "Archive"
+                            if renameError != ""
+                              text `rename error: ${renameError}` color="-exact-system-red" role="alert" testId="rename-error"
+                            column gap=4 testId="checklist"
+                              if checklistStatus == "loading"
+                                text "loading checklist" color="-exact-secondary-label"
+                              else if checklistStatus == "error"
+                                text `checklist error: ${checklistError}` color="-exact-system-red"
+                              else
+                                for it in checklist key=it.id
+                                  row gap=8 align-items="center"
+                                    text itemLine(it) flex=1 min-width=0 testId="item"
+                                    if not it.adding
+                                      button press=toggle(it.id, not it.done) aria-label=`Toggle ${it.text}` testId="toggle"
+                                        text (it.done ? "Undo" : "Done")
+                                text `${doneItems}/${checklist.length} done` color="-exact-secondary-label" testId="progress"
+                            row gap=8 align-items="center"
+                              input value=itemDraft input=editItem submit=addItem placeholder="New item" aria-label="New checklist item" flex=1 min-width=0 testId="item-input"
+                              button press=addItem disabled=(itemDraft.trim() == "") buttonStyle="bordered" testId="add-item"
+                                text "Add item"
+                            if itemError != ""
+                              text `item error: ${itemError}` color="-exact-system-red" role="alert" testId="item-error"
+                  if e.name == "archive" and onArchive
+                    column gap=8
+                      if restoreError != ""
+                        text `restore error: ${restoreError}` color="-exact-system-red" role="alert" testId="restore-error"
+                      column gap=4 testId="archived"
+                        if failed(archived)
+                          text `archive error: ${archivedError}` color="-exact-system-red"
+                        else if not current(archived)
+                          text "loading archive" color="-exact-secondary-label"
+                        else
+                          if archived.length == 0
+                            text "The archive is empty." color="-exact-secondary-label"
+                          for a in archived key=a.id
+                            row gap=8 align-items="center" padding=8
+                              text `#${a.id} ${a.title}` flex=1 min-width=0 testId="archived-card"
+                              button press=restore(a.id) buttonStyle="bordered" testId="restore"
+                                text "Restore"

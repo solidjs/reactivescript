@@ -1,0 +1,46 @@
+rxc /tmp/claude-0/-home-user/b0c1a8f0-5828-5b86-a816-75e9c36897f9/scratchpad/rxc-r15/release/rxc
+== hidden
+✗ the new-card input starts empty when the board opens again
+✗ a column's retry shows loading, then the cards
+✗ two adds show both, each taking its own id
+42/45 passed
+== overlap
+✗ one of two moves declined puts back only its card
+✗ an item added while the checklist reloads shows once
+✗ a toggle and an item add out together: the progress and the card's count agree
+✗ a toggle declined after another card was selected puts the first card's count back
+✗ a rename and a move out together, the move declined: the card goes back with its new title
+✗ a declined archive of a card whose rename is out brings it back with the new title
+✗ a move into Doing that fills it while a move out is pending disables the rest
+19/26 passed
+== fuzz
+r15-board-rx-haiku-5: 5/20 seeds found a hole
+  seed 4 step 42: two views: card "#3 Review PR · 2/2", detail "#3 in renamearchive[x] readtoggle[x] approvetoggle2/2 doneadd"
+    add Alpha 1 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; land fetchCards:todo ; land fetchCards:done ; tab archive ; land fetchArchived: ; tab board ; add Delta 2 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; tab archive ; tab board ; add Delta 3 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; add Bravo 4 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; land fetchCards:todo ; add Delta 5 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; add Bravo 6 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; land fetchCards:done ; add Delta 
+  seed 6 step 6: two views: card "#1 Write spec · 0/2", detail "#1 in renamearchiveloading checklist"
+    add Bravo 1 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; fail fetchCards:doing ; land fetchCards:done ; land fetchCards:todo ; select #1
+  seed 8 step 7: two views: card "#4 Deploy · 0/1", detail "#4 in renamearchiveloading checklist"
+    land fetchCards:doing ; right #3 ; select #4 ; fail fetchCards:done ; left #3 ; retry-done ; fail fetchCards:todo
+  seed 13 step 12: two views: card "#4 Deploy · 0/1", detail "#4 in renamearchive[ ] releasetoggle0/1 doneadd"
+    add Alpha 1 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; fail fetchCards:todo ; land fetchCards:doing ; retry-todo ; left #3 ; right #4 ; select #4 ; right #3 ; land fetchChecklist:4 ; fail fetchCards:done ; land fetchCards:todo
+  seed 17 step 27: settled: card: "#4 Deploy · 0/1", server "#4 Delta · 0/1"
+    add Bravo 1 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; land fetchCards:todo ; land fetchCards:done ; tab archive ; land fetchCards:doing ; tab board ; land fetchCards:todo ; add Bravo 2 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; add Alpha 3 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; land fetchCards:done ; add Bravo 4 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; land fetchArchived: ; land fetchCards:doing ; select #4 ; land fetchChecklist:4 ; select #4 ; up #4 ; left #5 ; land moveCard:5,doing,2 ; select #4 ; rename Delta ; land rena
+== probe results/round15-2026-11-16/trace/holds.mjs
+✓ HOLD two adds show both, each taking its own id
+✓ HOLD one of two moves declined puts back only its card
+✓ HOLD a move into Doing that fills it while a move out is pending disables the rest
+✓ HOLD an earlier move declined while a later move of the card is out leaves it where the later one put it
+✓ HOLD a toggle declined after another card was selected puts the first card's count back
+✗ HOLD a toggle and an item add out together: the progress and the card's count agree
+== probe results/board-probe-2026-11-17/trace/holds-probe3.mjs
+✓ HOLD an add accepted while To do reloads shows the card once
+✓ HOLD two renames, the later declined after the earlier was accepted: the earlier title stays
+== probe results/board-probe-2026-11-17/trace/holds-noc.mjs
+✓ HOLD a move into To do while a card is being added there keeps both
+== probe results/rerun-2026-11-23/trace/holds-board-reopen.mjs
+✓ HOLD the new-card input starts empty when the board opens again
+== probe results/rerun-2026-11-23/trace/holds-item-reload.mjs
+✗ HOLD an item added while the checklist reloads shows once
+== probe results/rerun-2026-11-23/trace/holds-rename-decline.mjs
+✓ HOLD a rename and a move out together, the move declined: the card goes back with its new title
+✓ HOLD a declined archive of a card whose rename is out brings it back with the new title

@@ -29,6 +29,8 @@ export const Model = Schema.Struct({
   seq: Schema.Number,
   restoring: Schema.Array(Restoring),
   maybeRestoreError: Schema.Option(Schema.String),
+  // after a restore, accepted or declined, the archive is asked again; only the newest ask writes its answer
+  ask: Schema.Number,
 })
 export type Model = typeof Model.Type
 
@@ -40,6 +42,8 @@ export const Message = defineMessageUnion({
   ClickedRestore: { id: Schema.Number },
   SucceededRestore: { seq: Schema.Number, id: Schema.Number },
   FailedRestore: { seq: Schema.Number, error: Schema.String },
+  ReloadedArchived: { ask: Schema.Number, cards: Schema.Array(Archived) },
+  FailedReloadArchived: {},
 })
 export type Message = typeof Message.Type
 
@@ -65,10 +69,20 @@ const RestoreCard = Command.define('RestoreCard', {
     ),
 })
 
+const ReloadArchived = Command.define('ReloadArchived', {
+  args: { ask: Schema.Number },
+  messages: [Message.ReloadedArchived, Message.FailedReloadArchived],
+  execute: ({ ask }) =>
+    request(() => Api.fetchArchived()).pipe(
+      Effect.map(cards => Message.ReloadedArchived({ ask, cards })),
+      Effect.catch(() => Effect.succeed(Message.FailedReloadArchived({}))),
+    ),
+})
+
 // INIT
 
 export const init = (): Update.Return<Model, Message> => ({
-  model: { list: ListState.Loading(), seq: 1, restoring: [], maybeRestoreError: Option.none() },
+  model: { list: ListState.Loading(), seq: 1, restoring: [], maybeRestoreError: Option.none(), ask: 0 },
   commands: [FetchArchived({})],
 })
 
@@ -77,7 +91,10 @@ export const init = (): Update.Return<Model, Message> => ({
 type UpdateReturn = Update.Return<Model, Message>
 
 const settleRestore = (model: Model, seq: number): Model =>
-  modifyFields(model, { restoring: Array.filter(restoring => restoring.seq !== seq) })
+  modifyFields(model, { restoring: Array.filter(restoring => restoring.seq !== seq), ask: ask => ask + 1 })
+
+/** a restore settled, accepted or declined: the archive as the server has it now */
+const reask = (model: Model): UpdateReturn => ({ model, commands: [ReloadArchived({ ask: model.ask })] })
 
 export const update = (model: Model, message: Message) =>
   Message.match<UpdateReturn>(message, {
@@ -94,20 +111,22 @@ export const update = (model: Model, message: Message) =>
       commands: [RestoreCard({ seq: model.seq, id })],
     }),
 
-    SucceededRestore: ({ seq, id }) => ({
-      model: modifyFields(settleRestore(model, seq), {
+    SucceededRestore: ({ seq, id }) =>
+      reask(modifyFields(settleRestore(model, seq), {
         list: list =>
           ListState.match(list, {
             Loading: () => list,
             Failed: () => list,
             Loaded: ({ cards }) => ListState.Loaded({ cards: Array.filter(cards, card => card.id !== id) }),
           }),
-      }),
-    }),
+      })),
 
-    FailedRestore: ({ seq, error }) => ({
-      model: modifyFields(settleRestore(model, seq), { maybeRestoreError: () => Option.some(error) }),
-    }),
+    FailedRestore: ({ seq, error }) => reask(modifyFields(settleRestore(model, seq), { maybeRestoreError: () => Option.some(error) })),
+
+    ReloadedArchived: ({ ask, cards }) =>
+      model.list._tag === 'Loaded' && ask === model.ask ? { model: modifyFields(model, { list: () => ListState.Loaded({ cards }) }) } : { model },
+
+    FailedReloadArchived: () => ({ model }),
   })
 
 // VIEW

@@ -1,0 +1,17 @@
+I built the sprint board in React 19 and XState v5, and it passes `./check` and all 26 visible tests in `./test` (5 of the 15 allowed runs). A root `appMachine` invokes one machine per page, so leaving a tab stops that page's machine and discards everything in it. In `boardMachine`, each column loads in its own parallel region, and the checklist load restarts whenever the selected card changes, so a late answer for an earlier card is ignored. Every write runs in its own spawned child actor, and the screen shows the server-confirmed data with the writes still out replayed on top. A declined write just drops out of that log, so it never undoes other writes in flight. Writes to the same card or item are sent at the same time rather than queued.
+
+The things I was unsure about:
+- **Refetching after a declined write:** the app never re-asks the server after a decline. That's allowed, but it means a decline caused by someone else's change on the shared board isn't picked up until the page reloads.
+- **Card counts on selection:** when a checklist loads, the card's `<done>/<total>` on the board is reset from that list.
+- **Errors after switching cards:** a rename or item error only shows if its card is still selected.
+- **Rename input:** it is emptied after clicking `rename`. The brief doesn't say either way.
+- **Moving into a column that isn't loaded:** that button is disabled.
+- **Console error:** a 404 for a resource appears in the first test. It's probably the favicon, and I didn't fix it.
+
+Files are in /tmp/claude-0/runs/r19/board-xstate-opus-6/src:
+- App.tsx
+- appMachine.ts
+- boardMachine.ts
+- boardModel.ts
+- archiveMachine.ts
+- request.ts

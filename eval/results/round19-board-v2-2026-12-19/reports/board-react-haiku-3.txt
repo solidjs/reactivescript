@@ -1,0 +1,3 @@
+The sprint board is built in `/tmp/claude-0/runs/r19/board-react-haiku-3/src`: `App.tsx` (tabs, default export), `BoardPage.tsx`, `ArchivePage.tsx`, and `boardState.ts` (a reducer with optimistic moves, adds, renames, archives, toggles and item adds, each reverted on a declined write). `./check` passes and `./test` passes 26 of 26. I used 7 of the 15 check/test runs.
+
+I'm unsure about three choices the brief left open: the add button and the Doing/Done move buttons are disabled while the target column is still loading or failed, and the item add button is disabled until the checklist loads. The one console 404 in the visible run is unexplained; the app makes no request that would cause it. The hidden tests may treat these differently.

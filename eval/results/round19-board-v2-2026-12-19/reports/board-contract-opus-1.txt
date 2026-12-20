@@ -1,0 +1,8 @@
+I built the sprint board in `app.contract` and `app.ts`, and all 26 visible tests pass after 6 of the 15 allowed `./check`/`./test` runs. Each column's cards, the checklist and the archive list come from separate data reads. Every move, rename, add, archive, toggle, item add and restore shows on screen at once, calls the server straight away, and drops back the moment the server declines it, showing the error text the brief asks for. Board and Archive are two routes, and switching between them clears the selection, inputs and errors and loads the page again.
+
+I was unsure about three things:
+- **Card counts with overlapping toggles:** if someone toggles the same checklist item twice quickly, the first is declined, and the card is no longer selected, the card's done/total count on the board can be briefly wrong until the board reloads. The selected card is not affected.
+- **Move position "as shown":** when a card moves into To do, the position sent to the server counts cards still being added.
+- **Rename input:** it keeps its text after a rename, because the brief doesn't say to clear it.
+
+I also added a Retry button for a failed archive list, which the brief didn't ask for.

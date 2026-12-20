@@ -1,0 +1,24 @@
+== hidden
+45/45 passed
+== overlap
+✗ an earlier move declined while a later move of the card is out leaves it where the later one put it
+✗ a move into To do while a card is being added there keeps both
+24/26 passed
+== fuzz
+board-react-haiku-2: 2/20 seeds found a hole
+  seed 2 step 16: count: card "#10 Bravo 2 · 0/1", progress "0/0 done"
+    add Alpha 1 ; add Bravo 2 ; add Bravo 3 ; land addCard:todo,Bravo 2 ; select #10 ; land fetchCards:todo ; land fetchChecklist:10 ; add-item ship 4 ; up #2 ; select #2 ; rename Alpha ; select #10 ; down #2 ; land renameCard:2,Alpha ; down #2 ; land fetchChecklist:10
+  seed 12 step 31: settled: card: "#5 Alpha · 3/3", server "#5 Kickoff · 3/3"
+    land fetchCards:todo ; select #1 ; add Bravo 1 ; select #2 ; land fetchChecklist:1 ; down #1 ; up #1 ; up #2 ; land fetchCards:doing ; fail addCard:todo,Bravo 1 ; land fetchCards:done ; right #3 ; land moveCard:1,todo,1 ; select #2 ; left #5 ; land moveCard:3,done,1 ; land moveCard:1,todo,0 ; select #5 ; land fetchChecklist:2 ; fail fetchChecklist:5 ; land moveCard:5,doing,1 ; left #3 ; land m
+== limit
+✗ limit: another user filled Doing; our move in is refused as full, and the board shows why
+2/3 passed
+== fuzz limit
+board-react-haiku-2: 3/20 seeds found a hole
+  (the server's Doing limit declined 5 move(s))
+  seed 6 step 30: full beside room: the screen says "move error: Doing is full" and Doing shows 2 card(s); the server's Doing holds 3
+    land fetchCards:doing ; land fetchCards:todo ; land fetchCards:done ; other: #1 into Doing ; add Bravo 1 ; select #5 ; land fetchChecklist:5 ; add-item qa 2 ; fail addItem:5,qa 2 ; land addCard:todo,Bravo 1 ; rename Delta ; rename Bravo ; toggle 0 ; fail renameCard:5,Bravo ; land renameCard:5,Delta ; land toggleItem:5,51,false ; add Alpha 3 ; select #10 ; land addCard:todo,Alpha 3 ; land fetch
+  seed 10 step 40: card count: card "#2 Fix login · 1/4", server 2/4 with 0 toggle(s) and 0 item add(s) of it in the air
+    tab archive ; tab board ; land fetchCards:todo ; land fetchCards:done ; down #1 ; land fetchArchived: ; up #1 ; select #2 ; other: #1 into Doing ; land fetchCards:doing ; up #4 ; land moveCard:1,todo,0 ; add Alpha 1 ; add Alpha 2 ; add Delta 3 ; land fetchChecklist:2 ; fail moveCard:4,doing,0 ; add Alpha 4 ; toggle 2 ; other: #1 into Doing ; add-item docs 5 ; land toggleItem:2,23,true ; right 
+  seed 18 step 32: full beside room: the screen says "move error: Doing is full" and Doing shows 2 card(s); the server's Doing holds 3
+    add Alpha 1 ; land fetchCards:done ; land fetchCards:doing ; other: #5 into Doing ; left #5 ; fail moveCard:5,doing,2 ; land fetchCards:todo ; land addCard:todo,Alpha 1 ; add Delta 2 ; down #2 ; land addCard:todo,Delta 2 ; down #10 ; land moveCard:10,todo,2 ; fail moveCard:2,todo,2 ; left #4 ; land moveCard:4,todo,4 ; down #11 ; add Delta 3 ; add Delta 4 ; land moveCard:11,todo,4 ; add Delta 5

@@ -1,0 +1,7 @@
+I built the sprint board in `src/` (`App.tsx` default-exports the root). `./check` passes and all 26 visible tests pass in `./test`, using 3 of the 15 runs. The board and archive state live in XState v5 machines (`boardMachine.ts`, `archiveMachine.ts`, `appMachine.ts`), and each server call is a `fromPromise` actor. Each started write is kept as an operation that the screen replays over the server-confirmed data, so a declined write rolls back cleanly even with several in flight.
+
+Unsure about:
+- The board does not re-fetch after writes or while open, so other people's changes appear only when the board page reopens. The brief does not ask for live sync, but it says the board is shared.
+- If an earlier move is declined after a later one was already sent, the later move's index may be stale on the server. There is no resync for that case.
+- Rename clears its input on click, and move buttons into a column that has not loaded are hidden.
+- The visible run logged one 404 console error during the first test; I did not identify the resource.

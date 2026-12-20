@@ -1,0 +1,18 @@
+I built the sprint board in ReactiveScript. `./check` passes and `./test` passes all 26 visible tests (2 of the 15 allowed runs used); the rest of the brief has not been tested beyond those.
+
+- **Board:** one store per column, empty until its first answer, so a column that is loading or has failed does not hold up the others. Every write shows at once as a guess and re-asks the server when it finishes. Errors are plain sources, cleared at the start of the next action of their kind or when another card is selected.
+- **Detail:** it finds the selected card in the board lists. The checklist sits in its own `loading on(selected)` region, and toggling or adding an item also guesses on that card's count on the board.
+- **Archive:** a separate page component, so leaving a page discards it.
+
+Things I was unsure about:
+- **Retry:** pressing a column's retry bumps a counter so the column shows `loading` again while the re-ask is out.
+- **Re-asks after a write:** after any card write I re-ask all three columns, not only the one the card is in.
+- **Rename input:** `title-input` keeps its text after a rename; the brief only says it starts empty.
+- **Down next to a new card:** `down` is disabled on a card whose neighbour below is a card still being added.
+- **Console:** the test run logged one 404 resource error, which I didn't trace.
+
+Files are in /tmp/claude-0/runs/r19/board-rx-opus-2/src:
+- main.rx
+- Board.rx
+- Column.rx
+- ArchivePage.rx

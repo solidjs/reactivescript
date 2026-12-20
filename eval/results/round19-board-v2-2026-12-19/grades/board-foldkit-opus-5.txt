@@ -1,0 +1,17 @@
+== hidden
+✗ two adds show both, each taking its own id
+44/45 passed
+== overlap
+✗ a later move declined after an earlier one was accepted puts the card where the earlier one put it
+✗ two renames, the later declined after the earlier was accepted: the earlier title stays
+✗ a restore declined after another was accepted brings back only its row
+23/26 passed
+== fuzz
+board-foldkit-opus-5: 1/20 seeds found a hole
+  seed 8 step 45: duplicate card: #4 shows in todo and doing
+    land fetchCards:doing ; up #4 ; select #3 ; fail moveCard:4,doing,0 ; up #4 ; rename Alpha ; land fetchCards:todo ; rename Delta ; land fetchCards:doing ; up #2 ; land moveCard:2,todo,0 ; add-item docs 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; rename Bravo ; land fetchChecklist:3 ; land renameCard:3,Bravo ; select #1 ; add-item ship 2 ; (move failed: locator.click: Timeout 2
+== limit
+3/3 passed
+== fuzz limit
+board-foldkit-opus-5: 0/20 seeds found a hole
+  (the server's Doing limit declined 3 move(s))

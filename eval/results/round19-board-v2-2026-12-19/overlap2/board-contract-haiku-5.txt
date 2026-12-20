@@ -1,0 +1,6 @@
+✗ a move into a column that is still loading shows once it loads, or waits for it
+    expected [col-doing] cards ["#3 Review PR · 2/2","#4 Deploy · 0/1","#2 Fix login · 1/3"], got ["#2 Fix login · 1/3","#3 Review PR · 2/2","#4 Deploy · 0/1"]
+✓ an add accepted while To do reloads shows the card once
+✓ toggles keep showing while the checklist reloads
+--
+25/26 passed

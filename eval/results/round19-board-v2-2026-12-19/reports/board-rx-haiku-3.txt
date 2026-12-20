@@ -1,0 +1,6 @@
+The app is built in `/tmp/claude-0/runs/r19/board-rx-haiku-3/src/main.rx`. It passes `./check` and all 26 visible tests (8 of 15 runs used). It has two tabs, a three-column board with moves, WIP limit, add, rename, archive, checklist and item toggle/add, and an archive page with restore. Each write guesses only on the lists it touches and re-asks those afterwards.
+
+Unsure about:
+- The Doing WIP limit also disables To do "right" and Done "left" while Doing is still loading or has failed, which the brief does not say.
+- A console 404 appears on load, probably the favicon; I did not check.
+- Hidden tests may check behaviour I inferred from the brief rather than from the visible tests, such as the error-clearing rules and the retry loading state.

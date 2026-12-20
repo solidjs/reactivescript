@@ -1,0 +1,6 @@
+Built the sprint board in `/tmp/claude-0/runs/r19/board-contract-haiku-2`: `app.contract` is the view and `app.ts` the data module, which answers each source and an overlay that keeps optimistic writes on screen until the server declines them. All 26 visible tests pass, and the `contract build` gate is clean. I used 14 of the 15 `./check`/`./test` runs; `src/api.js` and `src/flights.js` are unchanged.
+
+Unsure about:
+- Writes refresh the columns, checklist and archive after each write, so the overlay depends on how the harness answers re-asks. The visible tests cover the re-ask cases I could see, not every ordering.
+- The archive error is not cleared when the next archive starts; it clears only when a later archive succeeds.
+- Up or down beside a pending add is not guarded, and a move into a column that is loading or failed is disabled, which the brief does not state.

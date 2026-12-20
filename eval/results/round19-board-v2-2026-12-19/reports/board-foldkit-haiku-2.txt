@@ -1,0 +1,6 @@
+The board app is in `/tmp/claude-0/runs/r19/board-foldkit-haiku-2/src/main.ts`, written in Foldkit 0.170 with `Model`, `init`, `update` and `view` exported. `./check` passes and all 26 visible tests pass (2 of the 15 runs used). Each page visit gets a visit token and each selection a token, so late answers from a page or card the user has left are ignored. Declined writes revert to the recorded column and index, and the Done column has no WIP limit.
+
+Unsure about:
+- The one console 404 during the first test is unidentified; it is probably a favicon request, but I did not confirm it.
+- The board does not re-fetch after writes, so changes other people make while the page is open only appear on the next visit.
+- A declined move, archive or restore reinserts the card at its recorded index without reconciling against the server's current order.

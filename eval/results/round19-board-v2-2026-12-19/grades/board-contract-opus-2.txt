@@ -1,0 +1,25 @@
+== hidden
+✗ the new-card input starts empty when the board opens again
+✗ a move error stays when another move is accepted
+✗ add-card with an empty input adds nothing
+✗ two adds show both, each taking its own id
+✗ rename with an empty title-input asks nothing
+✗ add-item with an empty input adds nothing
+39/45 passed
+== overlap
+✗ a move into a column that is still loading shows once it loads, or waits for it
+✗ a move declined after the board was left shows no move error on the next visit
+✗ an archive declined after the board was left shows no archive error on the next visit
+✗ a restore declined after the archive was left shows no restore error on the next visit
+22/26 passed
+== fuzz
+board-contract-opus-2: 2/20 seeds found a hole
+  seed 7 step 40: count: card "#5 Kickoff · 3/3", progress "3/4 done"
+    land fetchCards:todo ; right #2 ; select #1 ; right #1 ; rename Alpha ; land fetchCards:done ; fail renameCard:1,Alpha ; left #5 ; land moveCard:2,doing,0 ; add Delta 1 ; tab archive ; tab board ; tab archive ; tab board ; land moveCard:1,doing,1 ; land fetchCards:doing ; land fetchCards:todo ; up #3 ; land fetchCards:done ; land moveCard:3,doing,2 ; land fetchCards:todo ; land fetchCards:doin
+  seed 11 step 39: card count: card "#4 Alpha · 0/1", server 0/2 with 0 toggle(s) and 0 item add(s) of it in the air
+    add Bravo 1 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; tab archive ; tab board ; add Bravo 2 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; tab archive ; tab board ; add Alpha 3 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; land fetchCards:doing ; select #4 ; down #3 ; rename Alpha ; left #4 ; add-item ship 4 ; land renameCard:4,Alpha ; add Delta 5 ; (move
+== limit
+3/3 passed
+== fuzz limit
+board-contract-opus-2: 0/20 seeds found a hole
+  (the server's Doing limit declined 6 move(s))

@@ -1,0 +1,6 @@
+✗ a later move declined after an earlier one was accepted puts the card where the earlier one put it
+    while the re-asks of the declined moveCard:2,done,1 were out, the screen was neither as before nor settled.
+✓ one of two moves declined puts back only its card
+✓ a move into To do while a card is being added there keeps both
+--
+25/26 passed

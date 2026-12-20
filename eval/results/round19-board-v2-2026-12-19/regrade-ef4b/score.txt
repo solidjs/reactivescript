@@ -1,0 +1,3 @@
+# defects per app (after-left excluded, valid holds excused)
+opus   rx        mean  0.83  apps 0 1 1 2 0 1
+haiku  rx        mean  3.50  apps 3 6 2 1 4 5

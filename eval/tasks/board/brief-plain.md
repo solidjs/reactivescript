@@ -4,6 +4,8 @@ Build a sprint board: two pages behind a row of tabs. The board page shows three
 reordered, renamed, added and archived, with a detail panel holding the selected card's checklist. The archive page lists
 archived cards and can restore them.
 
+The board is shared: other people work on the same cards on the server while the page is open.
+
 This is production code: it ships to real users on real networks. Build it the way you would for that.
 
 ## The API (`src/api.js`, given; do not change it)
@@ -66,7 +68,7 @@ Elements the tests look for carry these `data-testid`s. Text in quotes must appe
      `move-error`;
    - if the server accepts, the card stays where it was moved.
    - A move error is cleared when the next move starts.
-3. **Work-in-progress limit.** Doing holds at most 3 cards. While Doing shows 3 cards (counting cards moved there that
+3. **Work-in-progress limit.** Doing holds at most 3 cards. The server enforces this too. While Doing shows 3 cards (counting cards moved there that
    the server hasn't answered yet), the `right` button of every To do card is disabled, and the `left` button of every
    Done card too.
 4. **Adding.** Under To do, a text input `new-card` and a button `add-card`. Clicking `add-card` while `new-card` holds a

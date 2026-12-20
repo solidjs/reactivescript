@@ -22,6 +22,7 @@ export default function ArchivePage() {
       setRestoreError(errorMessage(e));
     } finally {
       setRestoring(prev => prev.filter(r => r.seq !== seq));
+      void queryClient.invalidateQueries({ queryKey: ["archived"] });   // accepted or declined, the server's list now
     }
   };
 

@@ -1,0 +1,86 @@
+import { Schema } from 'effect'
+import { defineMessageUnion } from 'foldkit/message'
+
+import { ArchivedCard, Card, Column, ServerCard, ServerItem } from './domain'
+
+export const Message = defineMessageUnion({
+  ClickedBoardTab: {},
+  ClickedArchiveTab: {},
+  SucceededFetchCards: {
+    visit: Schema.Number,
+    column: Column,
+    cards: Schema.Array(ServerCard),
+  },
+  FailedFetchCards: { visit: Schema.Number, column: Column, error: Schema.String },
+  ClickedRetryColumn: { column: Column },
+  SelectedCard: { key: Schema.Number },
+  ClickedMoveLeft: { key: Schema.Number },
+  ClickedMoveRight: { key: Schema.Number },
+  ClickedMoveUp: { key: Schema.Number },
+  ClickedMoveDown: { key: Schema.Number },
+  SucceededMoveCard: {},
+  FailedMoveCard: {
+    visit: Schema.Number,
+    key: Schema.Number,
+    fromColumn: Column,
+    fromIndex: Schema.Number,
+    error: Schema.String,
+  },
+  UpdatedNewCardTitle: { value: Schema.String },
+  ClickedAddCard: {},
+  SucceededAddCard: { visit: Schema.Number, key: Schema.Number, id: Schema.Number },
+  FailedAddCard: { visit: Schema.Number, key: Schema.Number, error: Schema.String },
+  UpdatedRenameDraft: { value: Schema.String },
+  ClickedRename: {},
+  SucceededRenameCard: {},
+  FailedRenameCard: {
+    visit: Schema.Number,
+    key: Schema.Number,
+    previousTitle: Schema.String,
+    error: Schema.String,
+  },
+  ClickedArchive: {},
+  SucceededArchiveCard: {},
+  FailedArchiveCard: {
+    visit: Schema.Number,
+    card: Card,
+    column: Column,
+    index: Schema.Number,
+    error: Schema.String,
+  },
+  SucceededFetchChecklist: {
+    visit: Schema.Number,
+    id: Schema.Number,
+    items: Schema.Array(ServerItem),
+  },
+  FailedFetchChecklist: { visit: Schema.Number, id: Schema.Number, error: Schema.String },
+  UpdatedItemDraft: { value: Schema.String },
+  ClickedAddItem: {},
+  SucceededAddItem: { visit: Schema.Number, key: Schema.Number, id: Schema.Number },
+  FailedAddItem: {
+    visit: Schema.Number,
+    cardKey: Schema.Number,
+    key: Schema.Number,
+    error: Schema.String,
+  },
+  ClickedToggleItem: { key: Schema.Number },
+  SucceededToggleItem: {},
+  FailedToggleItem: {
+    visit: Schema.Number,
+    cardKey: Schema.Number,
+    key: Schema.Number,
+    done: Schema.Boolean,
+    error: Schema.String,
+  },
+  SucceededFetchArchived: { visit: Schema.Number, cards: Schema.Array(ArchivedCard) },
+  FailedFetchArchived: { visit: Schema.Number, error: Schema.String },
+  ClickedRestore: { id: Schema.Number },
+  SucceededRestoreCard: {},
+  FailedRestoreCard: {
+    visit: Schema.Number,
+    card: ArchivedCard,
+    index: Schema.Number,
+    error: Schema.String,
+  },
+})
+export type Message = typeof Message.Type

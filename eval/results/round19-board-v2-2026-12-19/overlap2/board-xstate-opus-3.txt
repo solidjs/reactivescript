@@ -1,0 +1,9 @@
+✗ a later move declined after an earlier one was accepted puts the card where the earlier one put it
+    while the re-asks of the declined moveCard:2,done,1 were out, the screen was neither as before nor settled.
+✓ one of two moves declined puts back only its card
+✓ a move into To do while a card is being added there keeps both
+--
+✗ a restore declined after another was accepted brings back only its row
+    expected [archived-card] rows ["#9 Spike"], got ["#8 Old idea","#9 Spike"]
+
+24/26 passed

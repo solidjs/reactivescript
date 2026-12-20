@@ -1,0 +1,6 @@
+I built the sprint board in Foldkit 0.170, and all 26 visible tests pass (2 of my 15 check/test runs used). Every write shows at once as a pending change on top of the server's last answer. A decline removes only that change, so other writes still in flight are left alone. Answers that arrive after their page was left, a newer column load started or another card was selected are ignored. The code is in `/tmp/claude-0/runs/r19/board-foldkit-opus-4/src/` (`main.ts`, `domain.ts`, `model.ts`, `message.ts`, `command.ts`, `view.ts`).
+
+I was unsure about a few gaps in the brief:
+- **Other people's changes:** the app does not reload or poll after a write. It does use the position and title the server sends back for a move, add or rename.
+- **Small choices:** adding cards count in the To do heading. A card moved up or down skips past cards still being added. `title-input` is not cleared after a rename. A move into a column that hasn't loaded is disabled.
+- **Extra:** I added a `retry-archive` button, which the brief doesn't ask for.

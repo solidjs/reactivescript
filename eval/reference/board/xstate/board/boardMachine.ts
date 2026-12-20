@@ -1,4 +1,4 @@
-import { assign, enqueueActions, fromPromise, setup, stopChild } from "xstate";
+import { assign, enqueueActions, fromPromise, raise, setup, stopChild } from "xstate";
 import * as api from "../api";
 import type { Column, Item } from "../api";
 import { errorMessage, mutation, type MutationEvent } from "../mutation";
@@ -91,6 +91,8 @@ export type BoardEvent =
   | { type: "card.archive" }
   | { type: "item.toggle"; itemId: number; done: boolean }
   | { type: "item.add" }
+  /** a write settled, accepted or declined: ask the server again for what it touched */
+  | { type: "board.written"; cardId: number | null }
   | MutationEvent<Write, Outcome>;
 
 // --- what the page shows ---
@@ -179,6 +181,7 @@ function accepted(ctx: BoardContext, w: Write, out: Outcome): Partial<BoardConte
 }
 
 const writeId = (seq: number) => `write-${seq}`;
+const written = (w: Write) => ({ type: "board.written" as const, cardId: w.kind === "toggle" || w.kind === "addItem" ? w.cardId : null });
 const withoutWrite = (ctx: BoardContext, w: Write) => ctx.writes.filter(x => x.seq !== w.seq);
 
 const board = setup({
@@ -235,7 +238,22 @@ const column = (c: Column) =>
           },
         },
       },
-      loaded: {},
+      // after any write, accepted or declined, the column is asked again: the server may have changed it (another user,
+      // the Doing limit), and only its answer shows why a write was refused. The cards stay up meanwhile; a newer ask
+      // replaces one still out.
+      loaded: { on: { "board.written": "reloading" } },
+      reloading: {
+        invoke: {
+          src: "fetchCards",
+          input: c,
+          onDone: {
+            target: "loaded",
+            actions: assign({ cards: ({ context, event }) => ({ ...context.cards, [event.output.column]: event.output.cards }) }),
+          },
+          onError: { target: "loaded" },
+        },
+        on: { "board.written": { target: "reloading", reenter: true } },
+      },
       failed: {
         on: { "column.retry": { guard: ({ event }) => event.column === c, target: "loading" } },
       },
@@ -275,6 +293,7 @@ export const boardMachine = board.createMachine({
       actions: [
         assign(({ context, event }) => ({ ...accepted(context, event.input, event.output), writes: withoutWrite(context, event.input) })),
         stopChild(({ event }) => writeId(event.input.seq)),
+        raise(({ event }) => written(event.input)),
       ],
     },
     "mutation.failed": {
@@ -284,6 +303,7 @@ export const boardMachine = board.createMachine({
           writes: withoutWrite(context, event.input),
         })),
         stopChild(({ event }) => writeId(event.input.seq)),
+        raise(({ event }) => written(event.input)),
       ],
     },
   },
@@ -337,7 +357,20 @@ export const boardMachine = board.createMachine({
             onError: { target: "failed", actions: assign({ checklistError: ({ event }) => errorMessage(event.error) }) },
           },
         },
-        loaded: {},
+        // a toggle or item add on this card, accepted or declined: its checklist is asked again, quietly
+        loaded: { on: { "board.written": { guard: ({ context, event }) => event.cardId !== null && event.cardId === context.selected, target: "reloading" } } },
+        reloading: {
+          invoke: {
+            src: "fetchChecklist",
+            input: ({ context }) => context.selected!,
+            onDone: {
+              target: "loaded",
+              actions: assign({ checklists: ({ context, event }) => ({ ...context.checklists, [event.output.cardId]: event.output.items }) }),
+            },
+            onError: { target: "loaded" },
+          },
+          on: { "board.written": { guard: ({ context, event }) => event.cardId !== null && event.cardId === context.selected, target: "reloading", reenter: true } },
+        },
         failed: {},
       },
     },
