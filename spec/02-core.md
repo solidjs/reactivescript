@@ -229,7 +229,11 @@ Function application `f(e…)` covers both language functions and FFI imports;
   `xs.push(x)` is not a write (W-1a). An expression body that is an
   in-place method call on the draft (`xs := v => v.push(x)`) writes what
   the method returns (a length), so it is `MUTATING_METHOD` too, with the
-  block form as its fix (S-store-10). (Found by S-region-7: two fields registering with their
+  block form as its fix (S-store-10). [taken by default 2026-12-20] The
+  function only computes: an action called in it is `ACTION_IN_SETTER`
+  (static) — it would start in the middle of the write, and what it holds
+  and what lands with it would be unclear. Call it from the handler or
+  action around the write (#113). (Found by S-region-7: two fields registering with their
   form in the same instant each read σ and the second value write erased
   the first.)
 

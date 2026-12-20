@@ -68,3 +68,17 @@ export default component App() {
 
 Keys count: after `form.name := …`, reading `form.name` or `form` is
 stale; reading `form.email` is not.
+
+```rx
+-- reject: STALE_OWN_READ
+export default component App() {
+  source count := 0
+  source seen := 0
+  <button onClick={() => { count := count + 1; seen := latest count }}>{count} {seen}</button>
+}
+```
+
+`latest` reads the writes other changes hold, not this change's own (AC-1h), so `latest count` after `count := …` in
+the same run misses the write as a plain read does: the first click shows `1 0`, not `1 1` (#112). Keep the value in
+a local, `let n = count + 1; count := n; seen := n`. Reading `latest count` before the write (S-infer-9) is not
+refused.
