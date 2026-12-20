@@ -272,8 +272,15 @@ export class Runtime {
       const stray = this.pendingSettled.filter(s => s.change === null); this.pendingSettled = this.pendingSettled.filter(s => s.change !== null);
       for (const s of stray) this.fireSettled(s.f);                    // EF-7: registered by a run whose writes opened no instant — it fires now, with this one
       const fs = this.pendingFlush; this.pendingFlush = [];
-      for (const f of fs) f();                                           // EF-8: the flush is done; its onFlush callbacks are one run, a new instant
-      out[out.length - 1].effects.push(...this.log.slice(logBefore));
+      let from = logBefore;
+      for (const f of fs) {                                              // EF-8 (#121): the flush is done; each onFlush callback, in call order, is a run of its own and its own instant, as Solid flushes them
+        f();
+        const cw = this.pendingWrites; this.pendingWrites = [];
+        if (!cw.length || !cw.some(x => this.effective(x))) continue;
+        out[out.length - 1].effects.push(...this.log.slice(from));
+        out.push(...this.step(cw)); from = this.log.length;
+      }
+      out[out.length - 1].effects.push(...this.log.slice(from));
       w = this.pendingWrites; this.pendingWrites = [];
       if (!w.length || !w.some(x => this.effective(x))) break;
     }
