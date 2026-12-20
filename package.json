@@ -7,6 +7,7 @@
     "version": "node scripts/version.mjs"
   },
   "devDependencies": {
-    "@changesets/cli": "^2"
+    "@changesets/cli": "^2",
+    "@types/node": "^22.20.8"
   }
 }
