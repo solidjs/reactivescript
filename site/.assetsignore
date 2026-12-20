@@ -2,3 +2,4 @@ wrangler.toml
 .assetsignore
 .wrangler
 playground/
+build.sh
