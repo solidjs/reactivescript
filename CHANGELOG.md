@@ -12,6 +12,11 @@
   that reads `props.f`, are checked against what each site passes and what the component's regions show. A click that
   reads a list its region never shows (another column's cards, say) is now a compile error instead of a failure thrown
   out of the click.
+- Equations are evaluated eagerly, as Solid's `createMemo` is (E-3, ruled 2026-12-19). An equation over a source an
+  action holds and a source a plain write changes makes that write wait for the action, even when nothing reads the
+  equation; a view expression that reads both directly does not (H-3, EF-8). `guide/async.md` covers it, and a
+  `provide x = { a, b }`, which is one equation, couples its fields the same way: give independent values their own
+  contexts (#75, #76, #77).
 
 **Fixed**
 
@@ -40,6 +45,10 @@
   snapshot: the committed value, or the alternative on a matching failure (R-8, S-catch-snapshot).
 - A functional write to a path of a store (`cart.items := items => [...items, 2]`) stored the function instead of
   applying it to the path's value (W-6, #96, S-store-9).
+- The Vite front end kept serving a failed build after the imported module that caused it was restored or fixed, until
+  the entry changed or the dev server restarted. A failed build is no longer reused (#84, #95, thanks @cgaaf).
+- In an editor, typing a handler with an unclosed block at the end of the file (`onClick={() => { c`) made the language
+  server's parse spin for seconds. The parse now stops there with an ordinary parse error (#91, thanks @brenelz).
 
 **New**
 
@@ -57,7 +66,12 @@
 - Under `vite dev`, an edit inside a dependency's components re-renders them in place instead of reloading the page:
   the module's top-level sources and every other component's state are kept. An edit to the module's top level or to
   an entry still reloads. The runtime's new `@reactivescript/runtime/hot` entry does the swap; it needs a
-  `@solidjs/vite-plugin` with the front end's `hotUpdate` hook.
+  `@solidjs/vite-plugin` with the front end's `hotUpdate` hook (3.0.1 or later; #68, thanks @brenelz).
+- A Zed extension for `.rx` and `.d.rx` (`tooling/zed-rx`), on the tree-sitter grammar: highlighting, outline,
+  injections, and the same language server as VS Code, installed from npm (#92, thanks @oddcelot).
+- A playground at [reactivescript.dev/play](https://reactivescript.dev/play/): write `.rx` and see it as Solid 2.0
+  primitives beside the checker's diagnostics, compiled in the browser, with a Solid → `.rx` prototype (#70, #106,
+  thanks @brenelz).
 
 ## 0.3.1
 
