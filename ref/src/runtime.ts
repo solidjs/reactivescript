@@ -7,6 +7,31 @@ type FnDecl = Extract<Decl, { k: "fn" }>; type CompDecl = Extract<Decl, { k: "co
 
 import { RuleError, CheckError } from "./errors.ts";
 import { checkModules, unwrapServer } from "./check.ts";
+/** W-6: a functional write gets the slot as a draft, as Solid's store setter does: it may change it in place and return
+ *  nothing, and the changed value is written; a value it returns is written instead. It runs on the slot's own objects
+ *  (so `x != r` still finds a row), and σ is put back afterwards: what changed is copied out, what didn't keeps its
+ *  identity (Solid's store keeps an untouched row's proxy). */
+function applyDraft(f: (x: unknown) => unknown, cur: unknown): unknown {
+  const isC = (x: unknown): x is Record<string, unknown> => Array.isArray(x) || (x !== null && typeof x === "object" && Object.getPrototypeOf(x) === Object.prototype);
+  const snap = new Map<Record<string, unknown>, [string, unknown][]>();
+  const take = (x: unknown) => { if (!isC(x) || snap.has(x)) return; const es = Object.entries(x); snap.set(x, es); for (const [, y] of es) take(y); };
+  take(cur);
+  const r = f(cur);
+  const same = (x: Record<string, unknown>): boolean => { const es = snap.get(x)!; return Object.keys(x).length === es.length && es.every(([k, v]) => Object.prototype.hasOwnProperty.call(x, k) && x[k] === v && (!isC(v) || !snap.has(v) || same(v))); };
+  const seen = new Set<unknown>();
+  const share = (x: unknown): unknown => {
+    if (!isC(x) || seen.has(x)) return x;
+    if (!snap.has(x)) { seen.add(x); for (const [k, y] of Object.entries(x)) { const z = share(y); if (z !== y) x[k] = z; } return x; }   // not the slot's: kept, with any of the slot's objects in it copied out
+    return same(x) ? x : Array.isArray(x) ? x.map(share) : Object.fromEntries(Object.entries(x).map(([k, y]) => [k, share(y)]));
+  };
+  const out = share(r === undefined ? cur : r);
+  for (const [x, es] of snap) {                                       // put σ back
+    if (Array.isArray(x)) { x.length = 0; for (const [, v] of es) x.push(v); }
+    else { for (const k of Object.keys(x)) delete x[k]; for (const [k, v] of es) x[k] = v; }
+  }
+  return out;
+}
+
 export { RuleError, CheckError };
 import { makeErrorClass, isA, PANIC, wireCopy, wireFailure } from "./failure.ts";
 import { singleModule, type ModuleSet } from "./modules.ts";
@@ -91,7 +116,7 @@ type Binding = Node | { constant: unknown } | CtxBinding | { fn: FnDecl; home: R
 /** An imperative run that may suspend at a statement-level `await` (AC-1). An action run holds its change until it returns. */
 /** A block being executed: a plain block, a `try` body (with its handlers), a catch handler, or a finally. */
 type Frame = { stmts: Stmt[]; i: number; kind: "block" | "try" | "catch" | "finally"; catchName?: string; catchClasses?: unknown[]; handler?: Stmt[]; fin?: Stmt[] };
-type Run = { frames: Frame[]; region: Region; env: Map<string, unknown>; change: number | null; flight: Flight | null; action: boolean; bind: string | null; caught?: Extract<Expr, { k: "catch" }> | null; result?: unknown; returned?: boolean; settle?: { flight: Flight; name: string } };   // settle: a server function's body — its end settles the call (12 SF-7b)
+type Run = { frames: Frame[]; region: Region; env: Map<string, unknown>; change: number | null; flight: Flight | null; action: boolean; bind: string | null; caught?: Extract<Expr, { k: "catch" }> | null; result?: unknown; returned?: boolean; closure?: boolean; settle?: { flight: Flight; name: string } };   // settle: a server function's body — its end settles the call (12 SF-7b)
 export class Region {
   nodes = new Set<Node>(); effects: EffectRec[] = []; children = new Set<Region>();
   scope = new Map<string, Binding>();
@@ -257,7 +282,7 @@ export class Runtime {
   /** Whether a write would change its slot (E-6 per path; a functional write is applied to the current value, W-6). */
   private effective(w: Write): boolean {
     let cur: unknown = w.node.value; for (const k of w.path) cur = isObj(cur) ? cur[String(k)] : undefined;
-    const v = typeof w.value === "function" ? (w.value as (x: unknown) => unknown)(cur) : w.value;
+    const v = typeof w.value === "function" ? applyDraft(w.value as (x: unknown) => unknown, cur) : w.value;
     const d = new Set<Path>(); diffPaths(cur, v, "", d); return d.size > 0;
   }
   /** Land an async answer (a change, V-6) and run the instant it opens. */
@@ -288,7 +313,7 @@ export class Runtime {
       if (w.node.heldBy !== null && w.node.heldBy !== this.instant && this.groupOpen(w.node.heldBy)) this.union(this.instant, w.node.heldBy);   // D-8: a second proposal for a held slot joins its hold
       if (typeof w.value === "function") {                                                                 // W-6: a functional write applies to the slot as it stands at the instant — writes compose in run order
         let cur: unknown = w.node.value; for (const k of w.path) cur = isObj(cur) ? cur[String(k)] : undefined;
-        w = { ...w, value: (w.value as (v: unknown) => unknown)(cur) };
+        w = { ...w, value: applyDraft(w.value as (v: unknown) => unknown, cur) };
       }
       if (w.path.length === 0) {
         if (w.node.keyBy && Array.isArray(w.value) && Array.isArray(w.node.value)) w = { ...w, value: this.reconcile(w.node.value, w.value, w.node.keyBy) };   // ST-4a on a source: a root write reconciles by key
@@ -312,7 +337,7 @@ export class Runtime {
       const held = !node.hasGuess && node.hasCommitted && (open(node.heldBy) || [...node.taint].some(open));
       const base = held ? node.committed : at0;   // a functional guess applies to what the screen shows: an input still held (the handler's own write, adopted by the action, AC-1) is not the screen's yet (#33 U1)
       let cur: unknown = base; for (const k of path) cur = isObj(cur) ? cur[k] : undefined;
-      const value = typeof v0 === "function" ? (v0 as (x: unknown) => unknown)(cur) : v0;   // W-6 applies to guesses too
+      const value = typeof v0 === "function" ? applyDraft(v0 as (x: unknown) => unknown, cur) : v0;   // W-6 applies to guesses too
       const at = path.join(".");
       for (const e of node.guessEntries) if (!e.spent && this.groupOpen(e.by) && guessedAt({ guessPaths: [e.path] }, new Set([at]))) this.union(this.instant, e.by);   // H-2 / D-8: a guess on a slot another open change guesses is a second proposal for it — the two holds are one (#33 U2)
       node.guessEntries.push({ path: at, by: this.instant, value });   // its own hold's, per key (H-11): two actions' guesses on one row live and end apart
@@ -910,7 +935,7 @@ export class Runtime {
       }
       case "fn": {
         const imperative = !this.demandMode;                           // SC-3
-        if (e.stmts) { if (!imperative) throw new RuleError("W-2", "a statement-bodied arrow in reactive scope"); const act = !!inferredAction(e.stmts); return (...args: unknown[]) => { const en = new Map(env); e.params.forEach((p, i) => en.set(p, args[i])); return this.runStmts(e.stmts!, region, en, [], act); }; }   // AC-1b: an inferred action
+        if (e.stmts) { if (!imperative) throw new RuleError("W-2", "a statement-bodied arrow in reactive scope"); const act = !!inferredAction(e.stmts); return (...args: unknown[]) => { const en = new Map(env); e.params.forEach((p, i) => en.set(p, args[i])); return this.runStmts(e.stmts!, region, en, [], act, !act); }; }   // AC-1b: an inferred action
         return (...args: unknown[]) => {
           const en = new Map(env); e.params.forEach((p, i) => en.set(p, args[i]));
           if (!imperative) return this.ev(e.body, region, en);
@@ -1024,14 +1049,14 @@ export class Runtime {
   }
 
   // ---- imperative scope (SC-2) ----
-  runStmts(stmts: Stmt[], region: Region, env: Map<string, unknown>, params: unknown[] = [], action = false): unknown {
+  runStmts(stmts: Stmt[], region: Region, env: Map<string, unknown>, params: unknown[] = [], action = false, closure = false): unknown {
     params.forEach((p, i) => env.set(`$${i}`, p));
     env.set("log", Object.assign((...a: unknown[]) => { this.log.push(`log(${a.map(fmt).join(", ")})`); }, { io: true }));
-    return this.startRun(stmts, region, env, action);
+    return this.startRun(stmts, region, env, action, closure);
   }
   /** Start an imperative run (a handler, an apply block, or an action body — AC-1); it may suspend at `await`. */
-  private startRun(stmts: Stmt[], region: Region, env: Map<string, unknown>, action: boolean): unknown {
-    const run: Run = { frames: [{ stmts, i: 0, kind: "block" }], region, env, change: null, flight: null, action, bind: null };
+  private startRun(stmts: Stmt[], region: Region, env: Map<string, unknown>, action: boolean, closure = false): unknown {
+    const run: Run = { frames: [{ stmts, i: 0, kind: "block" }], region, env, change: null, flight: null, action, bind: null, closure };
     if (action) { this.openActions.add(run); this.started.push(run); }
     return this.resume(run);
   }
@@ -1094,7 +1119,7 @@ export class Runtime {
           }
         }
         this.endRun(run, false);
-        return run.result;
+        return run.closure && !run.returned ? undefined : run.result;   // a statement-bodied closure is JS's: its value is what it returns (W-6: a draft write returns nothing)
       } finally { this.currentRun = prev; }
     });
   }

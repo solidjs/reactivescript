@@ -15,6 +15,14 @@
 
 **Fixed**
 
+- A JS import named like a built-in (`import { fetch } from "./lib.js"`, also `map`, `filter`, `len`, `str`, `sum`,
+  `every`, `indexOf`, `fail`, `log`, with or without an alias) was bound to the scenario prelude's function instead of
+  the module's export. It is the import now; only `./prelude` binds the built-ins (MO-8c, #74).
+- A name a JS module's `.d.rx` declares `export type` compiled to a value import, and the bundle failed with
+  `MISSING_EXPORT`. It binds nothing now, and an import of only types does not load the module (MO-8d, #78).
+- `"\n"`, `"\t"`, `\x41`, `\u{1F30D}` and JavaScript's other escapes in string and template literals lost their
+  backslash and became the letter (`"a\nb"` showed `anb`). They are cooked as JavaScript does; a legacy numeric escape
+  or an escape that is not a Unicode scalar is a parse error (07 §3, #73, S-surface-escapes).
 - `affects` on a keyed or structured source that takes a guess threw `INVALID_AFFECTS_TARGET` in a dev build, so the
   action never reached its `await`, and did nothing in a production build, so `pending?` stayed false (#50,
   S-affects-keyed).
@@ -30,6 +38,12 @@
 
 **New**
 
+- `MUTATING_METHOD` (W-1a): `push`, `pop`, `shift`, `unshift`, `splice`, `sort`, `reverse`, `fill` or `copyWithin` on a
+  value reached from a source, an equation, props or a context is refused. `store.users.push(2)` compiled, and Solid
+  dropped the write, warning only in a dev build (#97). Write it explicitly: `store.users := us => { us.push(2) }`.
+- A functional write's parameter is a draft, as in Solid's store setter (W-6): a block that changes it in place and
+  returns nothing writes the changed draft (`store.users := us => { us.push(2) }`); a returned value is written instead.
+  `us => us.push(2)`, which would write push's result, is `MUTATING_METHOD` (S-store-10).
 - `ARGUMENT_COUNT` (AC-1f): a call of an action declared in the module with another number of arguments than its
   parameters is refused.
 - `props` in a component declared without props (`component C()`) is `UNBOUND` (RG-4b); it read `undefined`.

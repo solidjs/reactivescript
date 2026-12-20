@@ -161,6 +161,43 @@ export default component App() {
 `go` takes one argument (AC-1f); `go()` is refused the same way.
 
 ```rx
+-- reject: MUTATING_METHOD
+export default component App() {
+  source store := { users: [1] }
+  <main>
+    <button onClick={() => { store.users.push(2) }}>add</button>
+    <p>{len(store.users)}</p>
+  </main>
+}
+```
+
+`push` changes `store.users` in place, outside the store's setter: Solid drops the write and the list stays `[1]`
+(W-1a, #97). The write is explicit, the draft changed in a block: `store.users := us => { us.push(2) }` (W-6,
+S-store-10).
+
+```rx
+-- reject: MUTATING_METHOD
+export default component App() {
+  source store := { users: [1] }
+  <button onClick={() => { store.users := us => us.push(2) }}>{len(store.users)}</button>
+}
+```
+
+Without braces the function returns what `push` returns, the new length, and a function that returns a value replaces
+the slot (W-6): the list would become `2`. The block form returns nothing and writes the changed draft.
+
+```rx
+-- reject: MUTATING_METHOD
+export default component App() {
+  source xs := [3, 1, 2]
+  sorted = xs.sort()
+  <p>{sorted[0]}</p>
+}
+```
+
+An equation that sorts its input in place changes `xs` with no write (W-1a): `xs.toSorted()` is the copy.
+
+```rx
 -- reject: UNKNOWN_COMPONENT
 export default component App() {
   <Nope />
