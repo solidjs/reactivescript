@@ -1,0 +1,16 @@
+# defects per app (after-left excluded, valid holds excused)
+opus   rx        mean  0.67  apps 0 1 1 1 0 1
+haiku  rx        mean  3.50  apps 3 6 2 1 4 5
+REF-rx 0 fuzz 0 limitfuzz 0 | 
+board-rx-haiku-1 3 fuzz 0 limitfuzz 2 | a move into a column that is still loading shows once it loads, or waits for it
+board-rx-haiku-2 6 fuzz 3 limitfuzz 2 | a column's retry shows loading, then the cards
+board-rx-haiku-3 2 fuzz 1 limitfuzz 1 | 
+board-rx-haiku-4 1 fuzz 0 limitfuzz 0 | a move into a column that is still loading shows once it loads, or waits for it
+board-rx-haiku-5 4 fuzz 1 limitfuzz 2 | a column's retry shows loading, then the cards
+board-rx-haiku-6 5 fuzz 0 limitfuzz 1 | the move error is cleared when the next move starts; the add error is cleared when the next add starts; the rename error is cleared when the next rename starts; the item error is cleared when the next item action starts
+board-rx-opus-1 0 fuzz 0 limitfuzz 0 | 
+board-rx-opus-2 1 fuzz 0 limitfuzz 1 | 
+board-rx-opus-3 1 fuzz 1 limitfuzz 0 | 
+board-rx-opus-4 1 fuzz 1 limitfuzz 0 | 
+board-rx-opus-5 0 fuzz 0 limitfuzz 0 | 
+board-rx-opus-6 1 fuzz 0 limitfuzz 1 | 

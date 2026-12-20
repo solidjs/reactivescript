@@ -68,6 +68,8 @@ test("a failed fetch for a new selection does not bring back the previous select
   // The selection change is held with the toggle's re-asks (the heading stays on card 4), yet the checklist
   // leaves that hold and says it is loading card 2. When card 2's checklist fails, card 4's list comes back
   // instead of the error: the screen goes back to a state it had already left.
-  expect(seen[3]).toBe("select card 2: #4 Deployloading checklist");
-  expect(seen[4]).not.toBe("checklist 2 fails: #4 Deployrelease");
+  // (A whole hold on card 4, list included, is also fine: the re-asks are still out.)
+  expect(["select card 2: #4 Deployloading checklist", "select card 2: #4 Deployrelease"]).toContain(seen[3]);
+  // Once the screen has left card 4's list, it must not go back to it.
+  if (seen[3].endsWith("loading checklist")) expect(seen[4]).not.toBe("checklist 2 fails: #4 Deployrelease");
 });
