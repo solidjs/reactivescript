@@ -205,7 +205,11 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   guess is a write the run does not see either (H-10). A functional write
   (`x := v => …`, W-6) reads nothing now; a closure's body runs later,
   except a local closure the run calls, whose reads are the run's;
-  `pending?` and `latest` are probes, not snapshots. Every other read is
+  `pending?` is a probe, not a snapshot. `latest x` after the run wrote
+  `x` misses that write too: it shows the writes other changes hold, not
+  this run's (AC-1h), so it is `STALE_OWN_READ` as well (#112, taken by
+  default 2026-12-20); `latest x` before the write stays valid (S-infer-9).
+  Every other read is
   the committed snapshot it always was, with no error. The fix is the local
   the value came from (`let n = count + 1; count := n; … n`) or a functional
   write (S-infer-5). The local fixes this run only: when the change is held

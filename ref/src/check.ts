@@ -691,6 +691,21 @@ class Checker {
     const p = e.params.join(", "), m = e.body.f.p;
     this.err("MUTATING_METHOD", "W-6", `${name} := ${e.params.length === 1 ? p : `(${p})`} => ${show(e.body)} writes what ${m} returns, not the changed ${r.name}: a function that returns a value replaces the slot. Change the draft in a block, \`${name} := ${e.params.length === 1 ? p : `(${p})`} => { ${show(e.body.f.o)}.${m}(…) }\`, which returns nothing and writes the changed draft`);
   }
+  /** W-6 (#113): a functional write's function computes a value or changes its draft; an action called in it is refused
+   *  (ACTION_IN_SETTER), once per action, in the order a walk over every value meets the calls. */
+  private actionInSetter(shown: string, e: Expr, env: Env) {
+    if (e.k !== "fn") return;
+    const found: string[] = [];
+    const go = (x: unknown): void => {
+      if (!x || typeof x !== "object") return;
+      if (Array.isArray(x)) { x.forEach(go); return; }
+      const o = x as { k?: string; f?: Expr };
+      if (o.k === "call" && o.f?.k === "id" && env.lookup(o.f.name)?.kind === "action" && !found.includes(o.f.name)) found.push(o.f.name);
+      for (const v of Object.values(o)) go(v);
+    };
+    go(e.stmts ?? e.body);
+    for (const n of found) this.err("ACTION_IN_SETTER", "W-6", `${n}(…) is called inside the function written to ${shown}: a functional write computes the new value or changes its draft (W-6), and an action called there starts in the middle of the write, so what it holds and what lands with it is unclear — call ${n} from the handler or action around the write (\`let v = …; ${shown} := v; ${n}(v)\`)`);
+  }
   private clientCall(e: Expr, env: Env): boolean { const f = e.k === "catch" ? e.e : e; return f.k === "call" && f.f.k === "id" && env.lookup(f.f.name)?.side === "client"; }
   private awaitedCalls = new WeakSet<Expr>();
   private serverExprs = new WeakMap<Expr, Sym>();
@@ -971,6 +986,7 @@ class Checker {
       if (f.code === "HELD_WRITE") this.err("HELD_WRITE", "AC-1c", `${f.name} := … comes before an \`await\` in a body that is an action because it writes and awaits (AC-1b), so it is held until the body ends (AC-1): for state that shows while the work runs, \`guess ${f.name} := …\` (a source with a question, ST-5c); for a reset that lands now, \`onFlush(() => { ${f.name} := … })\` (EF-8); to hold it on purpose, declare the action (\`action name() { … }\`); or write it after the \`await\``);
       else if (f.code === "STALE_NEXT_READ") this.err("STALE_NEXT_READ", "AC-1h", `${f.name} := … is computed from ${f.name}, and it is held: ${f.via ? `this run calls ${f.via}, so its writes join that action's change` : "an action holds its writes"} until the change settles (AC-1). Until then the next run reads the committed ${f.name}, not this write, and computes the same value again (a counter mints one id twice). For the next run to build on the held value while the screen waits, read it with \`latest ${f.name}\` (R-9), or write functionally (\`${f.name} := v => …\`, W-6) when this run doesn't need the value; for the write to show now, give it its own instant, \`onFlush(() => { ${f.name} := … })\` (EF-8)`);
       else if (f.code === "STALE_WRITE_BACK") this.err("STALE_WRITE_BACK", "AC-1e", `${f.name} := … after an \`await\` is computed from ${f.name} as it was read before that \`await\`: whatever changed ${f.name} in between (another action, a reload) is overwritten — write functionally (\`${f.name} := v => …\`, W-6), which applies to ${f.name} as it stands at the write, or guess it (\`guess\`, AC-3) and let the answer replace the guess`);
+      else if (f.via === "latest") this.err("STALE_OWN_READ", "AC-1d", `latest ${f.name} is read after this change wrote ${f.name}: latest shows the writes other changes hold, not this one's (AC-1h), so it misses the write — keep the value you wrote in a local (\`let v = …; ${f.name} := v\`) and read that`);
       else this.err("STALE_OWN_READ", "AC-1d", `${f.name} is read after this change wrote it: the read sees the committed value, not the write (W-4) — keep the value you wrote in a local (\`let v = …; ${f.name} := v\`) and read that, or write functionally (\`${f.name} := v => …\`, W-6)`);
     }
   }
@@ -995,7 +1011,7 @@ class Checker {
             this.err("SERVER_WRITE", "SF-4", `a server function writes ${s.target.ctx ? "use " : ""}${s.target.name}: return the value, and write it in the action that awaited the call (\`let r = await f(…); ${s.target.name} := r\`)`);
             s.target.path.forEach(p => typeof p !== "string" && this.expr(p, env, ctx)); this.expr(s.e, env, ctx); break;
           }
-          this.draftReturn(s.target.name + s.target.path.map(p => typeof p === "string" ? `.${p}` : "[…]").join(""), s.e);   // W-6
+          { const shown = s.target.name + s.target.path.map(p => typeof p === "string" ? `.${p}` : "[…]").join(""); this.draftReturn(shown, s.e); this.actionInSetter(shown, s.e, env); }   // W-6
           let target: Sym | undefined;
           if (s.target.ctx) {
             const c = this.ctxOf(s.target.name, env);

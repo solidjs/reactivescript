@@ -90,6 +90,7 @@ named.
 | `PRE_OF_NON_REACTIVE`             | S   | C-2   | S-check-1 |
 | `UNBOUND`                         | S   | lexical scope (a component sees its declaration site, RG-7a; `props` of a component that declares none, RG-4b) | S-check-1 |
 | `ARGUMENT_COUNT` (new)            | S   | AC-1f: a call of a declared action with another number of arguments than its parameters | S-check-1 |
+| `ACTION_IN_SETTER` (new)          | S   | W-6: an action called inside a functional write's function | S-check-1 |
 | `MUTATING_METHOD` (new)           | S   | W-1a: `push`, `splice`, `sort`, … on a value reached from a source, an equation, props or a context; W-6: a functional write whose expression body is such a call on its draft (`xs := v => v.push(x)`) | S-check-1 |
 | `UNKNOWN_COMPONENT`, `COMPONENT_AS_VALUE` | S | RG-4a | S-check-1, S-region-5 |
 | `INSTANTIATION_NOT_BOUND`         | S   | E-9 / RG-6 | S-region-6 |

@@ -1195,6 +1195,33 @@ impl<'a> Checker<'a> {
             format!("{name} := {ps} => {} writes what {m} returns, not the changed {root}: a function that returns a value replaces the slot. Change the draft in a block, `{name} := {ps} => {{ {}.{m}(…) }}`, which returns nothing and writes the changed draft", show(body), show(o)),
         );
     }
+    /// W-6 (#113): a functional write's function computes a value or changes its draft; an action called in it is refused
+    /// (ACTION_IN_SETTER), once per action, in the order the reference's walk over every value meets the calls.
+    fn action_in_setter(&mut self, shown: &str, e: &Expr, env: EId) {
+        let ExprKind::Fn { body, stmts, .. } = &e.k else { return };
+        let mut found: Vec<String> = vec![];
+        let mut stack: Vec<Node> = match stmts {
+            Some(ss) => ss.iter().rev().map(Node::S).collect(),
+            None => vec![Node::E(body)],
+        };
+        while let Some(n) = stack.pop() {
+            if let Node::E(x) = n {
+                if let ExprKind::Call { f, .. } = &x.k {
+                    if let ExprKind::Id(name) = &f.k {
+                        if self.lookup(env, name).is_some_and(|s| self.syms[s].kind == SymKind::Action) && !found.contains(name) {
+                            found.push(name.clone());
+                        }
+                    }
+                }
+            }
+            let mut cs = children(n, true);
+            cs.reverse();
+            stack.extend(cs);
+        }
+        for n in found {
+            self.err("ACTION_IN_SETTER", "W-6", format!("{n}(…) is called inside the function written to {shown}: a functional write computes the new value or changes its draft (W-6), and an action called there starts in the middle of the write, so what it holds and what lands with it is unclear — call {n} from the handler or action around the write (`let v = …; {shown} := v; {n}(v)`)"));
+        }
+    }
     fn err(&mut self, code: &str, rule: &str, msg: String) {
         let line = self.line;
         if !self.diags.iter().any(|d| d.code == code && d.line == line && d.msg == msg) {
@@ -2636,6 +2663,7 @@ impl<'a> Checker<'a> {
                     self.err("STALE_CAPTURE", "AC-1g", format!("{n} := … after an `await` writes {v}, which is not the server's: {n} is the server's answer, and after the `await` it takes only what the server answered, plain arguments (an id, a title, an index) and its own value at the write (`{n} := rs => …`, finding rows there by id). A row passed in, or read from a source before the `await` or after it, is what the screen showed, and may be stale by now (a rename accepted, a reload, an earlier write declined, a write another action holds) — when the answer alone doesn't say where a row is now, re-ask the answers it left and joined (`refresh`)"))
                 }
                 Code::HeldWrite => self.err("HELD_WRITE", "AC-1c", format!("{n} := … comes before an `await` in a body that is an action because it writes and awaits (AC-1b), so it is held until the body ends (AC-1): for state that shows while the work runs, `guess {n} := …` (a source with a question, ST-5c); for a reset that lands now, `onFlush(() => {{ {n} := … }})` (EF-8); to hold it on purpose, declare the action (`action name() {{ … }}`); or write it after the `await`")),
+                Code::StaleOwnRead if f.via.as_deref() == Some("latest") => self.err("STALE_OWN_READ", "AC-1d", format!("latest {n} is read after this change wrote {n}: latest shows the writes other changes hold, not this one's (AC-1h), so it misses the write — keep the value you wrote in a local (`let v = …; {n} := v`) and read that")),
                 Code::StaleOwnRead => self.err("STALE_OWN_READ", "AC-1d", format!("{n} is read after this change wrote it: the read sees the committed value, not the write (W-4) — keep the value you wrote in a local (`let v = …; {n} := v`) and read that, or write functionally (`{n} := v => …`, W-6)")),
                 Code::StaleNextRead => {
                     let held = match &f.via {
@@ -2699,6 +2727,7 @@ impl<'a> Checker<'a> {
                     }
                     let shown = target.name.clone() + &target.path.iter().map(|p| match p { PathSeg::Name(k) => format!(".{k}"), PathSeg::Expr(_) => "[…]".to_string() }).collect::<String>();
                     self.draft_return(&shown, e); // W-6
+                    self.action_in_setter(&shown, e, env);
                     let mut tsym = None;
                     if target.is_ctx() {
                         if let Some(c) = self.ctx_of(&target.name, env) {

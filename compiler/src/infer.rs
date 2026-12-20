@@ -311,7 +311,36 @@ impl<'o> Walker<'o> {
             return;
         }
         match &x.k {
-            ExprKind::Fn { .. } | ExprKind::ServerFn { .. } | ExprKind::Draft { .. } | ExprKind::Pending(_) | ExprKind::Latest(_) | ExprKind::Lit(_) | ExprKind::Pre { .. } | ExprKind::Peek(_) | ExprKind::StyleMap { .. } => {}
+            // AC-1d (#112): `latest x` sees writes other changes hold, not this change's own
+            ExprKind::Latest(y0) => {
+                let mut lp: Path = vec![];
+                let mut y: &Expr = y0;
+                loop {
+                    match &y.k {
+                        ExprKind::Member { o, p, .. } => {
+                            lp.insert(0, p.clone());
+                            y = o;
+                        }
+                        ExprKind::Index { o, i, .. } => {
+                            lp.insert(0, lit_key(i));
+                            self.read(i, st, sh, local, depth);
+                            y = o;
+                        }
+                        _ => break,
+                    }
+                }
+                let root = match &y.k {
+                    ExprKind::Id(n) if !sh.contains(n) => Some(key(n, false)),
+                    ExprKind::Use(n) => Some(key(n, true)),
+                    _ => None,
+                };
+                if let Some(k) = root {
+                    if st.written.get(&k).is_some_and(|ws| ws.iter().any(|w| overlaps(w, &lp))) {
+                        self.report_via(Code::StaleOwnRead, k, Some("latest".into()));
+                    }
+                }
+            }
+            ExprKind::Fn { .. } | ExprKind::ServerFn { .. } | ExprKind::Draft { .. } | ExprKind::Pending(_) | ExprKind::Lit(_) | ExprKind::Pre { .. } | ExprKind::Peek(_) | ExprKind::StyleMap { .. } => {}
             ExprKind::Call { f, args } => {
                 let c = called_closure(x, local);
                 if !self.action && c.is_none() && self.joins.is_none() {

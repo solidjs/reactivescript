@@ -192,7 +192,8 @@ export default component App() {
 ### STALE_OWN_READ
 
 All the writes of one run land together when the run ends, so after `count := count + 1` the run still reads the old
-`count` (W-3, W-4). Keep the value you wrote in a local and read that.
+`count` (W-3, W-4). Keep the value you wrote in a local and read that. `latest count` misses the write too: it shows
+the writes other changes hold, not this run's (AC-1h). Reading `latest count` before the write is fine.
 
 ```rx before
 export default component App() {
@@ -744,6 +745,29 @@ export default component App() {
 export default component App() {
   source store := { users: [1] }
   <button onClick={() => { store.users := us => { us.push(2) } }}>{len(store.users)}</button>
+}
+```
+
+### ACTION_IN_SETTER
+
+A functional write (`x := v => …`, W-6) computes the new value or changes its draft. An action called inside it starts
+in the middle of the write, so what it holds and what lands with the write is unclear. Compute the value first, write
+it, then call the action from the handler or action around the write. Read `latest seq` there, so the next click builds
+on the held write (AC-1h).
+
+```rx before
+export default component App() {
+  source seq := 0
+  action add(n: number) { try { await fetch(`add:${n}`) } catch (e) {} }
+  <button onClick={() => { seq := v => { let n = v + 1; add(n); return n } }}>{seq}</button>
+}
+```
+
+```rx after
+export default component App() {
+  source seq := 0
+  action add(n: number) { try { await fetch(`add:${n}`) } catch (e) {} }
+  <button onClick={() => { let n = latest seq + 1; seq := n; add(n) }}>{seq}</button>
 }
 ```
 

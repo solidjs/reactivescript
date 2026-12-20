@@ -75,7 +75,9 @@ const overlaps = (a: Path, b: Path): boolean => { for (let i = 0; i < Math.min(a
  *  included — names a source or equation, a local read from one, or a parameter typed as a row (not a plain value), is
  *  STALE_CAPTURE (AC-1g): it takes only the `await`'s value, plain arguments, and its own value at the write. A guess is not a held write (it shows now, H-11) but is a write a read does not see (H-10). A
  *  functional write (`x := v => …`, W-6) reads nothing now; a closure's body runs later, unless it is a local closure called
- *  here; `pending?` and `latest` are probes, not snapshots. Each finding once per name. */
+ *  here; `pending?` and `latest` are probes, not snapshots — but `latest x` after this change wrote `x` misses that write
+ *  as a plain read does (AC-1h: it shows the writes other changes hold), so it is STALE_OWN_READ too (#112). Each
+ *  finding once per name. */
 export function runFindings(stmts: Stmt[], action: boolean, bound: string[] = [], inferred = false, opts: RunOpts = {}): Finding[] {
   const out: Finding[] = []; const said = new Set<string>();
   const report = (code: Finding["code"], name: string, via?: string) => { const k = code + name; if (!said.has(k)) { said.add(k); out.push({ code, name, ...(via ? { via } : {}) }); } };
@@ -98,7 +100,13 @@ export function runFindings(stmts: Stmt[], action: boolean, bound: string[] = []
       }
       if (x !== e) { read(x); return; }
       switch (x.k) {
-        case "fn": case "serverfn": case "draft": case "pending": case "latest": case "lit": case "pre": case "peek": case "stylemap": return;
+        case "latest": {                                                // AC-1d (#112): `latest x` sees writes other changes hold, not this change's own
+          const lp: Path = []; let y = x.e;
+          while (y.k === "member" || y.k === "index") { if (y.k === "member") lp.unshift(y.p); else { lp.unshift(y.i.k === "lit" && typeof y.i.v === "string" ? y.i.v : "*"); read(y.i); } y = y.o; }
+          if ((y.k === "id" && !sh.has(y.name)) || y.k === "use") { const k = key(y.name, y.k === "use"); if (st.written.get(k)?.some(w => overlaps(w, lp))) report("STALE_OWN_READ", k, "latest"); }
+          return;
+        }
+        case "fn": case "serverfn": case "draft": case "pending": case "lit": case "pre": case "peek": case "stylemap": return;
         case "call": {
           const c = calledClosure(x, local);
           if (!action && !c && x.f.k === "id" && !joins && ((!sh.has(x.f.name) && opts.isAction?.(x.f.name)) || localActions.has(x.f.name))) joins = x.f.name;
