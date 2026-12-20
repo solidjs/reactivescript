@@ -24,6 +24,7 @@ This example replays a refusal and a successful repair using local files.
 
 ```sh
 node bench.test.mjs
+node pilot.test.mjs
 node bench.mjs prompt held bare
 dir=$(mktemp -d)
 echo 'let n = seq + 1; seq := n; add(n)' > "$dir/first.rx"
@@ -38,27 +39,47 @@ line. A completed grade exits successfully even when the answer fails.
 
 ## Run a pilot
 
-1. Freeze the commit, model, sampling settings, repeats and output limit.
-   Cross the four tasks with `bare` and `guided` for eight calls per repeat,
-   plus at most eight repairs. Shuffle the order. The guided prompt appends
-   the same short rule card to every task.
-2. Start a fresh author session for each trial with only the stdout of
-   `prompt TASK CONDITION`. Disable tools and repo access. Save the exact
-   response as `first.rx`. Keep a directory per model, task, condition and
-   repeat with the prompt, replies, timing and token usage.
-3. Run `feedback TASK CONDITION first.rx` outside the author session. On
-   `parse` or `refused`, send the JSON back once in that session and ask
-   for the replacement body only. Save it as `repair.rx`. Stop immediately
-   on `accepted`. Never show the author the output of `score`.
-4. Run `score TASK CONDITION first.rx [repair.rx]` after the trial. Archive
-   the result with its inputs. Track missing responses, timeouts and harness
-   errors separately. Keep the original attempts to regrade future checkers.
+Freeze the commit, model, sampling settings, repeats and output limit. Use one
+new directory per model and configuration. The planner crosses all four tasks
+with both conditions, shuffles them deterministically using the seed and saves
+the order in `plan.json`. One repeat costs eight calls plus up to eight repairs.
+The guided prompt appends the same short rule card to every task.
 
-Report counts by task, model and condition. For first attempts, separate
-`parse`, checker `refused` (by diagnostic code), accepted failures (`wrong`
-or `runtime`) and `pass`. Report one-repair passes over all first refusals
-and missing repairs separately. A repair that only clears the checker still
-has to pass the hidden behavior checks.
+```sh
+node pilot.mjs plan /tmp/rx-pilot 1 seed-1
+```
+
+The planner refuses to overwrite a directory. For each trial in plan order:
+
+1. Start a fresh author session with only the contents of that trial's
+   `prompt.txt`. Disable tools and repo access. Save the exact response as
+   `first.rx` beside the prompt. Record the model, settings, timing, token
+   usage and any timeout or author error alongside the files.
+2. Run `node bench.mjs feedback TASK CONDITION PATH/first.rx` outside the
+   author session, using the task and condition from the plan. On `parse` or
+   `refused`, send the JSON back once in that session and ask for the replacement
+   body only. Save it as `repair.rx`. Stop immediately on `accepted`.
+   Keep the scores and reference answers hidden.
+
+Score the directory at any point, including before all responses arrive:
+
+```sh
+node pilot.mjs score /tmp/rx-pilot > /tmp/rx-pilot/scores.json
+```
+
+The report includes each trial and counts per task and condition. Separate
+first-attempt syntax errors (`parse`), checker refusals (`refused`, with
+diagnostics counted once per code per trial), accepted failures (`wrong`
+or `runtime`) and passes. An absent response is `missing`. An empty file is
+an attempted empty handler. Report `recovered / eligible` for one-repair
+success, including syntax failures in the denominator and showing
+`missingRepair` separately.
+
+To measure a checker change, run the same score command from the new checkout
+with a different output filename. A saved repair becomes `unusedRepair` if
+the first attempt now passes checking or is absent. A newly refused answer
+may lack a repair. Replaying old responses measures how the checker treats
+fixed code. Only fresh trials can measure how authors respond to new guidance.
 
 ## What the score covers
 

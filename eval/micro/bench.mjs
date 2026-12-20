@@ -29,6 +29,8 @@ const tasks = {
   immediate: [cards, "Show the new seq by the end of each click, even while adds are pending."],
 };
 
+export const taskNames = Object.keys(tasks);
+
 const guide = `Reads in a handler see committed values, even after a write in that handler.
 Use a local for a value you need twice. Writes in a handler calling an action
 wait with that action. latest x includes earlier pending writes to x.
