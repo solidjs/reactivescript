@@ -91,4 +91,29 @@ try {
 } catch (e) { recovered = e.message.split("\n")[0]; }
 if (recovered) fail++;
 console.log(`${recovered ? "✗" : "✓"} the Vite front end compiles a program again once its missing import is back${recovered ? `: ${recovered}` : ""}`);
+// CP-4c: an app build registers nothing in the harness's registry (#80), and ties an equation's hoisted flights to it
+// for `refresh`; an element's ref is read once, untracked (07 §4, #79)
+writeFileSync(path.join(dir, "attach.js"), "export const attach = el => { el.textContent = 'x' };\n");
+writeFileSync(path.join(dir, "built.rx"), [
+  'import pure { attach } from "./attach.js"',
+  'component Row({ label }: { label: string }) {',
+  '  upper = label + "!"',
+  '  <li ref={attach}>{upper}</li>',
+  '}',
+  'export default component App() {',
+  '  source items := ["a", "b"]',
+  '  q = str(await fetch(items[0])) + "?"',
+  '  o = { f: attach }',
+  '  <ul>{for item in items { <Row label={item} /> }}</ul>',
+  '  errored fallback(e) { <p>x</p> } {',
+  '    {loading fallback { <p>l</p> } { <p ref={o.f}>{q}</p> }}',
+  '  }',
+  '  <button onClick={() => { refresh q }}>r</button>',
+  '}',
+].join("\n"));
+const built = JSON.parse(app(path.join(dir, "built.rx"), "dom", null, true));
+const builtCode = Object.values(built.modules ?? {}).map(m => m.code).join("\n");
+const builtOk = !built.error && !built.diagnostics && !/__rt\.reg\(/.test(builtCode) && /__rt\.hoistedOf\(v\$q, \[a\$q\$0\]\)/.test(builtCode) && /__rt\.untrack\(\(\) => v\$o\(\)\?\.f\)/.test(builtCode);
+if (!builtOk) fail++;
+console.log(`${builtOk ? "✓" : "✗"} an app build registers nothing and reads a ref once${builtOk ? "" : `: ${(builtCode || JSON.stringify(built)).slice(0, 900)}`}`);
 process.exit(fail ? 1 : 0);

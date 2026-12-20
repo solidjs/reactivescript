@@ -15,6 +15,11 @@
 
 **Fixed**
 
+- App builds (`app()`, the Vite front end) registered every binding in the conformance harness's registry
+  (`__rt.reg`), which nothing pruned, so each mount kept its accessors alive. They register nothing now; an equation's
+  hoisted flights are tied to it directly for `refresh` (CP-4c, #80).
+- An element's `ref={o.f}` read an equation tracked in the element's setup, which Solid's dev build reports as
+  `STRICT_READ_UNTRACKED`. A ref is read once, untracked, as `peek` reads (07 §4, #79).
 - A JS import named like a built-in (`import { fetch } from "./lib.js"`, also `map`, `filter`, `len`, `str`, `sum`,
   `every`, `indexOf`, `fail`, `log`, with or without an alias) was bound to the scenario prelude's function instead of
   the module's export. It is the import now; only `./prelude` binds the built-ins (MO-8c, #74).

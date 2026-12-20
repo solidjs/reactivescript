@@ -158,7 +158,10 @@ record argued each way; this is the decision.
   scenario prelude), and `flights`, `lastKey`, `log`, `asyncError`,
   `frame` (what the runners observe). Compiled code calls them only in a
   conformance build — the compiler's option for running `scenarios/`
-  (CP-5); `ref/compile/emit.ts` always emits one.
+  (CP-5); `ref/compile/emit.ts` always emits one. An app build (`app()`,
+  the Vite front end) emits no `reg`: a binding lives as long as its owner,
+  and an equation's hoisted flights are tied to it with `hoistedOf(get,
+  [flights])`, which `refresh` reads (#80).
 
 ## CP-5 — `ref/` is the conformance suite
 

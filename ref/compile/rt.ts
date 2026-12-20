@@ -296,6 +296,7 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
         step(undefined, false);
       });
     },
+    hoistedOf(get: Acc, hs: Acc[]) { hoistedOf.set(get, hs); },   // an app build's form of `hoisted` + `reg` (CP-4c, #80)
     hoisted(name: string, get: Acc) { let l = hoistedBy.get(name); if (!l) hoistedBy.set(name, (l = [])); l.push(get); },
     until: (p: () => unknown) => until(p),                                   // AC-6
     onSettled: (f: () => void) => onSettled(f),                             // EF-7
