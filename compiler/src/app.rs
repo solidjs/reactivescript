@@ -55,7 +55,7 @@ pub fn app_with(entry: &str, target: Target, module_name: &str, spa: bool, jsx: 
             let path = &out.paths[name];
             let text = read(path).unwrap_or_default();
             let l = lower_view(module, path, target, module_name, Some((path, &text))).map_err(|e| json!({ "error": e }))?;
-            let mut m = json!({ "code": l.code, "map": l.map, "css": out.module_css[name] });
+            let mut m = json!({ "code": l.code, "map": l.map, "css": out.module_css[name], "hot": out.module_hot.get(name).map(|(c, top)| json!({ "components": c, "top": top })) });
             if jsx {
                 m["jsx"] = json!(view_jsx(module));
             }

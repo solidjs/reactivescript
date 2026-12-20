@@ -240,6 +240,40 @@ export default component App() {
 ```
 
 
+### STALE_NEXT_READ
+
+A handler that calls an action joins that action's change, and an action holds its writes until it settles, so a
+write computed from its own source (`seq := seq + 1`, or through a local) is held with it. Until then the next click
+reads the old value and computes the same one again: a counter that mints ids gives one id twice. Read it with
+`latest`, which sees a write still waiting, so the screen waits with the action and the next click builds on it (or
+write functionally, `seq := v => v + 1`, when the run doesn't need the value). If the write should show now, give it
+its own instant with `onFlush` instead.
+
+```rx before
+export default component App() {
+  source seq := 0
+  source cards := ""
+  action add(id: number) {
+    let r = await fetch("add") catch (e) => ""
+    cards := v => v + "/" + str(id)
+  }
+  <button onClick={() => { let n = seq + 1; seq := n; add(n) }}>{cards}</button>
+}
+```
+
+```rx after
+export default component App() {
+  source seq := 0
+  source cards := ""
+  action add(id: number) {
+    let r = await fetch("add") catch (e) => ""
+    cards := v => v + "/" + str(id)
+  }
+  <button onClick={() => { let n = latest seq + 1; seq := n; add(n) }}>{cards}</button>
+}
+```
+
+
 ### STALE_CAPTURE
 
 After an `await`, a write into a source with a question (the server's answer) takes only what the server answered,
@@ -688,6 +722,29 @@ export default component App() {
 }
 ```
 
+### MUTATING_METHOD
+
+Only `:=` and `guess` write a source (W-1a). `push`, `pop`, `shift`, `unshift`, `splice`, `sort`, `reverse`, `fill`
+and `copyWithin` change an array in place, where no reader sees the change; a store drops it (Solid warns only in a dev
+build), so the click does nothing. Write it explicitly: a functional write gets a draft, as Solid's store setter does,
+and a block that changes it and returns nothing writes the changed draft (W-6). Mind the braces: `us => us.push(2)`
+returns push's result (a length), which would replace the list, so it is refused too. In an equation, compute a changed
+copy (`xs.toSorted()`, `xs.toSpliced(…)`, `[...xs, x]`).
+
+```rx before
+export default component App() {
+  source store := { users: [1] }
+  <button onClick={() => { store.users.push(2) }}>{len(store.users)}</button>
+}
+```
+
+```rx after
+export default component App() {
+  source store := { users: [1] }
+  <button onClick={() => { store.users := us => { us.push(2) } }}>{len(store.users)}</button>
+}
+```
+
 ### IO_IN_FN
 
 A `fn` is pure by definition (R-io-2). Code that calls io is an `action`, or the io call moves into the handler.
@@ -858,6 +915,10 @@ value or throws (R-8). Put the element inside the `loading` / `errored` regions 
 `disabled={pending? x}` while a new question is out; or read it in the handler inside `try { … } catch (e) { … }`. The region must read the
 value itself, not only `pending? x`: a probe takes no failure, so a region that reads `x` only through `pending?` stays
 on its content when `x` fails, and the click throws.
+
+The same holds through components. A callback prop (`onMove={(c, i) => { … }}`) runs on the child's click, and a child's
+handler that reads `props.f` reads whatever each parent binds to `f`. A handler reads what its region shows: pass the
+child the value it shows, and have the click read that, not another list the child never shows.
 
 ```rx
 export default component App() {

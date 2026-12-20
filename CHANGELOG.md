@@ -8,9 +8,21 @@
   anything else is the new compile error `CATCH_NOT_ON_AWAIT` (R-f-4). Show a failed value with an `errored` region
   where it is read; in a handler or action, read it inside `try { … } catch (e) { … }`; write validation as a value
   (`""` or a message), not a thrown class.
+- `UNGUARDED_SNAPSHOT` (R-8) looks through components: a callback prop given to a component, and a component's handler
+  that reads `props.f`, are checked against what each site passes and what the component's regions show. A click that
+  reads a list its region never shows (another column's cards, say) is now a compile error instead of a failure thrown
+  out of the click.
 
 **Fixed**
 
+- A JS import named like a built-in (`import { fetch } from "./lib.js"`, also `map`, `filter`, `len`, `str`, `sum`,
+  `every`, `indexOf`, `fail`, `log`, with or without an alias) was bound to the scenario prelude's function instead of
+  the module's export. It is the import now; only `./prelude` binds the built-ins (MO-8c, #74).
+- A name a JS module's `.d.rx` declares `export type` compiled to a value import, and the bundle failed with
+  `MISSING_EXPORT`. It binds nothing now, and an import of only types does not load the module (MO-8d, #78).
+- `"\n"`, `"\t"`, `\x41`, `\u{1F30D}` and JavaScript's other escapes in string and template literals lost their
+  backslash and became the letter (`"a\nb"` showed `anb`). They are cooked as JavaScript does; a legacy numeric escape
+  or an escape that is not a Unicode scalar is a parse error (07 §3, #73, S-surface-escapes).
 - `affects` on a keyed or structured source that takes a guess threw `INVALID_AFFECTS_TARGET` in a dev build, so the
   action never reached its `await`, and did nothing in a production build, so `pending?` stayed false (#50,
   S-affects-keyed).
@@ -21,14 +33,26 @@
 - A `catch` expression read with no observer (a component `fn` called from a handler or an action) built a fresh error
   boundary, which had no value while a `refresh` was out, so the click threw `NotReadyError` and was lost. It is now a
   snapshot: the committed value, or the alternative on a matching failure (R-8, S-catch-snapshot).
+- A functional write to a path of a store (`cart.items := items => [...items, 2]`) stored the function instead of
+  applying it to the path's value (W-6, #96, S-store-9).
 
 **New**
 
+- `MUTATING_METHOD` (W-1a): `push`, `pop`, `shift`, `unshift`, `splice`, `sort`, `reverse`, `fill` or `copyWithin` on a
+  value reached from a source, an equation, props or a context is refused. `store.users.push(2)` compiled, and Solid
+  dropped the write, warning only in a dev build (#97). Write it explicitly: `store.users := us => { us.push(2) }`.
+- A functional write's parameter is a draft, as in Solid's store setter (W-6): a block that changes it in place and
+  returns nothing writes the changed draft (`store.users := us => { us.push(2) }`); a returned value is written instead.
+  `us => us.push(2)`, which would write push's result, is `MUTATING_METHOD` (S-store-10).
 - `ARGUMENT_COUNT` (AC-1f): a call of an action declared in the module with another number of arguments than its
   parameters is refused.
 - `props` in a component declared without props (`component C()`) is `UNBOUND` (RG-4b); it read `undefined`.
 - `guide/async.md`: "One store over the server"; the `GUESS_WHILE_LOADING` advice says what holds when a selection
   changes while a guess is out (05 DV-22).
+- Under `vite dev`, an edit inside a dependency's components re-renders them in place instead of reloading the page:
+  the module's top-level sources and every other component's state are kept. An edit to the module's top level or to
+  an entry still reloads. The runtime's new `@reactivescript/runtime/hot` entry does the swap; it needs a
+  `@solidjs/vite-plugin` with the front end's `hotUpdate` hook.
 
 ## 0.3.1
 

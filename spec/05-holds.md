@@ -114,8 +114,11 @@ which showed `A 0` where Solid shows `A 1` — S-hold-3.)
   will still be a reader after the instant), no armed boundary catches it
   (H-5 — the catch takes precedence over being served), and it is not a lane
   reader (H-7). A reader the instant itself removes holds nothing; a reader
-  behind a fallback holds nothing; an effect's compute half, an unread
-  equation, a snapshot, or a probe holds nothing. A held reader's pass is
+  behind a fallback holds nothing; an effect's compute half, a snapshot, or
+  a probe holds nothing. An equation is not a reader, but it is evaluated
+  whether or not it is read (02 E-3): one nothing reads still joins the
+  change it derives from (H-3), and a write it depends on waits with it
+  (#76). A held reader's pass is
   re-run every instant: it is the display, and serving happens in the pass.
 
 - **H-5 (Armed boundary catches).** [F-4] A `loading` region is **armed**

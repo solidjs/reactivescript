@@ -8,7 +8,7 @@
 
 use crate::ast::*;
 use crate::content::{misnested, misnested_inside, Shape, P_CLOSERS, P_SCOPE};
-use crate::infer::{inferred_action, run_findings, scalar_type, trigger_text, Code, RunOpts};
+use crate::infer::{action_waits, inferred_action, run_findings, scalar_type, trigger_text, Code, RunOpts};
 use crate::model::{ModelBuilder, ModelSymbol};
 use crate::modules::ModuleSet;
 use crate::parse::{js_trim, JsDecl, Part, Shape as FShape};
@@ -245,6 +245,8 @@ struct Sym<'a> {
     reader: bool,
     /// an action declared here: how many arguments a call passes (AC-1f)
     arity: Option<usize>,
+    /// an action declared here: whether its change can outlast the call (an `await`, `refresh`, `affects`; AC-1h)
+    waits: Option<bool>,
     /// RG-4b: the props of `component C()`, which declares none — C's name: reading them is UNBOUND
     no_props: Option<String>,
 }
@@ -283,6 +285,7 @@ impl<'a> Sym<'a> {
             foreign: None,
             reader: false,
             arity: None,
+            waits: None,
             no_props: None,
         }
     }
@@ -350,6 +353,72 @@ fn snapshot_reads<'a>(n: Node<'a>, caught: bool, locals: &mut HashSet<String>, o
     for c in children(n, false) {
         snapshot_reads(c, caught, locals, out);
     }
+}
+/// R-8 through props: `props.f` reads in a handler (the root, the field, whether a `try`/`catch` covers it).
+fn prop_snapshot_reads<'a>(n: Node<'a>, caught: bool, locals: &mut HashSet<String>, out: &mut Vec<(String, String, bool)>) {
+    match n {
+        Node::E(e) => match &e.k {
+            ExprKind::Member { o, p, .. } => {
+                if let ExprKind::Id(root) = &o.k {
+                    out.push((root.clone(), p.clone(), caught));
+                    return;
+                }
+            }
+            ExprKind::Pending(_) | ExprKind::Peek(_) => return,
+            ExprKind::Fn { params, .. } => locals.extend(params.iter().cloned()),
+            ExprKind::Catch { e: inner, alt, .. } => {
+                prop_snapshot_reads(Node::E(inner), true, locals, out);
+                prop_snapshot_reads(Node::E(alt), caught, locals, out);
+                return;
+            }
+            _ => {}
+        },
+        Node::S(st) => match &st.k {
+            StmtKind::Let { name, .. } => {
+                locals.insert(name.clone());
+            }
+            StmtKind::Try { body, handler, fin, catch_name, .. } => {
+                for x in body {
+                    prop_snapshot_reads(Node::S(x), caught || handler.is_some(), locals, out);
+                }
+                if let Some(n) = catch_name {
+                    locals.insert(n.clone());
+                }
+                for x in handler.iter().chain(fin.iter()).flatten() {
+                    prop_snapshot_reads(Node::S(x), caught, locals, out);
+                }
+                return;
+            }
+            _ => {}
+        },
+    }
+    for c in children(n, false) {
+        prop_snapshot_reads(c, caught, locals, out);
+    }
+}
+/// whether `e` reads `root.f` (or the whole `root`, as a spread or an argument)
+fn reads_member(e: &Expr, root: &str, f: &str) -> bool {
+    let mut stack = vec![Node::E(e)];
+    while let Some(n) = stack.pop() {
+        if let Node::E(x) = n {
+            match &x.k {
+                ExprKind::Member { o, p, .. } => {
+                    if let ExprKind::Id(r) = &o.k {
+                        if r == root {
+                            if p == f {
+                                return true;
+                            }
+                            continue;
+                        }
+                    }
+                }
+                ExprKind::Id(r) if r == root => return true,
+                _ => {}
+            }
+        }
+        stack.extend(children(n, false));
+    }
+    false
 }
 /// AC-3a: the submit buttons of a form's markup (a `<button>` without `type`, or `type="submit"`), not through components.
 /// 07 §4: a spread attribute (`{...e}`) passes every field: "*"
@@ -659,6 +728,9 @@ fn js_string(s: &str) -> String {
     serde_json::Value::String(s.to_string()).to_string()
 }
 /// A short rendering of an expression, for messages.
+/// W-1a: the methods that change an array in place. Not a Map's or a Set's (`set`, `add`, `delete`, `clear`): without
+/// types those names are as often a record of actions (`reg.add(row)`, S-region-7).
+const MUTATING_METHODS: [&str; 9] = ["push", "pop", "shift", "unshift", "splice", "sort", "reverse", "fill", "copyWithin"];
 pub fn show(e: &Expr) -> String {
     match &e.k {
         ExprKind::Lit(l) => match l {
@@ -819,6 +891,8 @@ struct HandlerRec<'a> {
     region: RId,
     line: i64,
     what: String,
+    /// a callback prop's: the component it is given to
+    comp: Option<RId>,
 }
 struct AppRec<'a> {
     comp: RId,
@@ -873,6 +947,8 @@ pub struct Checker<'a> {
     load_ons: Vec<ReaderRec<'a>>,
     effect_ins: Vec<ReaderRec<'a>>,
     handlers: Vec<HandlerRec<'a>>,
+    /// R-8: a callback prop given to a component (`onMove={(…) => …}`): it runs on the child's click
+    comp_handlers: Vec<HandlerRec<'a>>,
     apps: Vec<AppRec<'a>>,
     actions: Vec<ActionRec<'a>>,
     provisions: Vec<Provision<'a>>,
@@ -952,6 +1028,7 @@ impl<'a> Checker<'a> {
             load_ons: vec![],
             effect_ins: vec![],
             handlers: vec![],
+            comp_handlers: vec![],
             apps: vec![],
             actions: vec![],
             scalar_aliases: HashSet::new(),
@@ -981,6 +1058,57 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// W-1a: `xs.push(x)` on a value reached from a source, an equation, props or a context changes it in place, outside
+    /// its writer: no reader is told, and a store drops the write (Solid's STORE_WRITE_OUTSIDE_SETTER, in dev only).
+    fn mutating_call(&mut self, o: &Expr, p: &str, env: EId, ctx: Ctx) {
+        let mut r = o;
+        while let ExprKind::Member { o, .. } | ExprKind::Index { o, .. } = &r.k {
+            r = o;
+        }
+        let (kind, imported) = match &r.k {
+            ExprKind::Use(_) => (Some(SymKind::Context), false),
+            ExprKind::Id(n) => match self.lookup(env, n) {
+                Some(s) => (Some(self.syms[s].kind), self.syms[s].imported.is_some()),
+                None => (None, false),
+            },
+            _ => (None, false),
+        };
+        if !matches!(kind, Some(SymKind::Source | SymKind::Eq | SymKind::Props | SymKind::Context)) {
+            return;
+        }
+        let (recv, root) = (show(o), show(r));
+        let own = kind == Some(SymKind::Source) && !imported;
+        if own && ctx.imperative {
+            self.err("MUTATING_METHOD", "W-1a", format!("{recv}.{p}(…) changes {root}'s value in place, where no reader sees it and a store drops it: only `:=` and `guess` write a source — write it explicitly, changing the draft in a block, `{recv} := v => {{ v.{p}(…) }}` (W-6)"));
+        } else {
+            let owner = if own { String::new() } else { format!(", or call an action {root}'s owner passes that writes it (O-4)") };
+            self.err("MUTATING_METHOD", "W-1a", format!("{recv}.{p}(…) changes {root}'s value in place, where no reader sees it: compute a changed copy (`[...xs, x]`, `xs.toSorted()`, `xs.toSpliced(…)`){owner}"));
+        }
+    }
+    /// W-6: `xs := v => v.push(x)` writes what `push` returns (a length), not the changed draft: a draft is changed in a
+    /// block, which returns nothing (Solid's setter keeps the draft when its function returns nothing).
+    fn draft_return(&mut self, name: &str, e: &Expr) {
+        let ExprKind::Fn { params, body, stmts: None } = &e.k else { return };
+        let ExprKind::Call { f, .. } = &body.k else { return };
+        let ExprKind::Member { o, p: m, .. } = &f.k else { return };
+        if !MUTATING_METHODS.contains(&m.as_str()) {
+            return;
+        }
+        let mut r: &Expr = o;
+        while let ExprKind::Member { o, .. } | ExprKind::Index { o, .. } = &r.k {
+            r = o;
+        }
+        let ExprKind::Id(root) = &r.k else { return };
+        if !params.contains(root) {
+            return;
+        }
+        let ps = if params.len() == 1 { params[0].clone() } else { format!("({})", params.join(", ")) };
+        self.err(
+            "MUTATING_METHOD",
+            "W-6",
+            format!("{name} := {ps} => {} writes what {m} returns, not the changed {root}: a function that returns a value replaces the slot. Change the draft in a block, `{name} := {ps} => {{ {}.{m}(…) }}`, which returns nothing and writes the changed draft", show(body), show(o)),
+        );
+    }
     fn err(&mut self, code: &str, rule: &str, msg: String) {
         let line = self.line;
         if !self.diags.iter().any(|d| d.code == code && d.line == line && d.msg == msg) {
@@ -1216,9 +1344,10 @@ impl<'a> Checker<'a> {
             match d {
                 Decl::Server { params, .. } => sym.params = Some(params.iter().map(|n| SigParam { name: n.clone(), r#ref: false, ty: None }).collect()),
                 Decl::Source { question, .. } => sym.question = *question,
-                Decl::Action { params, .. } => {
+                Decl::Action { params, body, .. } => {
                     sym.io = true; // R-io-2: an action is io
                     sym.arity = Some(params.len()); // AC-1f: its parameters
+                    sym.waits = Some(action_waits(body)); // AC-1h
                 }
                 Decl::Fn { params, decls: fdecls, .. } => {
                     sym.params = Some(params.iter().map(|p| SigParam { name: p.name.clone(), r#ref: p.r#ref, ty: p.ty.clone() }).collect());
@@ -1848,7 +1977,7 @@ impl<'a> Checker<'a> {
                 self.comp("action", env, Some(name.clone()), None, |c| c.stmts(body, inner, Ctx { in_action: true, ..Ctx::imperative() }));
                 self.actions.push(ActionRec { name: name.clone(), body, env: inner, line: *line as i64 });
                 let ptypes: Vec<Option<String>> = ptypes.iter().map(|t| t.as_ref().map(|t| if self.scalar_aliases.contains(t.trim()) { "string".to_string() } else { t.clone() })).collect();
-                self.run_checks_with(body, true, params, false, ptypes, Some(inner));
+                self.run_checks_with(body, true, params, false, ptypes, Some(inner), None);
             }
             Decl::Server { name, params, body, line, .. } => {
                 let region = self.reg(env);
@@ -2336,6 +2465,11 @@ impl<'a> Checker<'a> {
                     }
                     self.model.call(s, kind.map(|k| k.as_str()).unwrap_or(""));
                 }
+                if let ExprKind::Member { o, p, .. } = &f.k {
+                    if MUTATING_METHODS.contains(&p.as_str()) {
+                        self.mutating_call(o, p, env, ctx);
+                    }
+                }
                 self.expr(f, env, ctx, None);
                 for a in args {
                     self.expr(a, env, ctx, None);
@@ -2359,7 +2493,7 @@ impl<'a> Checker<'a> {
                         self.actions.push(ActionRec { name: format!("inferred here (AC-1b: {})", trigger_text(w)), body: ss, env: inner, line: self.line });
                     }
                     if !ctx.server {
-                        self.run_checks(ss, why.is_some(), params, why.is_some());
+                        self.run_checks_with(ss, why.is_some(), params, why.is_some(), vec![], None, Some(inner));
                     }
                     return;
                 }
@@ -2399,13 +2533,15 @@ impl<'a> Checker<'a> {
     // ---- imperative scope (SC-2) ----
     /// AC-1c, AC-1d, AC-1e over one imperative run (`crate::infer`).
     fn run_checks(&mut self, stmts: &[Stmt], action: bool, bound: &[String], inferred: bool) {
-        self.run_checks_with(stmts, action, bound, inferred, vec![], None);
+        self.run_checks_with(stmts, action, bound, inferred, vec![], None, None);
     }
     /// `answers_in`: a declared action's scope, where AC-1g asks which names are sources with a question.
-    fn run_checks_with(&mut self, stmts: &[Stmt], action: bool, bound: &[String], inferred: bool, ptypes: Vec<Option<String>>, answers_in: Option<EId>) {
+    /// `actions_in`: an arrow's scope, where AC-1h asks which names are actions whose change can outlast the call.
+    fn run_checks_with(&mut self, stmts: &[Stmt], action: bool, bound: &[String], inferred: bool, ptypes: Vec<Option<String>>, answers_in: Option<EId>, actions_in: Option<EId>) {
         let answered = |n: &str| answers_in.and_then(|env| self.lookup(env, n)).map_or(false, |t| self.syms[t].kind == SymKind::Source && self.syms[t].question);
         let stateful = |n: &str| answers_in.and_then(|env| self.lookup(env, n)).map_or(false, |t| self.syms[t].kind == SymKind::Source || self.syms[t].kind == SymKind::Eq);
-        let found = run_findings(stmts, action, bound, inferred, &RunOpts { ptypes, answered: if answers_in.is_some() { Some(&answered) } else { None }, stateful: if answers_in.is_some() { Some(&stateful) } else { None } });
+        let is_action = |n: &str| actions_in.and_then(|env| self.lookup(env, n)).map_or(false, |t| self.syms[t].kind == SymKind::Action && self.syms[t].waits != Some(false));
+        let found = run_findings(stmts, action, bound, inferred, &RunOpts { ptypes, answered: if answers_in.is_some() { Some(&answered) } else { None }, stateful: if answers_in.is_some() { Some(&stateful) } else { None }, is_action: if actions_in.is_some() { Some(&is_action) } else { None } });
         for f in found {
             let n = &f.name;
             match f.code {
@@ -2415,6 +2551,13 @@ impl<'a> Checker<'a> {
                 }
                 Code::HeldWrite => self.err("HELD_WRITE", "AC-1c", format!("{n} := … comes before an `await` in a body that is an action because it writes and awaits (AC-1b), so it is held until the body ends (AC-1): for state that shows while the work runs, `guess {n} := …` (a source with a question, ST-5c); for a reset that lands now, `onFlush(() => {{ {n} := … }})` (EF-8); to hold it on purpose, declare the action (`action name() {{ … }}`); or write it after the `await`")),
                 Code::StaleOwnRead => self.err("STALE_OWN_READ", "AC-1d", format!("{n} is read after this change wrote it: the read sees the committed value, not the write (W-4) — keep the value you wrote in a local (`let v = …; {n} := v`) and read that, or write functionally (`{n} := v => …`, W-6)")),
+                Code::StaleNextRead => {
+                    let held = match &f.via {
+                        Some(v) => format!("this run calls {v}, so its writes join that action's change"),
+                        None => "an action holds its writes".into(),
+                    };
+                    self.err("STALE_NEXT_READ", "AC-1h", format!("{n} := … is computed from {n}, and it is held: {held} until the change settles (AC-1). Until then the next run reads the committed {n}, not this write, and computes the same value again (a counter mints one id twice). For the next run to build on the held value while the screen waits, read it with `latest {n}` (R-9), or write functionally (`{n} := v => …`, W-6) when this run doesn't need the value; for the write to show now, give it its own instant, `onFlush(() => {{ {n} := … }})` (EF-8)"))
+                }
                 Code::StaleWriteBack => self.err("STALE_WRITE_BACK", "AC-1e", format!("{n} := … after an `await` is computed from {n} as it was read before that `await`: whatever changed {n} in between (another action, a reload) is overwritten — write functionally (`{n} := v => …`, W-6), which applies to {n} as it stands at the write, or guess it (`guess`, AC-3) and let the answer replace the guess")),
             }
         }
@@ -2468,6 +2611,8 @@ impl<'a> Checker<'a> {
                         self.expr(e, env, ctx, None);
                         continue;
                     }
+                    let shown = target.name.clone() + &target.path.iter().map(|p| match p { PathSeg::Name(k) => format!(".{k}"), PathSeg::Expr(_) => "[…]".to_string() }).collect::<String>();
+                    self.draft_return(&shown, e); // W-6
                     let mut tsym = None;
                     if target.is_ctx() {
                         if let Some(c) = self.ctx_of(&target.name, env) {
@@ -2888,6 +3033,9 @@ impl<'a> Checker<'a> {
                         if is_comp {
                             let cr = self.syms[s.unwrap()].comp_region.unwrap();
                             self.apps.push(AppRec { comp: cr, site: region, line: self.line, tag: tag.clone(), args: attrs.iter().filter(|a| !is_handler(&a.name)).map(|a| (field_of(&a.name), &a.e, env)).collect(), passed: attrs.iter().map(|a| (field_of(&a.name), &a.e, env)).collect() });
+                            for a in attrs.iter().filter(|a| is_handler(&a.name) && matches!(a.e.k, ExprKind::Fn { .. })) {
+                                self.comp_handlers.push(HandlerRec { attrs, kids: children, h: &a.e, env, region, line: self.line, what: format!("<{}> {}", tag, a.name), comp: Some(cr) });
+                            }
                             let kids = self.region(Some(region), "children", false, Some(tag.clone()));
                             self.regions[kids].kids = Some((cr, region));
                             let kenv = self.env(Some(env), kids);
@@ -2904,7 +3052,7 @@ impl<'a> Checker<'a> {
                         if !h {
                             self.readers.push(ReaderRec { region, e: &a.e, env, line: self.line });
                         } else {
-                            self.handlers.push(HandlerRec { attrs, kids: children, h: &a.e, env, region, line: self.line, what: format!("<{}> {}", tag, a.name) });
+                            self.handlers.push(HandlerRec { attrs, kids: children, h: &a.e, env, region, line: self.line, what: format!("<{}> {}", tag, a.name), comp: None });
                         }
                     }
                     self.markup(children, env, false);
@@ -3150,12 +3298,19 @@ impl<'a> Checker<'a> {
     /// or can fail, unless handled (`-> v`; a `try` or `catch` for the failure) or covered (the element's `disabled` reads
     /// it, or the element sits in a `loading` / `errored` region whose content reads it).
     fn snapshot_guards(&mut self) {
-        let hs: Vec<(&'a [Attr], &'a Expr, EId, RId, i64, String)> = self.handlers.iter().map(|h| (h.attrs, h.h, h.env, h.region, h.line, h.what.clone())).collect();
+        let mut hs: Vec<(&'a [Attr], &'a Expr, EId, RId, i64, String, Option<RId>)> = self.handlers.iter().map(|h| (h.attrs, h.h, h.env, h.region, h.line, h.what.clone(), None)).collect();
+        hs.extend(self.comp_handlers.iter().map(|h| (h.attrs, h.h, h.env, h.region, h.line, h.what.clone(), h.comp)));
         let mut absent_memo: HashMap<SId, bool> = HashMap::new();
         let mut done: HashSet<*const Expr> = HashSet::new();
-        for (attrs, h, env, region, line, what) in hs {
+        // values that can be absent or fail: what a value another reads takes its absence or failure from
+        let risky: Vec<SId> = (0..self.syms.len()).filter(|&t| matches!(self.syms[t].kind, SymKind::Eq | SymKind::Source)).collect();
+        let risky: Vec<SId> = risky.into_iter().filter(|&t| self.absent(t, &mut HashMap::new(), &mut HashSet::new()) || (self.syms[t].fails_t.is_some() && !self.sym_fails(t).cls.is_empty())).collect();
+        for (attrs, h, env, region, line, what, comp) in hs {
             if !done.insert(h as *const Expr) {
                 continue;
+            }
+            if comp.is_none() {
+                self.prop_snapshot_guards(attrs, h, env, region, line, &what);
             }
             let mut locals: HashSet<String> = HashSet::new();
             let mut reads: Vec<(String, bool)> = vec![];
@@ -3177,7 +3332,11 @@ impl<'a> Checker<'a> {
                 seen.insert(s);
                 // a `disabled` that reads `s` covers the handler; for a failure it must read the value, since
                 // `pending? s` of a failed `s` is false and leaves the element enabled
-                let disabled_by = |probes: bool| attrs.iter().any(|a| a.name == "disabled" && self.depends_in(&a.e, env, s, &mut HashSet::new(), probes));
+                // a callback prop is covered as well when the element hands the component the value by another prop
+                // (the child shows it, and guards its own click)
+                // (the child shows it, and guards its own click): the value, or a value it takes its failure from
+                let from: Vec<SId> = if comp.is_some() { self.syms[s].expr.map(|(te, tenv)| risky.iter().copied().filter(|&u| u != s && self.depends_in(te, tenv, u, &mut HashSet::new(), false)).collect()).unwrap_or_default() } else { vec![] };
+                let disabled_by = |probes: bool| attrs.iter().any(|a| (a.name == "disabled" && self.depends_in(&a.e, env, s, &mut HashSet::new(), probes)) || (comp.is_some_and(|g| !is_handler(&a.name) && self.child_shows(g, &field_of(&a.name), probes)) && (self.depends_in(&a.e, env, s, &mut HashSet::new(), probes) || from.iter().any(|&u| self.depends_in(&a.e, env, u, &mut HashSet::new(), probes)))));
                 let need_hold = absent && !disabled_by(true) && !self.region_reads(region, s, |r| r.provides.contains(HOLD));
                 let need_catch = failing && !disabled_by(false) && !self.region_reads_in(region, s, |r| r.catches.is_some(), false);
                 if !need_hold && !need_catch {
@@ -3206,6 +3365,102 @@ impl<'a> Checker<'a> {
                 );
             }
         }
+    }
+
+    /// R-8 through props: an element handler that reads `props.f` as a snapshot, where some site gives the component a
+    /// value for `f` that can fail, and neither the child (an `errored` region whose content reads `props.f`, or a
+    /// `disabled` that reads it) nor the site (an `errored` region whose content reads the value) covers it.
+    fn prop_snapshot_guards(&mut self, attrs: &'a [Attr], h: &'a Expr, env: EId, region: RId, line: i64, what: &str) {
+        let mut locals: HashSet<String> = HashSet::new();
+        let mut reads: Vec<(String, String, bool)> = vec![];
+        prop_snapshot_reads(Node::E(h), false, &mut locals, &mut reads);
+        let mut seen: HashSet<(String, String)> = HashSet::new();
+        for (root, f, caught) in reads {
+            if caught || locals.contains(&root) || !seen.insert((root.clone(), f.clone())) {
+                continue;
+            }
+            let Some(ps) = self.lookup(env, &root) else { continue };
+            if self.syms[ps].kind != SymKind::Props {
+                continue;
+            }
+            let g = self.syms[ps].region;
+            let failing: Vec<SId> = (0..self.syms.len()).filter(|&t| matches!(self.syms[t].kind, SymKind::Eq | SymKind::Source) && self.syms[t].fails_t.is_some()).collect();
+            let failing: Vec<SId> = failing.into_iter().filter(|&t| !self.sym_fails(t).cls.is_empty()).collect();
+            let sites: Vec<(RId, i64, String, &'a Expr, EId, Vec<(String, &'a Expr, EId)>)> = self.apps.iter().filter(|a| a.comp == g).flat_map(|a| a.args.iter().filter(|(n, _, _)| *n == f).map(move |(_, e, aenv)| (a.site, a.line, a.tag.clone(), *e, *aenv, a.args.clone()))).collect();
+            'site: for (site, sline, tag, e, aenv, args) in sites {
+                for &t in &failing {
+                    if !self.depends_in(e, aenv, t, &mut HashSet::new(), false) || self.region_reads_in(site, t, |r| r.catches.is_some(), false) {
+                        continue;
+                    }
+                    // a failure `t` takes from another failing value `u` is shown wherever `u` is
+                    let from = |u: SId| u != t && self.syms[t].expr.is_some_and(|(te, tenv)| self.depends_in(te, tenv, u, &mut HashSet::new(), false));
+                    if failing.iter().any(|&u| from(u) && self.region_reads_in(site, u, |r| r.catches.is_some(), false)) {
+                        continue;
+                    }
+                    // the child covers it when its `disabled`, or the content of an `errored` region around the element,
+                    // reads a prop this site binds to a value that reads `t` (it then fails with it, and the region shows it)
+                    let covered = args.iter().any(|(gf, ge, genv)| {
+                        self.depends_in(ge, *genv, t, &mut HashSet::new(), false)
+                            && (attrs.iter().any(|a| a.name == "disabled" && reads_member(&a.e, &root, gf)) || self.region_reads_member(region, &root, gf))
+                    });
+                    if !covered {
+                        let tn = self.syms[t].name.clone();
+                        self.line = line;
+                        self.err(
+                            "UNGUARDED_SNAPSHOT",
+                            "R-8",
+                            format!(
+                                "{} reads {}.{} as a snapshot, and <{}> (line {}) gives it a value that reads {}, which can fail: the click then throws its error — read in the handler only what its region shows, or move the element inside an `errored` region whose content reads {}.{}, or read it inside `try {{ … }} catch (e) {{ … }}`",
+                                what, root, f, tag, sline, tn, root, f
+                            ),
+                        );
+                        break 'site;
+                    }
+                }
+            }
+        }
+    }
+    /// whether component `g` reads `props.f` in an `errored` region's content (`probes`: or in a `disabled`), so a value
+    /// bound to `f` that fails takes the elements there down with it
+    fn child_shows(&self, g: RId, f: &str, probes: bool) -> bool {
+        // a component from another module (its body isn't here): trust that it shows what it is handed
+        let Some(ps) = (0..self.syms.len()).find(|&t| self.syms[t].kind == SymKind::Props && self.syms[t].region == g) else { return true };
+        let root = self.syms[ps].name.clone();
+        let comp_of_r = |mut r: RId| loop {
+            if self.regions[r].is_component_root || self.regions[r].parent.is_none() {
+                return r;
+            }
+            r = self.regions[r].parent.unwrap();
+        };
+        let in_g = |r: RId| comp_of_r(r) == g;
+        self.readers.iter().any(|rd| in_g(rd.region) && self.depends_member(rd.e, rd.env, &root, f, &mut HashSet::new()) && {
+            let mut cur = Some(rd.region);
+            let mut hit = false;
+            while let Some(c) = cur {
+                if self.regions[c].catches.is_some() || (probes && self.regions[c].provides.contains(HOLD)) {
+                    hit = true;
+                    break;
+                }
+                if self.regions[c].is_component_root {
+                    break;
+                }
+                cur = self.regions[c].parent;
+            }
+            hit
+        }) || self.handlers.iter().any(|h| in_g(h.region) && h.attrs.iter().any(|a| a.name == "disabled" && reads_member(&a.e, &root, f)))
+    }
+    fn region_reads_member(&self, r: RId, root: &str, f: &str) -> bool {
+        let mut cur = Some(r);
+        while let Some(c) = cur {
+            if self.regions[c].catches.is_some() && self.readers.iter().any(|rd| self.inside(rd.region, c) && self.depends_member(rd.e, rd.env, root, f, &mut HashSet::new())) {
+                return true;
+            }
+            if self.regions[c].is_component_root {
+                break;
+            }
+            cur = self.regions[c].parent;
+        }
+        false
     }
 
     // ---- AC-3a: a guess a click can make while its target loads a new question ----
@@ -3555,6 +3810,43 @@ impl<'a> Checker<'a> {
                             }
                             if let Some((te, tenv)) = self.syms[t].expr {
                                 if busy.insert(t) && self.depends_in(te, tenv, s, busy, probes) {
+                                    return true;
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+            stack.extend(children(n, false));
+        }
+        false
+    }
+    /// R-8 through props: whether `e` reads `root.f` (or all of `root`), itself or through the equations it reads.
+    fn depends_member(&self, e: &Expr, env: EId, root: &str, f: &str, busy: &mut HashSet<SId>) -> bool {
+        let mut stack = vec![Node::E(e)];
+        while let Some(n) = stack.pop() {
+            if let Node::E(x) = n {
+                match &x.k {
+                    ExprKind::Fn { .. } | ExprKind::ServerFn { .. } | ExprKind::Pending(_) => continue,
+                    ExprKind::Member { o, p, .. } => {
+                        if let ExprKind::Id(r) = &o.k {
+                            if r == root {
+                                if p == f {
+                                    return true;
+                                }
+                                continue;
+                            }
+                        }
+                    }
+                    ExprKind::Id(name) => {
+                        if name == root {
+                            return true;
+                        }
+                        if let Some(t) = self.lookup(env, name) {
+                            if let Some((te, tenv)) = self.syms[t].expr {
+                                if busy.insert(t) && self.depends_member(te, tenv, root, f, busy) {
                                     return true;
                                 }
                             }
@@ -4444,6 +4736,39 @@ mod tests {
         assert_eq!(got, vec![6], "{:?}", codes(src, false));
     }
 
+    /// 04 R-8 through components (taken by default 2026-11-25; r17 board apps 1 and 6): a callback prop runs on the
+    /// child's click, so its reads are covered at the site, or by a prop the site hands the child that reads the same
+    /// value; a child's handler that reads `props.f` is covered when its region (or its `disabled`) reads a prop the
+    /// site binds to the same value, or the site's region reads it.
+    #[test]
+    fn snapshot_through_components() {
+        let src = r#"component Lane(props: { cards: string; other: string; full: boolean; onGo: () => void }) {
+  errored fallback(e) { <p>failed</p> } {
+    loading fallback { <p>loading</p> } {
+      <p>{props.cards}</p>
+      <button onClick={() => { log(props.other) }}>other</button>
+      <button disabled={props.full} onClick={() => { log(props.other) }}>full</button>
+      <button onClick={() => { log(props.cards) }}>cards</button>
+      <button onClick={() => { props.onGo() }}>go</button>
+    }
+  }
+}
+export default component App() {
+  source id := 1
+  rows = await fetch("u:" + id)
+  other = await fetch("o:" + id)
+  full = other.length > 2
+  <Lane cards={rows} other={other} full={false} onGo={() => { log(other) }} />
+  <Lane cards={rows} other={other} full={full} onGo={() => { log(rows) }} />
+}
+"#;
+        let got: Vec<i64> = codes(src, false).iter().filter(|(_, c)| c == "UNGUARDED_SNAPSHOT").map(|(l, _)| *l).collect();
+        // line 5: `props.other` is read by nothing its region shows (the first site's `full` is `false`); line 6: the
+        // second site's `full` reads `other`, but the first site's doesn't; line 17: `onGo` reads `other`, which the
+        // first site hands the child only through a prop it never shows. Line 18's `onGo` reads `rows`, shown as `cards`.
+        assert_eq!(got, vec![5, 6, 17], "{:?}", codes(src, false));
+    }
+
     /// 06 AC-3a: a guess a click can make while its value loads a new question, unless the element is covered.
     #[test]
     fn guess_while_loading() {
@@ -4581,5 +4906,25 @@ export default component App() {
 "#;
         let got: Vec<(i64, String)> = codes(src, false).into_iter().filter(|(_, c)| c == "ARGUMENT_COUNT" || c == "UNBOUND").collect();
         assert_eq!(got, vec![(1, "UNBOUND".to_string()), (10, "ARGUMENT_COUNT".to_string()), (12, "ARGUMENT_COUNT".to_string())], "{:?}", codes(src, false));
+    }
+    /// 02 W-1a: an in-place array method on a source's value is refused (#97); a local's, and a record of actions', are not.
+    #[test]
+    fn mutating_method() {
+        let src = r#"context reg: { add: (n: number) => void }
+export default component App() {
+  source store := { users: [1] }
+  sorted = store.users.sort()
+  r = use reg
+  <main>
+    <button onClick={() => { store.users.push(2) }}>a</button>
+    <button onClick={() => { let xs = [1]; xs.push(2); r.add(1); store.users := v => [...v, 2] }}>b</button>
+    <button onClick={() => { store.users := v => { v.push(2) } }}>c</button>
+    <button onClick={() => { store.users := v => v.push(2) }}>d</button>
+    <p>{len(sorted)}</p>
+  </main>
+}
+"#;
+        let got: Vec<(i64, String)> = codes(src, false).into_iter().filter(|(_, c)| c == "MUTATING_METHOD").collect();
+        assert_eq!(got, vec![(4, "MUTATING_METHOD".to_string()), (7, "MUTATING_METHOD".to_string()), (10, "MUTATING_METHOD".to_string())], "{:?}", codes(src, false));
     }
 }
