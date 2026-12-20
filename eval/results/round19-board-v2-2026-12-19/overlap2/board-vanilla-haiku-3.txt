@@ -1,0 +1,11 @@
+✗ an earlier move declined while a later move of the card is out leaves it where the later one put it
+    expected [col-done] cards ["#5 Kickoff · 3/3","#2 Fix login · 1/3"], got ["#5 Kickoff · 3/3"]
+✓ a later move declined after an earlier one was accepted puts the card where the earlier one put it
+✓ one of two moves declined puts back only its card
+--
+✗ a move into a column that is still loading shows once it loads, or waits for it
+    expected [col-doing] cards ["#3 Review PR · 2/2","#4 Deploy · 0/1","#2 Fix login · 1/3"], got ["#3 Review PR · 2/2","#4 Deploy · 0/1"]
+✓ an add accepted while To do reloads shows the card once
+✓ toggles keep showing while the checklist reloads
+--
+24/26 passed

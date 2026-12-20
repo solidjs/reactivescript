@@ -1,0 +1,8 @@
+The sprint board is built in `/tmp/claude-0/runs/r19/board-xstate-haiku-5/src`: `App.tsx`, `BoardPage.tsx`, `ArchivePage.tsx`, plus `machines/` (board, archive, tabs, and a request actor that wraps each server call) and `board/model.ts` (pure operation replay). `./check` passes and all 26 visible tests pass (5 of 15 runs used).
+
+Things I was unsure about:
+- Card counts on the board come from the checklist's shown items once that card's checklist has loaded, not from the `fetchCards` numbers. The brief defines them the same way, so the fixtures agree, but a hidden test with mismatched fixtures would show the difference.
+- The app never re-fetches after writes, so changes by other people appear only when a page reopens. I read the brief as not requiring live sync.
+- Move and add buttons are hidden toward a column that failed to load, and the add form is ignored until To do has loaded.
+- The title input keeps its text after a rename. The brief does not say whether it should clear.
+- The browser logs one 404 during tests. Nothing in `src` references a resource, so it is likely the favicon request, but I did not confirm it.

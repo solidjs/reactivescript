@@ -1,0 +1,9 @@
+I built the sprint board in `/tmp/claude-0/runs/r19/board-contract-opus-3`. `app.contract` holds the two tabs, the three columns, the detail panel with its checklist, and the archive page; `app.ts` holds the data module. All 26 visible tests pass and `./check` is clean, using 3 of the 15 runs.
+
+Every write appears on screen at once through the data module's `overlay`. A write the server declines drops out of what's shown, the affected data reloads, and its message is shown as the matching `… error:` line. Writes are sent at the same time rather than one after another, so a declined one only undoes itself.
+
+What I was unsure about:
+- **Errors arriving after you leave the page:** if a write sent before switching tabs is declined after you come back, its error still shows on the reopened page.
+- **Rename and item errors** only show while the card they belong to is selected.
+- **The rename field** keeps its text after a rename, because the brief only says the add fields empty.
+- **A moved card's title and counts** are a copy taken when you clicked. If an earlier rename or toggle on that card is declined while the move is still out, the moved card can briefly keep the declined change.

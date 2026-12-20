@@ -1,0 +1,8 @@
+I built the sprint board in `/tmp/claude-0/runs/r19/board-rx-opus-5/src/main.rx`. It has the two tabs, three columns with the work-in-progress limit, and moving, adding, renaming and archiving cards. It also has the checklist detail with toggling and adding items, and the archive page with restore. `./check` passes and all 26 visible tests pass, using 3 of the 15 runs.
+
+Each change shows on screen straight away and goes back if the server declines, with its error message. After every change the app asks the server again for the lists it touched.
+
+Things I was unsure about:
+- **Failed columns:** if a column fails to load, the `left`/`right` buttons that would move a card into it stay disabled. Also, the whole detail panel shows a "can't be shown right now" message instead of the card.
+- **Cards moved by others:** renames, toggles and item adds only re-ask the column the card was in when clicked, so a card moved by someone else at that moment isn't followed.
+- **Clicking another card mid-save:** if a toggle or item add is still waiting for the server, clicking another card switches the detail (and clears the errors and inputs) only after that save finishes.

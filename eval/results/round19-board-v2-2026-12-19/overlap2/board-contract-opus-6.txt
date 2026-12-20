@@ -1,0 +1,20 @@
+✗ an earlier move declined while a later move of the card is out leaves it where the later one put it
+    expected [col-todo] cards ["#1 Write spec · 0/2"], got ["#1 Write spec · 0/2","#2 Fix login · 1/3"]
+✓ a later move declined after an earlier one was accepted puts the card where the earlier one put it
+✓ one of two moves declined puts back only its card
+--
+✗ a move into a column that is still loading shows once it loads, or waits for it
+    expected [col-doing] cards ["#3 Review PR · 2/2","#4 Deploy · 0/1","#2 Fix login · 1/3"], got ["#2 Fix login · 1/3","#3 Review PR · 2/2","#4 Deploy · 0/1"]
+✓ an add accepted while To do reloads shows the card once
+✓ toggles keep showing while the checklist reloads
+--
+✗ a move declined after the board was left shows no move error on the next visit
+    expected the page not to show "move error", it shows "BoardArchiveSprint boardmove error: nopeTo do (2)#1 Write spec · 0/2RightDown#2 Fix login · 1/3RightUpAddDoing (2)#3 Review PR · 2/2LeftRightDown#4 Deploy · 0/1LeftRightUpDone (1)#5 Kickoff · 3/3Leftselect a card"
+✓ an add accepted after the board was left does not show twice on the next visit
+✗ an archive declined after the board was left shows no archive error on the next visit
+    expected the page not to show "archive error", it shows "BoardArchiveSprint boardarchive error: in useTo do (2)#1 Write spec · 0/2RightDown#2 Fix login · 1/3RightUpAddDoing (2)#3 Review PR · 2/2LeftRightDown#4 Deploy · 0/1LeftRightUpDone (1)#5 Kickoff · 3/3Leftselect a card"
+✗ a restore declined after the archive was left shows no restore error on the next visit
+    expected the page not to show "restore error", it shows "BoardArchiveArchiverestore error: no room#8 Old ideaRestore#9 SpikeRestore"
+✓ a restore declined after another was accepted brings back only its row
+
+21/26 passed

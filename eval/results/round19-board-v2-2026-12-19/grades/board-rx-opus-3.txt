@@ -1,0 +1,15 @@
+== hidden
+45/45 passed
+== overlap
+✗ an item added while the checklist reloads shows once
+✗ two renames, the later declined after the earlier was accepted: the earlier title stays
+24/26 passed
+== fuzz
+board-rx-opus-3: 1/20 seeds found a hole
+  seed 16 step 45: settled: checklist: #1 shows ["[ ] outline","[ ] draft","[ ] docs 5 (adding…)","[ ] ship 6 (adding…)"], server ["[ ] outline","[ ] draft","[ ] docs 5"]
+    add Delta 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; fail fetchCards:doing ; add Alpha 2 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; add Alpha 3 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; land fetchCards:todo ; up #2 ; select #1 ; land moveCard:2,todo,0 ; retry-doing ; rename Alpha ; fail renameCard:1,Alpha ; add Delta 4 ; retry-doing ; rename B
+== limit
+3/3 passed
+== fuzz limit
+board-rx-opus-3: 0/20 seeds found a hole
+  (the server's Doing limit declined 4 move(s))

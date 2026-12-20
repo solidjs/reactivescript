@@ -1,0 +1,10 @@
+I built the sprint board in React 19 and TypeScript, and all 26 visible tests pass (`./check` once and `./test` once, 2 of the 15 runs). Each page has its own small store that shows a write on screen straight away and keeps re-applying it over the server's data until the server answers. While any write is waiting, column, checklist and archive loads are held back so an older answer can't undo it; once every write has its answer, the app loads the touched columns, the checklist or the archive again, so other people's changes show up.
+
+I was unsure about a few behaviours the brief doesn't spell out:
+- **Errors after switching cards:** if a rename or item change fails after you've selected a different card, the error isn't shown in the detail panel. Only the board rolls back.
+- **Columns not loaded yet:** the left and right buttons into a column that is still loading or failed are disabled.
+- **Rename input:** `title-input` keeps its text after a rename.
+
+There was also one console 404 during the first test, probably the favicon.
+
+The code is in `/tmp/claude-0/runs/r19/board-react-opus-6/src/`: `App.tsx`, `Board.tsx`, `Archive.tsx`, `boardStore.ts`, `archiveStore.ts` and `styles.css`.

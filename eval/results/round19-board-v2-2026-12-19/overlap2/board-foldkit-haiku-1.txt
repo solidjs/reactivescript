@@ -1,0 +1,27 @@
+✗ an earlier move declined while a later move of the card is out leaves it where the later one put it
+    expected [col-done] cards ["#5 Kickoff · 3/3","#2 Fix login · 1/3"], got ["#5 Kickoff · 3/3"]
+✓ a later move declined after an earlier one was accepted puts the card where the earlier one put it
+✓ one of two moves declined puts back only its card
+--
+✗ archiving a card whose rename is out keeps it off the board when the rename lands
+    page.goto: net::ERR_HTTP_RESPONSE_CODE_FAILURE at http://127.0.0.1:37961/
+✗ a declined archive of a card whose rename is out brings it back with the new title
+    page.goto: net::ERR_HTTP_RESPONSE_CODE_FAILURE at http://127.0.0.1:37961/
+✗ a declined move out of a full Doing disables To do's right again
+    page.goto: net::ERR_HTTP_RESPONSE_CODE_FAILURE at http://127.0.0.1:37961/
+✗ a move into Doing that fills it while a move out is pending disables the rest
+    page.goto: net::ERR_HTTP_RESPONSE_CODE_FAILURE at http://127.0.0.1:37961/
+✗ a move accepted after the board was left shows nothing extra on the next visit
+    page.goto: net::ERR_HTTP_RESPONSE_CODE_FAILURE at http://127.0.0.1:37961/
+✗ a move declined after the board was left shows no move error on the next visit
+    page.goto: net::ERR_HTTP_RESPONSE_CODE_FAILURE at http://127.0.0.1:37961/
+✗ an add accepted after the board was left does not show twice on the next visit
+    page.goto: net::ERR_HTTP_RESPONSE_CODE_FAILURE at http://127.0.0.1:37961/
+✗ an archive declined after the board was left shows no archive error on the next visit
+    page.goto: net::ERR_HTTP_RESPONSE_CODE_FAILURE at http://127.0.0.1:37961/
+✗ a restore declined after the archive was left shows no restore error on the next visit
+    page.goto: net::ERR_HTTP_RESPONSE_CODE_FAILURE at http://127.0.0.1:37961/
+✗ a restore declined after another was accepted brings back only its row
+    page.goto: net::ERR_HTTP_RESPONSE_CODE_FAILURE at http://127.0.0.1:37961/
+
+15/26 passed

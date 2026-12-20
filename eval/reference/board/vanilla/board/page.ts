@@ -47,6 +47,7 @@ export class BoardPage {
   private readonly nextColumnLoad: Record<Column, () => AbortSignal>;
   /** every checklist the page loaded stays for its life, so a card whose checklist is known counts it as shown */
   private readonly checklists = new Map<number, ChecklistState>();
+  private readonly checklistLoads = new Map<number, () => AbortSignal>();
 
   // writes in the air
   private moves: Move[] = [];
@@ -121,6 +122,49 @@ export class BoardPage {
     this.render();
   }
 
+  /**
+   * After a write, accepted or declined: asks the server again for every column (and the card's checklist), quietly.
+   * The server may have changed them (another user, the Doing limit), and only its answer shows why a write was
+   * refused. The cards stay up meanwhile; a newer ask replaces one still out; a failed one changes nothing.
+   */
+  private reask(checklistOf?: number) {
+    for (const c of COLUMNS) void this.reloadColumn(c);
+    if (checklistOf !== undefined) void this.reloadChecklist(checklistOf);
+  }
+
+  private async reloadColumn(c: Column) {
+    const signal = this.nextColumnLoad[c]();
+    try {
+      const cards = await api.fetchCards(c);
+      if (signal.aborted) return;
+      this.cols = { ...this.cols, [c]: cards };
+      this.colErrors[c] = null;
+    } catch (e) {
+      // a column that never loaded shows the failure; a loaded one keeps its cards
+      if (signal.aborted || this.cols[c] !== undefined) return;
+      this.colErrors[c] = errorMessage(e);
+    }
+    this.render();
+  }
+
+  private nextChecklistLoad(id: number) {
+    let next = this.checklistLoads.get(id);
+    if (!next) this.checklistLoads.set(id, (next = latest(this.signal)));
+    return next();
+  }
+
+  private async reloadChecklist(id: number) {
+    const signal = this.nextChecklistLoad(id);
+    try {
+      const items = await api.fetchChecklist(id);
+      if (signal.aborted || this.checklists.get(id)?.status !== "ok") return;
+      this.checklists.set(id, { status: "ok", items });
+    } catch {
+      return;
+    }
+    this.render();
+  }
+
   /** loads card `id`'s checklist unless the page already has it or is getting it */
   private async loadChecklist(id: number) {
     const known = this.checklists.get(id);
@@ -143,7 +187,7 @@ export class BoardPage {
    * Runs one write: its guess is already in the air (and shows at once); `settle` takes it out when the server
    * answers, and `accepted` writes the answer into the caches. Once the page is left, its answer changes nothing.
    */
-  private async write<T>(request: () => Promise<T>, settle: () => void, accepted: (answer: T) => void): Promise<Outcome> {
+  private async write<T>(request: () => Promise<T>, settle: () => void, accepted: (answer: T) => void, checklistOf?: number): Promise<Outcome> {
     this.render();
     try {
       const answer = await request();
@@ -156,7 +200,10 @@ export class BoardPage {
       settle();
       return errorMessage(e);
     } finally {
-      if (!this.signal.aborted) this.render();
+      if (!this.signal.aborted) {
+        this.render();
+        this.reask(checklistOf);
+      }
     }
   }
 
@@ -237,6 +284,7 @@ export class BoardPage {
       () => api.toggleItem(cardId, itemId, done),
       () => (this.toggles = this.toggles.filter(t => t.seq !== seq)),
       res => this.patchChecklist(cardId, items => items.map(i => (i.id === res.id ? { ...i, done: res.done } : i))),
+      cardId,
     );
   }
 
@@ -253,6 +301,7 @@ export class BoardPage {
           next.splice(addSlot(items, seq, i => i.addSeq), 0, { ...res, addSeq: seq });
           return next;
         }),
+      cardId,
     );
   }
 

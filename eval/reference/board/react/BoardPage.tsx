@@ -100,6 +100,12 @@ export default function BoardPage() {
     const next = f(cols);
     for (const c of COLUMNS) if (next[c] !== cols[c]) queryClient.setQueryData(cardsKey(c), next[c]);
   };
+  // accepted or declined, ask the server again for what the write touched: it may have changed it (another user, the
+  // Doing limit), and only its answer shows why a write was refused
+  const reask = (cardId?: number) => {
+    for (const c of COLUMNS) void queryClient.invalidateQueries({ queryKey: cardsKey(c) });
+    if (cardId !== undefined) void queryClient.invalidateQueries({ queryKey: checklistKey(cardId) });
+  };
   const patchCard = (id: number, f: (card: CachedCard) => CachedCard) =>
     setColumns(cols => {
       const next = { ...cols };
@@ -119,6 +125,7 @@ export default function BoardPage() {
       setMoveError(errorMessage(e));
     } finally {
       setMoves(prev => prev.filter(m => m.seq !== seq));
+      reask();
     }
   };
 
@@ -139,6 +146,7 @@ export default function BoardPage() {
       setAddError(errorMessage(e));
     } finally {
       setAdds(prev => prev.filter(a => a.seq !== seq));
+      reask();
     }
   };
 
@@ -153,6 +161,7 @@ export default function BoardPage() {
       setRenameError({ visit, message: errorMessage(e) });
     } finally {
       setRenames(prev => prev.filter(n => n.seq !== seq));
+      reask();
     }
   };
 
@@ -172,6 +181,7 @@ export default function BoardPage() {
       setArchiveError(errorMessage(e));
     } finally {
       setArchiving(prev => prev.filter(a => a.seq !== seq));
+      reask();
     }
   };
 
@@ -186,6 +196,7 @@ export default function BoardPage() {
       setItemError({ visit, message: errorMessage(e) });
     } finally {
       setToggles(prev => prev.filter(t => t.seq !== seq));
+      reask(cardId);
     }
   };
 
@@ -206,6 +217,7 @@ export default function BoardPage() {
       setItemError({ visit, message: errorMessage(e) });
     } finally {
       setItemAdds(prev => prev.filter(a => a.seq !== seq));
+      reask(cardId);
     }
   };
 

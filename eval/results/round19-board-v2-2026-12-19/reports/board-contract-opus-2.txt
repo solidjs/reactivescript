@@ -1,0 +1,8 @@
+I built the sprint board in `app.contract` and `app.ts`, and all 26 visible tests pass (`./check` and `./test` each run once). Every write shows on screen at once through the data module's `overlay`. If the server declines, the runtime puts things back by itself, the page shows the error, and the columns, checklist or archive are fetched again so other people's changes come through.
+
+The two tabs are tab routes: only the open page is drawn, and switching resets the selection, the inputs and the errors. Each page's data loads again when it reopens. All the writes are `parallel` mutations, so several can be in flight at once and one failing doesn't undo the others.
+
+Where I was unsure:
+- **Move calls carry extra data.** The Contract move source also takes the card's title and counts, so the column it moves into can draw the card before the server answers. `app.ts` passes only `id`, `column` and `index` to `api.moveCard`.
+- **A late error can survive a tab switch.** If a write is still out when the person switches pages and is declined after they come back, its error can still appear on the reopened page.
+- **The board is not polled.** It picks up other people's changes only when it re-fetches after a write, on a retry, or when the page is reopened.

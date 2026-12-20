@@ -1,0 +1,98 @@
+✗ HOLD a column that fails shows its error, and retry asks again
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a declined move puts the card back and shows the move error
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a declined add takes the card away and shows the add error
+    locator.fill: Timeout 30000ms exceeded.
+✗ HOLD a declined rename puts the title back and shows the rename error
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a declined archive brings the card back, not selected, with the archive error
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a checklist that fails shows its error
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a declined toggle puts all three back and shows the item error
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a declined item add takes it away and shows the item error
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a declined restore brings the row back with the restore error
+    page.evaluate: Error: no flight in the air for fetchArchived:; in the air: fetchCards:todo | fetchCards:doing | fetchCards:done
+✗ HOLD an archive that fails shows its error
+    page.evaluate: Error: no flight in the air for fetchArchived:; in the air: fetchCards:todo | fetchCards:doing | fetchCards:done
+✗ HOLD a column's retry shows loading, then the cards
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a declined reorder puts the cards back in their order
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a declined move from Done puts the card back in Done
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD the move error is cleared when the next move starts
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a move error stays when another move is accepted
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a declined move into Doing enables the right buttons again
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a card being added counts in the heading
+    locator.fill: Timeout 30000ms exceeded.
+✗ HOLD the add error is cleared when the next add starts
+    locator.fill: Timeout 30000ms exceeded.
+✗ HOLD a declined move puts the detail's column back
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD the rename error is cleared when another card is selected
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD the rename error is cleared when the next rename starts
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a declined archive brings the card back in its place
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD the item error is cleared when another card is selected
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD the item error is cleared when the next item action starts
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a declined item add puts the card's count back
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD an earlier move declined while a later move of the card is out leaves it where the later one put it
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a later move declined after an earlier one was accepted puts the card where the earlier one put it
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD one of two moves declined puts back only its card
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a toggle and an item add out together: the progress and the card's count agree
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a toggle declined after another card was selected puts the first card's count back
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a rename and a move out together, the move declined: the card goes back with its new title
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD two renames, the later declined after the earlier was accepted: the earlier title stays
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a declined archive of a card whose rename is out brings it back with the new title
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a declined move out of a full Doing disables To do's right again
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a move into Doing that fills it while a move out is pending disables the rest
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a move declined after the board was left shows no move error on the next visit
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD an archive declined after the board was left shows no archive error on the next visit
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a restore declined after the archive was left shows no restore error on the next visit
+    page.evaluate: Error: no flight in the air for fetchArchived:; in the air: fetchCards:todo | fetchCards:doing | fetchCards:done
+✗ HOLD a restore declined after another was accepted brings back only its row
+    page.evaluate: Error: no flight in the air for fetchArchived:; in the air: fetchCards:todo | fetchCards:doing | fetchCards:done
+✗ HOLD one of two moves declined puts back only its card
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a move into Doing that fills it while a move out is pending disables the rest
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD an earlier move declined while a later move of the card is out leaves it where the later one put it
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a toggle declined after another card was selected puts the first card's count back
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a toggle and an item add out together: the progress and the card's count agree
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD two renames, the later declined after the earlier was accepted: the earlier title stays
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a rename and a move out together, the move declined: the card goes back with its new title
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a declined archive of a card whose rename is out brings it back with the new title
+    locator.click: Timeout 30000ms exceeded.
+✗ HOLD a move error stays when another move is accepted
+    locator.click: Timeout 30000ms exceeded.
+
+0/48 passed

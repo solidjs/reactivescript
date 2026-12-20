@@ -1,0 +1,12 @@
+I built the sprint board in React 19 + TypeScript (`src/App.tsx`, `Board.tsx`, `Detail.tsx`, `Archive.tsx`, `boardState.ts`, `model.ts`, `app.css`). `./check` is clean and `./test` passes 26/26 visible tests. I used 4 of the 15 runs.
+
+**How it works:** The page keeps the server's last data and lays every unanswered change (move, add, rename, archive, toggle, item add, restore) on top of it.
+- A declined change is dropped, so only that change is undone, even when other changes are still waiting.
+- Accepted changes are merged in the order they were made, so the latest one wins even if the answers come back out of order.
+- After each change finishes, the page quietly reloads the columns, and the checklist or archive where they apply. Only the newest answer for each list is used, and a reload that fails keeps what is already on screen.
+- Leaving a tab throws that page away, so it loads fresh when opened again.
+
+**What I was unsure about:**
+- **Moves into a column that hasn't loaded:** the brief doesn't cover this. I disable `left`/`right` until the target column has loaded, because there is no known position to send.
+- **Card being added:** a card still showing "(adding…)" can't be selected or moved.
+- **Rename box:** `title-input` keeps its text after a rename, since the brief only says it starts empty.

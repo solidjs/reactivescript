@@ -1,0 +1,30 @@
+✗ two moves of one card answered in order leave it where the second put it
+    expected a request moveCard:1,todo,0 in flight; in flight: ["moveCard:1,todo,1"]
+✗ a card moved right twice ends in Done
+    expected a request moveCard:2,done,1 in flight; in flight: ["moveCard:2,doing,2"]
+✓ an earlier move declined while a later move of the card is out leaves it where the later one put it
+✓ a later move declined after an earlier one was accepted puts the card where the earlier one put it
+--
+✗ a column that reloads while a move into it is out keeps the moved card
+    page.evaluate: Error: no flight in the air for moveCard:3,doing,1; in the air: moveCard:2,doing,2
+✓ a move into a column that is still loading shows once it loads, or waits for it
+✓ an add accepted while To do reloads shows the card once
+✗ toggles keep showing while the checklist reloads
+    page.evaluate: Error: no flight in the air for toggleItem:2,23,true; in the air: toggleItem:2,22,true
+✗ an item added while the checklist reloads shows once
+    expected [col-todo] cards ["#1 Write spec · 0/2","#2 Fix login · 2/4"], got ["#1 Write spec · 0/2","#2 Fix login · 1/4"]
+✗ a toggle and an item add out together: the progress and the card's count agree
+    toggle declined: neither expected (expected [col-todo] cards ["#1 Write spec · 0/2","#2 Fix login · 1/4"], got ["#1 Write spec · 0/2","#2 Fix login · 2/4"]) nor as before.
+✓ a toggle accepted after another card was selected keeps the first card's count
+✓ a toggle declined after another card was selected puts the first card's count back
+--
+✗ a move declined after the board was left shows no move error on the next visit
+    expected the page not to show "move error", it shows "Sprint boardBoardArchiveTo do (2)#1 Write spec · 0/2rightdown#2 Fix login · 1/3rightupAddDoing (2)#3 Review PR · 2/2leftrightdown#4 Deploy · 0/1leftrightupDone (1)#5 Kickoff · 3/3leftmove error: nopeselect a card"
+✓ an add accepted after the board was left does not show twice on the next visit
+✗ an archive declined after the board was left shows no archive error on the next visit
+    expected the page not to show "archive error", it shows "Sprint boardBoardArchiveTo do (2)#1 Write spec · 0/2rightdown#2 Fix login · 1/3rightupAddDoing (2)#3 Review PR · 2/2leftrightdown#4 Deploy · 0/1leftrightupDone (1)#5 Kickoff · 3/3leftselect a cardarchive error: in use"
+✗ a restore declined after the archive was left shows no restore error on the next visit
+    expected the page not to show "restore error", it shows "Sprint boardBoardArchiveArchive#8 Old idearestore#9 Spikerestorerestore error: no room"
+✓ a restore declined after another was accepted brings back only its row
+
+17/26 passed

@@ -1,0 +1,7 @@
+The sprint board is built in Foldkit 0.170 in `/tmp/claude-0/runs/r19/board-foldkit-haiku-6/src/` (`main.ts` exports `Model`, `init`, `update`, `view`; logic split across `domain.ts`, `model.ts`, `message.ts`, `command.ts`, `board.ts`, `update.ts`, `view.ts`). `./check` passes and all 26 visible tests pass in `./test` (4 of the 15 runs used). Pages are guarded by a visit counter so stale responses from a left page are ignored.
+
+Things I was unsure about:
+- The board does not poll or re-fetch after writes, so changes by other people appear only when a page is reopened. Reverts after a decline restore the card's old position by index, which can be approximate if others have moved cards meanwhile.
+- A move into, or an add to, a column that is still loading or failed is disabled rather than queued. The brief does not cover this case.
+- Card done/total counts are re-synced from the checklist when it loads.
+- The page has no stylesheet, so the Tailwind-style classes are inert.

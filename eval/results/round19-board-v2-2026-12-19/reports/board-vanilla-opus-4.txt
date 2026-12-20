@@ -1,0 +1,10 @@
+I built the sprint board in vanilla TypeScript in `/tmp/claude-0/runs/r19/board-vanilla-opus-4/src/main.ts`, exported as `default mount(el)`. `./check` passes and `./test` passes 26/26; I used 8 of the 15 runs. The test log shows one 404 resource load, probably the favicon.
+
+**How it handles changes:** each page keeps the last state the server confirmed plus a list of writes still waiting for an answer. The screen always shows the confirmed state with the waiting writes applied on top, so a declined write rolls back only its own change. After a write is answered, accepted or declined, the app reloads the affected columns, checklist or archive list in the background. It uses only the newest answer and ignores answers that arrive after the page has been left or a different card selected.
+
+**Things I was unsure about:**
+- **The task prompt was incomplete.** Its language, checker and types placeholders were never filled in, so I inferred vanilla TypeScript from the `arm` file and from errors in the first `./test` runs.
+- **Where a card goes when moved into To do while a new card is still being added.** I place it above the "(adding…)" card and send `moveCard` the number of real cards as the index.
+- **Moves into a column that hasn't loaded are blocked.** Those buttons are hidden. To do's `right` and Done's `left` are disabled while Doing isn't loaded.
+- **The rename input keeps its text after a rename,** because the brief doesn't say to empty it.
+- **A failed background reload is ignored silently,** and the board keeps showing what it had.

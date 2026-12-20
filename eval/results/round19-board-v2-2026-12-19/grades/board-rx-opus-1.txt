@@ -1,0 +1,13 @@
+== hidden
+45/45 passed
+== overlap
+✗ an item added while the checklist reloads shows once
+✗ two renames, the later declined after the earlier was accepted: the earlier title stays
+24/26 passed
+== fuzz
+board-rx-opus-1: 0/20 seeds found a hole
+== limit
+3/3 passed
+== fuzz limit
+board-rx-opus-1: 0/20 seeds found a hole
+  (the server's Doing limit declined 5 move(s))

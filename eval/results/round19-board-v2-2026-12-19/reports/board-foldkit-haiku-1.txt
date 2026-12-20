@@ -1,0 +1,6 @@
+The sprint board is built in `src/` (`model.ts`, `message.ts`, `board.ts`, `view.ts`, and `main.ts`, which exports `Model`, `init`, `update` and `view`). `./check` passes and all 26 visible tests pass (4 of 15 runs used).
+
+Things I was unsure about:
+- **Stale responses after leaving a page:** results from a page visit that has since been left are not tagged with a visit id. A same-page revisit could therefore receive an old result, for example a move revert landing on the new board. Tab switches ignore messages for the other page.
+- **Choices the brief leaves open:** a column that loads again keeps cards moved or added into it while it was loading. Up/down are hidden when the neighbour is an unsaved add. Archive errors clear only when the next archive starts. Clicking the already-selected card is a no-op.
+- **Console 404:** one 404 appears in the test run. I did not investigate it, and it is probably a favicon request.

@@ -1,0 +1,83 @@
+export type Shown = { id: number; title: string; done: number; total: number; adding?: boolean }
+
+// One column of the board. `leftAt` / `rightAt` are the bottom index of the neighbouring column, or -1 while a move
+// there can't be made (that column is loading, or Doing is full). They borrow the neighbour's list, so each button
+// that reads one sits in an `errored` region of its own.
+export component Column(props: {
+  name: string;
+  label: string;
+  ready: boolean;
+  rows: Shown[];
+  tries: number;
+  hasLeft: boolean;
+  hasRight: boolean;
+  leftAt: number;
+  rightAt: number;
+  leftTo: string;
+  rightTo: string;
+  selectedId: number;
+  onRetry: () => void;
+  onPick: (id: number) => void;
+  onMove: (id: number, title: string, done: number, total: number, to: string, j: number) => void
+}) {
+  <section class="column" data-testid={"col-" + props.name}>
+    {loading on(props.tries) fallback {
+      <h2 data-testid={"head-" + props.name}>{props.label}</h2>
+      <p>loading</p>
+    } {
+      {errored fallback(e) {
+        <h2 data-testid={"head-" + props.name}>{props.label}</h2>
+        <p>error: {e.message}</p>
+        <button data-testid={"retry-" + props.name} onClick={() => { props.onRetry() }}>retry</button>
+      } {
+        {if !props.ready {
+          <h2 data-testid={"head-" + props.name}>{props.label}</h2>
+          <p>loading</p>
+        } else {
+          <h2 data-testid={"head-" + props.name}>{props.label} ({props.rows.length})</h2>
+          <ul>
+            {for c in props.rows {
+              i = props.rows.findIndex(r => r.id == c.id)
+              <li class={c.id == props.selectedId ? "card selected" : "card"}>
+                {if c.adding {
+                  <span data-testid="card">{c.title} (adding…)</span>
+                } else {
+                  <span data-testid="card" onClick={() => { props.onPick(c.id) }}>#{c.id} {c.title} · {c.done}/{c.total}</span>
+                  {" "}
+                  {if props.hasLeft {
+                    {errored fallback {
+                      <button data-testid="left" disabled={true}>←</button>
+                    } {
+                      <button data-testid="left" disabled={props.leftAt < 0} onClick={() => {
+                        props.onMove(c.id, c.title, c.done, c.total, props.leftTo, props.leftAt)
+                      }}>←</button>
+                    }}
+                  }}
+                  {if props.hasRight {
+                    {errored fallback {
+                      <button data-testid="right" disabled={true}>→</button>
+                    } {
+                      <button data-testid="right" disabled={props.rightAt < 0} onClick={() => {
+                        props.onMove(c.id, c.title, c.done, c.total, props.rightTo, props.rightAt)
+                      }}>→</button>
+                    }}
+                  }}
+                  {if i > 0 {
+                    <button data-testid="up" onClick={() => {
+                      props.onMove(c.id, c.title, c.done, c.total, props.name, i - 1)
+                    }}>↑</button>
+                  }}
+                  {if i < props.rows.length - 1 && !props.rows[i + 1].adding {
+                    <button data-testid="down" onClick={() => {
+                      props.onMove(c.id, c.title, c.done, c.total, props.name, i + 1)
+                    }}>↓</button>
+                  }}
+                }}
+              </li>
+            }}
+          </ul>
+        }}
+      }}
+    }}
+  </section>
+}

@@ -1,0 +1,79 @@
+import { Card } from "./api"
+
+// One board column. The Board owns the stores and the actions; a column shows one store and reports clicks up.
+export component Column(props: {
+  name: string;
+  label: string;
+  ans: Card[] | null;
+  rows: Card[];
+  tries: number;
+  left: string;
+  right: string;
+  leftOk: boolean;
+  rightOk: boolean;
+  leftIdx: number;
+  rightIdx: number;
+  onRetry: () => void;
+  onSelect: (id: number) => void;
+  onMove: (id: number, title: string, done: number, total: number, fromIdx: number, to: string, toIdx: number) => void
+}) {
+  <section class="column" data-testid={`col-${props.name}`}>
+    {loading on(props.tries) fallback {
+      <h2 data-testid={`head-${props.name}`}>{props.label}</h2>
+      <p>loading</p>
+    } {
+      {errored fallback(e) {
+        <h2 data-testid={`head-${props.name}`}>{props.label}</h2>
+        <p>error: {e.message}</p>
+        <button data-testid={`retry-${props.name}`} onClick={() => { props.onRetry() }}>retry</button>
+      } {
+        {if props.ans == null {
+          <h2 data-testid={`head-${props.name}`}>{props.label}</h2>
+          <p>loading</p>
+        } else {
+          <h2 data-testid={`head-${props.name}`}>{props.label} ({props.rows.length})</h2>
+          <ul>
+            {for c in props.rows {
+              i = props.rows.findIndex(x => x.id == c.id)
+              <li>
+                {if c.id < 0 {
+                  <span data-testid="card">{c.title} (adding…)</span>
+                } else {
+                  <span data-testid="card" onClick={() => { props.onSelect(c.id) }}>#{c.id} {c.title} · {c.done}/{c.total}</span>{" "}
+                  {if props.left != "" {
+                    {errored fallback { <button data-testid="left" disabled>left</button> } {
+                      <button data-testid="left" disabled={!props.leftOk} onClick={() => {
+                        let k = props.rows.findIndex(x => x.id == c.id)
+                        props.onMove(c.id, c.title, c.done, c.total, k, props.left, props.leftIdx)
+                      }}>left</button>
+                    }}
+                  }}
+                  {if props.right != "" {
+                    {errored fallback { <button data-testid="right" disabled>right</button> } {
+                      <button data-testid="right" disabled={!props.rightOk} onClick={() => {
+                        let k = props.rows.findIndex(x => x.id == c.id)
+                        props.onMove(c.id, c.title, c.done, c.total, k, props.right, props.rightIdx)
+                      }}>right</button>
+                    }}
+                  }}
+                  {if i > 0 {
+                    <button data-testid="up" onClick={() => {
+                      let k = props.rows.findIndex(x => x.id == c.id)
+                      props.onMove(c.id, c.title, c.done, c.total, k, props.name, k - 1)
+                    }}>up</button>
+                  }}
+                  {if i >= 0 && i < props.rows.length - 1 && props.rows[i + 1].id > 0 {
+                    <button data-testid="down" onClick={() => {
+                      let k = props.rows.findIndex(x => x.id == c.id)
+                      props.onMove(c.id, c.title, c.done, c.total, k, props.name, k + 1)
+                    }}>down</button>
+                  }}
+                }}
+              </li>
+            }}
+          </ul>
+        }}
+      }}
+    }}
+  </section>
+}

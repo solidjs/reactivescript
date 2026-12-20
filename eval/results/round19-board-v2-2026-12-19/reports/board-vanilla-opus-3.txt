@@ -1,0 +1,11 @@
+I built the sprint board in plain TypeScript with no framework, in `/tmp/claude-0/runs/r19/board-vanilla-opus-3/src/main.ts`. `./check` passes and `./test` passes all 26 visible tests, using 7 of the 15 allowed runs. The only browser error is one 404 for a file that failed to load, most likely the favicon.
+
+Every change appears on screen at once and is tracked as a pending write. Accepted writes are kept in the order you clicked, and a declined write undoes only that one change, even when several are in flight. Answers that arrive late are ignored after you select another card, retry a column or leave the page. The app never re-fetches data after a write.
+
+**Unsure about:**
+- **The prompt file:** it still had unfilled placeholders (`{{LANG_RULE}}`, `{{API_TYPES}}`, `{{CHECKER}}`, `{{DOCS_RULE}}`). I read "vanilla" from the run folder's `arm` file, and found from the first failed build that the app must be a default-exported `mount` function in `src/main.ts`.
+- **Things the brief doesn't settle:**
+  - Clicking the card that's already selected does nothing.
+  - Moving a card into a column that hasn't loaded is blocked.
+  - A card moved into a column with an "adding…" card goes just above it.
+  - I added retry buttons for the checklist and the archive, which the brief doesn't ask for.

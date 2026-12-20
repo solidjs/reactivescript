@@ -1,0 +1,6 @@
+The sprint board is built in `/tmp/claude-0/runs/r19/board-xstate-haiku-2/src`: `App.tsx` default-exports the root, with XState v5 machines for the tabs, the board (columns, pending writes, detail and checklist), the archive, and one spawned actor per write that reports back to its page. `./check` passes, and `./test` passes all 26 visible tests (4 of the 15 runs used). The only console error is a 404 I did not trace, most likely a favicon request.
+
+I had two judgement calls and some uncertainties:
+- **Board sync:** the board does not re-fetch columns after writes, so changes other people make show up only when the page is reopened. The brief does not ask for live sync.
+- **Disabled controls:** moves into a column that has not loaded (or failed) are disabled, as are the To do add input and the item add while their column or checklist is not ready. The brief does not cover these cases.
+- **Error persistence:** the archive error stays until the next archive, which the brief leaves open.

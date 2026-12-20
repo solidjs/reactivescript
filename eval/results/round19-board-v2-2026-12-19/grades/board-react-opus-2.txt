@@ -1,0 +1,14 @@
+== hidden
+✗ two adds show both, each taking its own id
+44/45 passed
+== overlap
+26/26 passed
+== fuzz
+board-react-opus-2: 1/20 seeds found a hole
+  seed 10 step 22: count: card "#1 Alpha · 0/3", progress "1/3 done"
+    tab archive ; tab board ; add Alpha 1 ; land fetchCards:todo ; select #1 ; land fetchArchived: ; land fetchChecklist:1 ; land fetchCards:done ; add Alpha 2 ; land addCard:todo,Alpha 1 ; fail addCard:todo,Alpha 2 ; land fetchCards:doing ; land fetchCards:todo ; add Bravo 3 ; toggle 0 ; add-item ship 4 ; rename Alpha ; toggle 1 ; land renameCard:1,Alpha ; toggle 1 ; land toggleItem:1,11,true ; f
+== limit
+3/3 passed
+== fuzz limit
+board-react-opus-2: 0/20 seeds found a hole
+  (the server's Doing limit declined 4 move(s))

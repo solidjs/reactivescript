@@ -1,0 +1,9 @@
+I built the sprint board in Foldkit 0.170, split across `src/domain.ts`, `src/message.ts`, `src/command.ts`, `src/main.ts` and `src/view.ts`. `./check` passes, and all 26 visible tests pass in `./test`. I used 4 of the 15 allowed runs. The only browser error was one 404 for a resource, which looks like the favicon.
+
+**How it works:** each page keeps what the server last sent plus a list of the user's own changes. The screen is worked out from both, so when the server declines one change, only that change is undone, even if others are still waiting for an answer. Every page opening gets its own number, so answers that arrive after the user has left a page, or that belong to a card no longer selected, are ignored.
+
+**What I was unsure about:**
+- **Reloading after writes:** the app never reloads columns, the checklist or the archive after a write, so changes other people make only appear when the page opens again. The brief allows this but doesn't require either way.
+- **Errors for a card that is no longer selected:** a rename or checklist error only shows in the detail if its card is still selected when the server declines. Otherwise the change is undone quietly.
+- **Columns still loading or failed:** moves into a column that hasn't loaded or failed to load are disabled, and so is `add-card` until To do loads.
+- **Heading counts:** the column count includes the `(adding…)` card.

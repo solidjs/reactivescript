@@ -1,0 +1,10 @@
+I built the sprint board in Foldkit 0.170, and `./check` and `./test` both pass, with 26 of 26 visible tests green. I used 4 of the 15 allowed runs. Every write shows on screen at once and is kept as a list of pending changes laid over the server's last answer. A declined write undoes only its own change, so other changes still waiting stay where they are, and replies that come back late, after a page has been left or for an older request, are ignored.
+
+I was unsure about these points, and the brief doesn't settle any of them:
+- **Re-asking the server:** the app never re-fetches columns or the checklist after a write. Other people's changes only show when a page opens again.
+- **Rename input:** `title-input` keeps its text after a rename, because the brief only says the add inputs empty.
+- **Checklist input:** `item-input` and `add-item` only appear once the checklist has loaded.
+- **Move buttons:** a `left` or `right` button is disabled while the column it points to is loading or has failed.
+- **Errors on another card:** a rename or item error only shows if its card is still the one selected.
+
+The code is in `/tmp/claude-0/runs/r19/board-foldkit-opus-6/src/main.ts` and `/tmp/claude-0/runs/r19/board-foldkit-opus-6/src/domain.ts`.

@@ -1,0 +1,14 @@
+I built the sprint board in React 19 with XState v5. `./check` passed and all 26 visible tests passed on the first runs, so I used 2 of the 15 allowed runs.
+
+**How it's built.** Each page runs its own machine and is thrown away when you leave it. Every server write runs in its own short-lived actor. The screen is always "what the server last said" with the unanswered writes laid on top. When the server declines a write, only that write is undone, so other moves, renames, toggles or adds still in flight stay put. Move buttons, the three-card limit for Doing, and checklist counts on the cards all work from what's on screen.
+
+**What I wasn't sure about:**
+- **No re-asks after writes.** The app doesn't fetch the columns, checklist or archive again after a write, so other people's changes only show when a page loads again. The brief and test fixtures make this optional.
+- **Card counts follow a loaded checklist.** When a card's checklist loads, that card's `done/total` on the board is updated to match it.
+- **Rename clears its input.** The brief doesn't say, so I made it match the two add inputs.
+- **Edge cases I chose:**
+  - A card being added sits below the real cards and doesn't count when working out positions sent to the server.
+  - Left and right are disabled while the target column is loading or failed.
+  - The archive page has a retry button, which the brief doesn't ask for.
+
+The code is in `/tmp/claude-0/runs/r19/board-xstate-opus-2/src/`: `App.tsx`, `BoardPage.tsx`, `ArchivePage.tsx`, `boardMachine.ts`, `archiveMachine.ts`, `appMachine.ts`, `writes.ts` and `board-model.ts`.

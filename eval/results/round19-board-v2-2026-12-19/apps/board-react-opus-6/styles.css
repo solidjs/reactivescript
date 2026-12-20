@@ -1,0 +1,19 @@
+:root { font-family: system-ui, sans-serif; color: #1d1d1f; background: #f6f6f7; }
+body { margin: 0; }
+.app { padding: 16px; max-width: 1200px; margin: 0 auto; }
+.tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+.tabs button[aria-selected="true"] { font-weight: 600; }
+.board-page { display: grid; grid-template-columns: 1fr; gap: 16px; }
+@media (min-width: 900px) { .board-page { grid-template-columns: 3fr 1fr; } .board-page > .error { grid-column: 1 / -1; } }
+.board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.column, .detail, .archive { background: #fff; border-radius: 8px; padding: 12px; }
+.column h2, .detail h2 { font-size: 1rem; margin: 0 0 8px; }
+.rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.card { cursor: pointer; flex: 1 1 100%; overflow-wrap: anywhere; }
+.row.selected .card { font-weight: 600; }
+.row.pending { opacity: 0.6; }
+.moves { display: flex; gap: 2px; }
+.add { display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
+.add input { flex: 1; min-width: 0; }
+.error { color: #b3261e; }

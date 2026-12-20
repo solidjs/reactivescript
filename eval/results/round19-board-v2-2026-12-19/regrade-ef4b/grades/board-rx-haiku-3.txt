@@ -1,0 +1,19 @@
+== hidden
+✗ the new-card input starts empty when the board opens again
+44/45 passed
+== overlap
+✗ an earlier move declined while a later move of the card is out leaves it where the later one put it
+✗ a rename and a move out together, the move declined: the card goes back with its new title
+✗ a declined archive of a card whose rename is out brings it back with the new title
+23/26 passed
+== fuzz
+board-rx-haiku-3: 1/20 seeds found a hole
+  seed 10 step 40: card count: card "#1 Delta · 1/2", server 0/2 with 0 toggle(s) and 0 item add(s) of it in the air
+    tab archive ; tab board ; add Alpha 1 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; land fetchCards:todo ; select #1 ; land fetchCards:done ; land fetchChecklist:1 ; land fetchCards:doing ; add Alpha 2 ; land fetchArchived: ; fail addCard:todo,Alpha 2 ; land fetchCards:todo ; select #1 ; toggle 0 ; rename Delta ; land toggleItem:1,11,true ; land fetchCards:todo ; land fetchChecklis
+== limit
+3/3 passed
+== fuzz limit
+board-rx-haiku-3: 1/20 seeds found a hole
+  (the server's Doing limit declined 5 move(s))
+  seed 16 step 37: duplicate card: #3 shows in doing and done
+    land fetchCards:done ; land fetchCards:doing ; left #5 ; down #3 ; add Alpha 1 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; land moveCard:5,doing,2 ; add Delta 2 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; land fetchCards:done ; up #3 ; add Bravo 3 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; up #4 ; land moveCard:4,doing,0 ; land moveCard:3,doing,1 ; fa
