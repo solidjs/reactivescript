@@ -345,8 +345,12 @@ Function application `f(e…)` covers both language functions and FFI imports;
   called in imperative scope, schedules `B` to run once, as an imperative
   run of its own, right after the instant the calling run opens and the
   instants its apply blocks' writes go on to open (EF-3). It never waits
-  on a hold: the callback runs even while that instant is held. Every `onFlush` callback registered in one step
-  runs in call order as one instant. Its use is keeping a write out of
+  on a hold: the callback runs even while that instant is held. The `onFlush` callbacks registered in one step
+  run in call order, each as a run of its own and an instant of its own,
+  as Solid flushes them (solidjs/solid#4764; changed 2026-12-20, #121):
+  two callbacks are two changes, so one can join a hold while the next
+  shows now (S-flush-2), and writes that must land together go in one
+  callback. Its use is keeping a write out of
   another write's hold: `B`'s writes are a new change, which commits on its
   own unless it joins a hold the way any later change does (H-2, D-8; a
   write to a held slot, or an equation over both, read or not — a view
