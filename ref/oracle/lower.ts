@@ -16,7 +16,8 @@ import {
 const noFlight = (v: unknown) => { if (v instanceof Flight || v instanceof Promise) throw new Unsupported("`await` not in tail position (the oracle lowers a tail `await` to the memo's result)"); };
 import { makeErrorClass, isA, PANIC, wireCopy, wireFailure } from "../src/failure.ts";
 import { singleModule, type ModuleSet } from "../src/modules.ts";
-import { nonTailAwaits, viewReaders } from "../src/awaits.ts";
+import { heldAnswers, nonTailAwaits, viewReaders } from "../src/awaits.ts";
+import { holds, reportLine } from "../compile/holds.ts";
 import { unwrapServer } from "../src/check.ts";
 import { primsSolid, isPrims } from "../src/prims.ts";
 import type { Shape } from "../src/parse.ts";
@@ -579,7 +580,11 @@ export class Oracle {
     const run = action(function* (...args: unknown[]) {
       const env = new Map(outer); params.forEach((p, i) => env.set(p, args[i]));
       env.set("log", (...a: unknown[]) => { self.log.push(`log(${a.map(fmt).join(", ")})`); });
-      const r = yield* self.block(body, scope, env); return r ? r.value : undefined;
+      const names = heldAnswers(body);                                   // AC-1i (#126): the answers the body holds
+      if (!names.size) { const r = yield* self.block(body, scope, env); return r ? r.value : undefined; }
+      const h = Object.assign(holds(v => v instanceof Flight ? v.first : v, e => { self.log.push(reportLine(fmt, e)); }), { names });
+      env.set("__h", h);
+      try { const r = yield* self.block(body, scope, env); return r ? r.value : undefined; } finally { h.end(); }
     });
     return (...args: unknown[]) => { const p = run(...args); p.catch(e => { self.asyncError = e; }); return p; };
   }
@@ -618,7 +623,7 @@ export class Oracle {
         const awaited = top?.k === "await" ? top : caught ? caught.e as Extract<Expr, { k: "await" }> : null;
         if (awaited) {                                                  // AC-1 / R-f-4: with its catch, a try around the yield
           let r: unknown;
-          try { const v = untrack(() => self.ev(awaited.e, scope, env)); r = v instanceof Flight ? yield v.first : v instanceof Promise ? yield v : v; }
+          try { const v = untrack(() => self.ev(awaited.e, scope, env)); const h = env.get("__h") as (ReturnType<typeof holds> & { names: Set<string> }) | undefined; if (h && awaited.e.k === "id" && h.names.has(awaited.e.name)) h.take(v); r = v instanceof Flight ? yield v.first : v instanceof Promise ? yield v : v; }
           catch (e) { if (!caught || e instanceof NotReadyError || !isA(e, self.classValues(caught.classes, scope))) throw e; const en = new Map(env); if (caught.name) en.set(caught.name, e); self.imperative++; try { r = untrack(() => self.ev(caught.alt, scope, en)); } finally { self.imperative--; } }
           if (s.k === "let") env.set(s.name, r);
           continue;
@@ -632,6 +637,7 @@ export class Oracle {
         }
         if (s.k === "throw") throw untrack(() => self.ev(s.e, scope, env));
         let r: unknown; self.imperative++; try { r = self.stmt(s, scope, env); } finally { self.imperative--; }
+        if (s.k === "let") { const h = env.get("__h") as (ReturnType<typeof holds> & { names: Set<string> }) | undefined; if (h?.names.has(s.name)) h.own(env.get(s.name)); }
         if (r instanceof Returned) return r;
       }
       return undefined;
