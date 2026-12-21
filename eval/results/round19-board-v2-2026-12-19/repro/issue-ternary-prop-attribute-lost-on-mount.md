@@ -1,10 +1,10 @@
-# An element mounted while a prop's ternary condition is re-asked shows a stale attribute
+# An element whose attribute effect is pending is inserted with default attributes
 
 **Solid:** main 4f080eccc (includes #5500).
 
-A component prop written as a ternary over an async signal, `n={countAns() == null ? -1 : countAns()!.length}`, compiles to a getter that creates a memo for the condition on every read. Rows mount while `countAns` is re-asked. A row that mounted earlier keeps the held value (its `disabled` stays `true`). A row that mounts during the re-ask gets `disabled={false}`, so its button is enabled next to a disabled sibling that reads the same value.
+An element can mount while the value one of its attributes reads is being re-asked. If that attribute's effect is pending at that moment, it doesn't run, but the element is still inserted into the DOM, with its default attributes. The screen then shows a button enabled next to a sibling button that reads the same value and stays disabled, because the sibling's effect ran before the re-ask and keeps its held value. Expected: the new element is either held with its row, or not inserted until its attributes are applied.
 
-The same expression as a `createMemo` outside the JSX passes, and so does `countAns()?.length ?? -1`. Only the ternary, with the compiler's memo inside the getter, fails.
+The usual way to get there is a ternary in a component prop, `n={countAns() == null ? -1 : countAns()!.length}`. The compiler turns the condition into a memo that the getter creates on each read. A memo created during the re-ask has no previous value, so it is pending, and the attribute effect waits. I logged the reads: the new button's `disabled` never computes. With the same expression as a `createMemo` made before the re-ask, or as `countAns()?.length ?? -1`, the test passes, because both return the held value.
 
 ```tsx
 const Btn = (props: { n: number }) => <button disabled={props.n >= 3}>right</button>;
