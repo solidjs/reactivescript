@@ -1,0 +1,9 @@
+{
+  "name": "rx-eval-effectui",
+  "private": true,
+  "type": "module",
+  "description": "Packages for the Effect UI arm (effect/ui ships inside effect 4.x). Kept apart from eval/node_modules, whose effect 4.1 Foldkit 0.170 needs.",
+  "dependencies": {
+    "effect": "4.2.1"
+  }
+}

@@ -12,9 +12,13 @@
 // For foldkit, the docs are Foldkit's own FOLDKIT.md (create-foldkit-app's template) at the end of the prompt, and the
 // Foldkit repository at the installed release's tag readable in docs/foldkit, as Foldkit tells agents to vendor it
 // (examples, skills, AGENTS.md, the framework source); FOLDKIT_REPO names the checkout (default ../../foldkit).
+// For effectui (Effect UI, `effect/ui` inside effect 4.x; replaces foldkit from 2026-12-21), the docs are the ones
+// effect ships in its npm package: AGENTS.md and ai-docs/src/90_ui, copied to docs/effect-ui with their relative
+// links intact. Inline, the prompt ends with AGENTS.md's `effect/ui` section and the basics guide. The arm's packages
+// live in eval/effectui (effect pinned exactly), apart from eval/node_modules, whose effect 4.1 Foldkit 0.170 needs.
 // Arms: rx, react, solid (Solid 2 TSX, round 5), foldkit (round 6), vanilla (plain TypeScript and DOM, no framework),
-// xstate (React with XState v5 machines, no TanStack Query; 2026-11-11).
-// Usage: node harness/scaffold.mjs <task> <rx|react|xstate|solid|foldkit|vanilla> <dir> [--reference] [--brief <name>] [--base <dir>] [--inline-docs]
+// xstate (React with XState v5 machines, no TanStack Query; 2026-11-11), effectui (2026-12-21).
+// Usage: node harness/scaffold.mjs <task> <rx|react|xstate|solid|foldkit|effectui|vanilla> <dir> [--reference] [--brief <name>] [--base <dir>] [--inline-docs]
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -27,6 +31,15 @@ const foldkitRepo = process.env.FOLDKIT_REPO ?? path.resolve(evalDir, "../../fol
 // cheatsheet and @xstate/react's README at the end of the prompt, every page readable in docs/xstate. STATELY_DOCS names the
 // checkout (default ../../stately-docs).
 const statelyDocs = process.env.STATELY_DOCS ?? path.resolve(evalDir, "../../stately-docs");
+export const modulesOf = arm => path.join(evalDir, arm === "effectui" ? "effectui/node_modules" : "node_modules");
+const effectPkg = path.join(evalDir, "effectui/node_modules/effect");
+// AGENTS.md's `effect/ui` section: from its heading to the next top-level section (or the end)
+const effectUiSection = () => {
+  const md = readFileSync(path.join(effectPkg, "AGENTS.md"), "utf8");
+  const from = md.indexOf("## Building user interfaces with `effect/ui`");
+  const rest = md.slice(from + 3), next = rest.search(/\n## /);
+  return (next < 0 ? md.slice(from) : md.slice(from, from + 3 + next)).trim();
+};
 
 export function scaffold(task, arm, dir, { reference = false, brief = null, base = null, inline = false } = {}) {
   const t = path.join(evalDir, "tasks", task);
@@ -42,6 +55,10 @@ export function scaffold(task, arm, dir, { reference = false, brief = null, base
   cpSync(path.join(t, arm === "rx" ? "api.d.rx" : "api.d.ts"), path.join(dir, `src/${arm === "rx" ? "api.d.rx" : "api.d.ts"}`));
   if (arm === "foldkit") writeFileSync(path.join(dir, "tsconfig.json"), JSON.stringify({
     compilerOptions: { target: "ES2022", module: "ESNext", lib: ["ES2022", "DOM"], moduleResolution: "bundler", strict: true, noUncheckedIndexedAccess: true, skipLibCheck: true, esModuleInterop: true, exactOptionalPropertyTypes: true, isolatedModules: true, noEmit: true, allowJs: true, checkJs: false },
+    include: ["src/**/*"],
+  }, null, 2) + "\n");
+  if (arm === "effectui") writeFileSync(path.join(dir, "tsconfig.json"), JSON.stringify({
+    compilerOptions: { target: "ES2022", module: "ESNext", lib: ["ES2022", "DOM", "DOM.Iterable"], moduleResolution: "bundler", strict: true, exactOptionalPropertyTypes: true, skipLibCheck: true, isolatedModules: true, noEmit: true, allowJs: true, checkJs: false, allowImportingTsExtensions: true },
     include: ["src/**/*"],
   }, null, 2) + "\n");
   cpSync(path.join(t, "visible.mjs"), path.join(dir, "tests/visible.mjs"));
@@ -64,6 +81,12 @@ export function scaffold(task, arm, dir, { reference = false, brief = null, base
     for (const p of ["README.md", "AGENTS.md", "examples", "skills", "packages/foldkit/src", "packages/create-foldkit-app/templates/base/FOLDKIT.md"])
       cpSync(path.join(foldkitRepo, p), path.join(dir, "docs/foldkit", p), { recursive: true });
     if (!existsSync(path.join(dir, "node_modules"))) symlinkSync(path.join(evalDir, "node_modules"), path.join(dir, "node_modules"));
+  }
+  if (arm === "effectui") {
+    cpSync(path.join(effectPkg, "AGENTS.md"), path.join(dir, "docs/effect-ui/AGENTS.md"));
+    cpSync(path.join(effectPkg, "ai-docs/src/90_ui"), path.join(dir, "docs/effect-ui/ai-docs/src/90_ui"), { recursive: true });
+    cpSync(path.join(effectPkg, "ai-docs/package.json"), path.join(dir, "docs/effect-ui/ai-docs/package.json"));
+    if (!existsSync(path.join(dir, "node_modules"))) symlinkSync(modulesOf(arm), path.join(dir, "node_modules"));
   }
   if (arm === "xstate") {
     cpSync(path.join(statelyDocs, "content/docs"), path.join(dir, "docs/xstate"), { recursive: true, filter: f => !/[\\/]assets([\\/]|$)/.test(f) && (statSync(f).isDirectory() || /\.(mdx?|json)$/.test(f)) });
@@ -94,6 +117,7 @@ export function prompt(arm, dir, { plain = false, change = false, inline = false
   for (let i = 0; i < 2; i++) for (const k of [...Object.keys(fill), "DIR"]) text = text.replaceAll(`{{${k}}}`, k === "DIR" ? dir : fill[k]);
   if (docs && arm === "rx") for (const f of ["language.md", "async.md", "reference.md"]) text += `\n---\n\n${readFileSync(path.join(evalDir, "../guide", f), "utf8")}`;
   if (docs && arm === "foldkit") text += `\n---\n\n${readFileSync(path.join(foldkitRepo, "packages/create-foldkit-app/templates/base/FOLDKIT.md"), "utf8")}`;
+  if (docs && arm === "effectui") text += `\n---\n\n${effectUiSection()}\n\n---\n\n${readFileSync(path.join(effectPkg, "ai-docs/src/90_ui/01_basics/LLMS.md"), "utf8")}`;
   if (docs && arm === "contract") text += `\n---\n\n${startHere()}`;
   if (docs && arm === "xstate") text += `\n---\n\n${readFileSync(path.join(statelyDocs, "content/docs/cheatsheet.mdx"), "utf8").replace(/^---\n[\s\S]*?\n---\n+/, "")}\n---\n\n${readFileSync(path.join(evalDir, "node_modules/@xstate/react/README.md"), "utf8")}`;
   if (docs && arm === "solid") text += `\n---\n\n${readFileSync(path.join(evalDir, "node_modules/solid-js/skills/solid-2.0/SKILL.md"), "utf8").replace(/^---\n[\s\S]*?\n---\n+/, "")}`;

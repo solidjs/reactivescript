@@ -70,5 +70,17 @@
     "LANG_RULE": "Exact, with Contract for the interface and TypeScript for its data module. This directory is an Exact app that `exact new` made from the Exact checkout at {{EXACT2}}; the tests run its web build in a browser. Exact's guide, `docs/start-here.md`, is at the end of this message: it is the only required reading, and the rest of `{{EXACT2}}/docs` is lookup. `app.contract` is the interface and `app.ts` its data module, whose sources call the backend: import it with `import * as api from './src/api.js'`. Give an element a test id with `testId=\"…\"`. The only commands that build, test, drive or serve the app are `./check` and `./test` below: do not run the `bun exact.mjs` verbs that do (`web`, `web-build`, `serve`, `test`, `verify`, `agent`, or a platform's).",
     "API_TYPES": "`src/api.d.ts`",
     "CHECKER": "the Contract compiler (`bun exact.mjs contract build app.contract`), which also type-checks `app.ts`"
+  },
+  "effectui": {
+    "DOCS_RULE": ", except that you may read Effect UI's own guides for coding agents, which ship in the effect package and are copied to {{DIR}}/docs/effect-ui (`AGENTS.md`, its `effect/ui` section, and the guides and examples under `ai-docs/src/90_ui`), and the packages in {{DIR}}/node_modules",
+    "LANG_RULE": "Effect UI (`effect/ui`, the frontend framework inside effect 4.2): `src/main.ts` must export `App`, the root component, made with `Html.component(...).make(...)` from `effect/ui/html`, taking no props and providing its own Layers with `Component.provide`; the harness mounts it with `BrowserHost.mount(App, {}, ...)` into a `#app` container and launches the Layer, as effect's entry-module example does. You may add files under `src/`. Installed packages you may use: effect (including `effect/ui`, `effect/ui/html`, `effect/ui/kit`). Effect UI is newer than most training data and differs from Effect 3. Start with the `effect/ui` section of `docs/effect-ui/AGENTS.md` and the basics guide it links.",
+    "API_TYPES": "`src/api.d.ts`",
+    "CHECKER": "the TypeScript compiler (strict, with `exactOptionalPropertyTypes`, as Effect UI requires)"
+  },
+  "effectui-inline": {
+    "DOCS_RULE": ", except that you may read Effect UI's own guides for coding agents, which ship in the effect package and are copied to {{DIR}}/docs/effect-ui (`AGENTS.md`, its `effect/ui` section, and the guides and examples under `ai-docs/src/90_ui`), and the packages in {{DIR}}/node_modules",
+    "LANG_RULE": "Effect UI (`effect/ui`, the frontend framework inside effect 4.2): `src/main.ts` must export `App`, the root component, made with `Html.component(...).make(...)` from `effect/ui/html`, taking no props and providing its own Layers with `Component.provide`; the harness mounts it with `BrowserHost.mount(App, {}, ...)` into a `#app` container and launches the Layer, as effect's entry-module example does. You may add files under `src/`. Installed packages you may use: effect (including `effect/ui`, `effect/ui/html`, `effect/ui/kit`). Effect UI is newer than most training data and differs from Effect 3. The pages at the end of this message are the `effect/ui` section of effect's `AGENTS.md` and its basics guide; the links in them are relative to `docs/effect-ui`.",
+    "API_TYPES": "`src/api.d.ts`",
+    "CHECKER": "the TypeScript compiler (strict, with `exactOptionalPropertyTypes`, as Effect UI requires)"
   }
 }

@@ -6,6 +6,8 @@
 //   vanilla arm: `src/main.ts` default-exports `mount(root: HTMLElement)`, called once with the `#app` container
 //   foldkit arm: `src/main.ts` exports Model, init, update and view; booted with Runtime.makeApplication and
 //              Runtime.run, as Foldkit's own `src/entry.ts` does
+//   effectui arm: `src/main.ts` exports `App`, an Effect UI component with no props that provides its own Layers;
+//              mounted with `BrowserHost.mount` and launched, as effect's ai-docs/src/90_ui/01_basics/10_entry-module.ts does
 //   contract arm: an Exact app, built by its own `exact.mjs web-build` (harness/contract.mjs)
 // The app's API is `src/api.js` over `src/flights.js`: every call is a flight the test lands or fails.
 // Usage: node harness/build.mjs <dir> [rx|react]   (the arm defaults to what `<dir>/arm` says)
@@ -14,6 +16,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync,
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildContract } from "./contract.mjs";
+import { modulesOf } from "./scaffold.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const evalDir = path.resolve(here, "..");
@@ -42,7 +45,7 @@ export async function build(dir, arm = armOf(dir)) {
   rmSync(work, { recursive: true, force: true }); mkdirSync(work, { recursive: true });
   // the app's bare imports resolve from the harness's packages
   const nm = path.join(dir, "node_modules");
-  if (!existsSync(nm)) symlinkSync(path.join(evalDir, "node_modules"), nm);
+  if (!existsSync(nm)) symlinkSync(modulesOf(arm), nm);
   let entry;
   if (arm === "rx") {
     try { execFileSync(RXC, ["compile", path.join(dir, "src/main.rx"), "--out", path.join(work, "rx")], { stdio: "pipe" }); }
@@ -52,6 +55,8 @@ export async function build(dir, arm = armOf(dir)) {
     entry = `import { render } from "@solidjs/web";\nimport { createComponent } from "solid-js";\nimport App from ${JSON.stringify(path.join(dir, "src/App.tsx"))};\nrender(() => createComponent(App, {}), document.getElementById("app"));\n`;
   } else if (arm === "foldkit") {
     entry = `import { Runtime } from "foldkit";\nimport { Model, init, update, view } from ${JSON.stringify(path.join(dir, "src/main.ts"))};\nRuntime.run(Runtime.makeApplication({ Model, init, update, view, container: document.getElementById("app") }));\n`;
+  } else if (arm === "effectui") {
+    entry = `import { Effect, Layer } from "effect";\nimport { BrowserHost } from "effect/ui/html";\nimport { App } from ${JSON.stringify(path.join(dir, "src/main.ts"))};\nLayer.launch(Layer.suspend(() => BrowserHost.mount(App, {}, document.getElementById("app")))).pipe(Effect.runFork);\n`;
   } else if (arm === "vanilla") {
     entry = `import mount from ${JSON.stringify(path.join(dir, "src/main.ts"))};\nmount(document.getElementById("app"));\n`;
   } else {
