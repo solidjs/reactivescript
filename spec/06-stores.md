@@ -385,6 +385,24 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   fired on the eval's own references (the rename and post buttons sat beside
   the detail's `loading` region) and on `examples/ai/feed.rx` (send while a
   new room loads); those now disable the control while it loads.
+  **First load** [taken by default 2026-12-21, Ryan asked for the check after
+  round 19]: the same holds, whatever the click reads, when `x`'s own
+  expression awaits with no first paint (`await f()`, not `await f() -> v`,
+  R-7): before its first answer there is no value to guess over, and Solid's
+  dev build throws at the guess (`OPTIMISTIC_WRITE_BEFORE_LOAD`). A value
+  with a first paint, or one that only reads such a value, is not judged by
+  this half. The handler's bodies include what a component's site binds to a
+  callback prop the handler calls (`props.f(…)`: an arrow, or an action
+  passed by name, and the actions those call); such an element is also
+  covered when the site sits inside a `loading` region and hands the child a
+  value that reads `x`, or when the element's `disabled`, or a `loading`
+  region around it in the child, reads a prop the site binds to a value that
+  reads `x`. Found by the AI eval: in round 19 the dev throw never reached
+  the agents, because no visible test clicks while a column loads; the
+  hidden tests and the fuzz did, in 8 of 13 traced Haiku board seeds. Over
+  139 eval apps it flags round 19 Haiku 2 and 5, round 15 Haiku board 1 and
+  5, and board probe 2 Opus 1 and 2, and no reference, desk9 app or round 19
+  Opus app.
 - **AC-4 (refresh).** `refresh x`, in imperative scope anywhere, re-asks
   `x`'s question (ST-5) or re-runs an `await` equation for the same inputs:
   quiet — `pending? x` stays `false`, `x` keeps showing its last answer

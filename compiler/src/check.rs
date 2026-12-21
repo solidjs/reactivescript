@@ -3647,29 +3647,61 @@ impl<'a> Checker<'a> {
             if what == "<form> onSubmit" {
                 submit_buttons(kids, &mut submits);
             }
-            // the bodies the click runs: the handler, and the actions it calls by name
-            let mut bodies: Vec<(Node<'a>, EId, Option<String>)> = vec![(Node::E(h), env, None)];
-            let mut stack = vec![Node::E(h)];
-            while let Some(n) = stack.pop() {
+            // the bodies the click runs: the handler, the actions it calls by name, and (MO: through components) what a
+            // site binds to a callback prop it calls, `props.f(…)`, with the actions that calls (`site`: that app)
+            let mut bodies: Vec<(Node<'a>, EId, Option<String>, Option<usize>)> = vec![(Node::E(h), env, None, None)];
+            let mut work: Vec<(Node<'a>, EId, Option<usize>)> = vec![(Node::E(h), env, None)];
+            let mut followed: HashSet<*const Expr> = HashSet::new();
+            while let Some((n, nenv, site)) = work.pop() {
                 if let Node::E(Expr { k: ExprKind::Call { f, .. }, .. }) = n {
                     if let ExprKind::Id(name) = &f.k {
-                        if let Some(a) = self.lookup(env, name) {
+                        if let Some(a) = self.lookup(nenv, name) {
                             if self.syms[a].kind == SymKind::Action {
                                 let l = self.syms[a].line;
                                 for (an, al, body, aenv) in &acts {
                                     if an == name && *al == l {
-                                        bodies.extend(body.iter().map(|st| (Node::S(st), *aenv, Some(name.clone()))));
+                                        bodies.extend(body.iter().map(|st| (Node::S(st), *aenv, Some(name.clone()), site)));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if let ExprKind::Member { o, p: pf, .. } = &f.k {
+                        if let ExprKind::Id(root) = &o.k {
+                            if let Some(ps) = self.lookup(nenv, root) {
+                                if self.syms[ps].kind == SymKind::Props && site.is_none() {
+                                    let g = self.syms[ps].region;
+                                    for (i, ap) in self.apps.iter().enumerate() {
+                                        if ap.comp != g {
+                                            continue;
+                                        }
+                                        for (an, ae, aenv) in &ap.passed {
+                                            if an == pf && followed.insert(*ae as *const Expr) {
+                                                // an action passed by name runs its body; anything else (an arrow) runs as written
+                                                let named = if let ExprKind::Id(nm) = &ae.k { self.lookup(*aenv, nm).filter(|&a| self.syms[a].kind == SymKind::Action).map(|a| (nm.clone(), self.syms[a].line)) } else { None };
+                                                if let Some((nm, l)) = named {
+                                                    for (an2, al, body, benv) in &acts {
+                                                        if *an2 == nm && *al == l {
+                                                            bodies.extend(body.iter().map(|st| (Node::S(st), *benv, Some(format!("{root}.{pf}` = `{nm}")), Some(i))));
+                                                        }
+                                                    }
+                                                } else {
+                                                    bodies.push((Node::E(ae), *aenv, Some(format!("{root}.{pf}")), Some(i)));
+                                                    work.push((Node::E(ae), *aenv, Some(i)));
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
-                stack.extend(children(n, false));
+                work.extend(children(n, false).into_iter().map(|c| (c, nenv, site)));
             }
             // what the click is about: the names those bodies read, outside their own writes and guesses
             let mut inputs: Vec<SId> = vec![];
-            for (root, benv, _) in &bodies {
+            for (root, benv, _, _) in &bodies {
                 let mut st = vec![*root];
                 while let Some(n) = st.pop() {
                     match n {
@@ -3689,26 +3721,33 @@ impl<'a> Checker<'a> {
                 }
             }
             let mut seen: HashSet<SId> = HashSet::new();
-            for (root, benv, via) in bodies {
+            for (root, benv, via, site) in bodies {
                 let mut st = vec![root];
                 while let Some(n) = st.pop() {
                     if let Node::S(x) = n {
                         if let StmtKind::Optimistic { target, .. } = &x.k {
                             if let Some(t) = self.lookup(benv, &target.name) {
-                                if seen.insert(t)
+                                if !seen.contains(&t)
                                     && self.awaits(t, &mut HashSet::new())
-                                    && self.asks_about(t, &inputs)
+                                    && (self.asks_about(t, &inputs) || self.unpainted(t))
                                     && !attrs.iter().any(|a| a.name == "disabled" && self.depends(&a.e, env, t, &mut HashSet::new()))
                                     && !(!submits.is_empty() && submits.iter().all(|b| b.iter().any(|a| a.name == "disabled" && self.depends(&a.e, env, t, &mut HashSet::new()))))
                                     && !self.region_reads(region, t, |r| r.provides.contains(HOLD))
+                                    && !site.is_some_and(|i| self.site_covers(i, t, attrs, region))
                                 {
+                                    seen.insert(t);
                                     let n = &target.name;
+                                    let why = if self.asks_about(t, &inputs) {
+                                        format!("while {n} is loading a new question (its question reads what the click reads): the guess composes on the previous answer, and the new answer replaces it, so the change disappears while it is out (D-34)")
+                                    } else {
+                                        format!("before {n}'s first answer (its question awaits with no first paint): there is no value to guess over yet, and Solid's dev build throws OPTIMISTIC_WRITE_BEFORE_LOAD")
+                                    };
                                     self.line = line;
                                     self.err(
                                         "GUESS_WHILE_LOADING",
                                         "AC-3a",
                                         format!(
-                                            "{what} {} `guess {n}` while {n} is loading a new question (its question reads what the click reads): the guess composes on the previous answer, and the new answer replaces it, so the change disappears while it is out (D-34) — put the element inside the `loading` region whose content reads {n}, or give it `disabled={{pending? {n}}}`, or keep the pending change in a source of its own until it lands",
+                                            "{what} {} `guess {n}` {why} — put the element inside the `loading` region whose content reads {n}, or give it `disabled={{pending? {n}}}`, or keep the pending change in a source of its own until it lands",
                                             match &via { Some(a) => format!("starts `{a}`, which can run"), None => "can run".into() }
                                         ),
                                     );
@@ -3740,6 +3779,69 @@ impl<'a> Checker<'a> {
                             }
                         }
                         continue;
+                    }
+                    _ => {}
+                }
+            }
+            stack.extend(children(n, false));
+        }
+        false
+    }
+    /// AC-3a through a callback prop: the click runs what app `i` binds to the prop, and the element in the child is
+    /// covered for `t` when the app sits inside a `loading` region whose content reads `t`, or the element's `disabled`
+    /// (or a `loading` region around it in the child) reads a prop this app binds to a value that reads `t`.
+    fn site_covers(&self, i: usize, t: SId, attrs: &[Attr], region: RId) -> bool {
+        let ap = &self.apps[i];
+        if self.region_reads(ap.site, t, |r| r.provides.contains(HOLD)) {
+            return true;
+        }
+        // the app itself sits in a `loading` region and hands the child a value that reads `t`: the child is shown
+        // only once `t` has answered
+        let mut cur = Some(ap.site);
+        while let Some(c) = cur {
+            if self.regions[c].provides.contains(HOLD) && ap.args.iter().any(|(_, ge, genv)| self.depends(ge, *genv, t, &mut HashSet::new())) {
+                return true;
+            }
+            if self.regions[c].is_component_root {
+                break;
+            }
+            cur = self.regions[c].parent;
+        }
+        let Some(ps) = (0..self.syms.len()).find(|&p| self.syms[p].kind == SymKind::Props && self.syms[p].region == ap.comp) else { return true };
+        let root = self.syms[ps].name.clone();
+        let args = ap.args.clone();
+        args.iter().any(|(gf, ge, genv)| {
+            self.depends(ge, *genv, t, &mut HashSet::new())
+                && (attrs.iter().any(|a| a.name == "disabled" && reads_member(&a.e, &root, gf)) || {
+                    let mut cur = Some(region);
+                    let mut hit = false;
+                    while let Some(c) = cur {
+                        if self.regions[c].provides.contains(HOLD) && self.readers.iter().any(|rd| self.inside(rd.region, c) && reads_member(rd.e, &root, gf)) {
+                            hit = true;
+                            break;
+                        }
+                        if self.regions[c].is_component_root {
+                            break;
+                        }
+                        cur = self.regions[c].parent;
+                    }
+                    hit
+                })
+        })
+    }
+    /// AC-3a: `t`'s own question awaits with no first paint (`-> v`): before its first answer it has no value to guess
+    /// over (Solid's dev build throws `OPTIMISTIC_WRITE_BEFORE_LOAD`), whatever the click reads.
+    fn unpainted(&self, t: SId) -> bool {
+        let Some((e, _)) = self.syms[t].expr else { return false };
+        let mut stack = vec![Node::E(e)];
+        while let Some(n) = stack.pop() {
+            if let Node::E(x) = n {
+                match &x.k {
+                    ExprKind::Fn { .. } | ExprKind::ServerFn { .. } | ExprKind::Peek(_) => continue,
+                    ExprKind::Await { init, .. } => {
+                        if init.is_none() {
+                            return true;
+                        }
                     }
                     _ => {}
                 }
@@ -4964,7 +5066,7 @@ export default component App() {
   source sel := 1
   source filter := "open"
   source detail = await fetch("issue:" + sel)
-  source rows = await fetch("rows:" + filter)
+  source rows = await fetch("rows:" + filter) -> []
   source note := ""
   action rename(t: string) {
     try {
@@ -4998,8 +5100,45 @@ export default component App() {
 "#;
         let got: Vec<i64> = codes(src, false).iter().filter(|(_, c)| c == "GUESS_WHILE_LOADING").map(|(l, _)| *l).collect();
         // `out` and the second form: `detail` asks about `sel`, which `rename` reads; `rows` asks about `filter`,
-        // which the click never reads; `in` sits in detail's region, `off` and the first form are disabled on it
+        // which the click never reads (and has a first paint); `in` sits in detail's region, `off` and the first form
+        // are disabled on it
         assert_eq!(got, vec![27, 32], "{:?}", codes(src, false));
+    }
+
+    /// 06 AC-3a, first load: a guess on a value whose own `await` has no first paint, from an element not covered,
+    /// whatever the click reads (Solid's dev build throws OPTIMISTIC_WRITE_BEFORE_LOAD); through a callback prop too.
+    #[test]
+    fn guess_before_first_answer() {
+        let src = r#"component Row(props: { cards: string[]; onAdd: (t: string) => void }) {
+  loading fallback { <p>loading</p> } {
+    <p>{props.cards.length}</p>
+    <button onClick={() => { props.onAdd("in") }}>in</button>
+  }
+  <button onClick={() => { props.onAdd("out") }}>out</button>
+}
+export default component App() {
+  cards = await fetch("cards")
+  painted = await fetch("cards") -> []
+  action add(t: string) {
+    guess cards := cs => [...cs, t]
+    await fetch("add:" + t)
+    refresh cards
+  }
+  action addPainted(t: string) {
+    guess painted := cs => [...cs, t]
+    await fetch("add:" + t)
+    refresh painted
+  }
+  <button onClick={() => { add("a") }}>a</button>
+  <button disabled={pending? cards} onClick={() => { add("b") }}>b</button>
+  <button onClick={() => { addPainted("c") }}>c</button>
+  <Row cards={cards} onAdd={add} />
+}
+"#;
+        let got: Vec<i64> = codes(src, false).iter().filter(|(_, c)| c == "GUESS_WHILE_LOADING").map(|(l, _)| *l).collect();
+        // `a` (uncovered) and Row's `out` (outside the child's `loading` that reads props.cards); `b` is disabled on
+        // `cards`, `c` guesses a value with a first paint, Row's `in` sits in a `loading` reading the prop bound to `cards`
+        assert_eq!(got, vec![6, 21], "{:?}", codes(src, false));
     }
 
     /// 08 CN-3d: in a client-only build, a reader the first load surely waits on needs a `loading` above it.
