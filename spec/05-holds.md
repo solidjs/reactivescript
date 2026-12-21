@@ -436,14 +436,26 @@ repro in `ref/oracle/repros/` still reproduces on that commit.
   publishes the plain write that re-ran it beside the held value (S-solid-50
   instant 2: `m 2 k 1`). The spec frames are Solid's ruled ones.
 - **DV-22 (`pending?` under a new question under a guess) — Solid's ruling,
-  not built** (#4695, S-44). An outside input change under a guess reads
-  `pending? x` `false` (S-solid-44 instant 3); the ruled verdict is `true`.
-  The screen is the ruled one. Still recorded on rc.22 (S-solid-44 instant 3).
-  Inside a `loading on(sel)` region whose `on` reads the held input, the
-  same probe reads `false` even where one outside it reads `true`, so
-  `disabled={pending? x}` there does not disable (found by the eval board,
-  2026-11-14: `eval/results/r15prep/repro/pending-probe-inside-held-region.*`,
-  plain Solid in its `.spec.tsx`).
+  built in 2.0.6, no longer recorded** (#4695, S-44; solidjs/solid#5478).
+  An outside input change under a guess read `pending? x` `false`
+  (S-solid-44 instant 3), and inside a `loading on(sel)` region whose `on`
+  reads the held input the same probe read `false` where one outside it
+  read `true`, so `disabled={pending? x}` there did not disable (found by
+  the eval board, 2026-11-14:
+  `eval/results/r15prep/repro/pending-probe-inside-held-region.*`). Both
+  read the ruled `true` at the 2.0.6 pin (`e657e4704`), the region repro's
+  plain-Solid `.spec.tsx` included.
+- **DV-24 (identity through a store after a field write) — Solid API gap,
+  recorded 2026-12-21** (#129; solidjs/solid#5512). `==` through a store
+  compares the record a row wraps (ST-2 keeps identity). Since
+  solidjs/solid#4906 a store proxy answers `$TARGET` with `undefined`,
+  and Solid exposes no other way to reach the wrapped record, so the
+  runtime compares `snapshot(x)`: the source object while the row is
+  unchanged, a copy once a field of it has been written. A cleanup that
+  removes its row by identity (`filter(f, x => x != row)`) after the
+  store changed that row removes nothing (S-region-7b instant 4: `1
+  invalid` for `0 valid`). Unchanged rows (S-region-7) are fine. Remove
+  by a key instead (`x.id != id`) until Solid answers #5512.
 - **DV-23 (a born-held branch under a display-ahead condition) — Solid's
   ruling, built in 2.0.0-rc.22, no longer recorded** (#4695, decision 4: D-1; S-46's plain row). A branch a
   probe opens whose content read the held write plainly attaches with its
