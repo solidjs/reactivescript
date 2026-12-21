@@ -70,7 +70,8 @@ The four affected apps (opus-1/3/4/6) grade the same on the previous Solid main 
   - Trail: Doing fails, a To do reorder is accepted, retry Doing, then click To do's `right` (`repro/rx-opus-1-seed16.trail`).
   - The click handler reads Doing's rows (`realCount(props.nextRows)`) while Doing's re-ask after its failure is out. The read throws the shown error, uncaught (a CDP pause on the uncaught exception shows `read → throwShown` from the handler).
   - The button's `disabled` guard reads Doing's answer and should have kept it off. Before the retry both `right` buttons are disabled; after it, only the reordered card's (#2) turns on, while #1's stays off.
-  - So it looks like the element-mounted-during-a-re-ask family (#5509, #5514): #2's row was re-created by the reorder guess. Not reduced to plain Solid yet.
+  - So it looks like the element-mounted-during-a-re-ask family (#5509, #5514): #2's row was moved by the reorder guess.
+  - Reduced to plain Solid: `repro/guard-turns-on-in-guessed-row-after-reask.spec.tsx`, with the draft issue in `repro/issue-guard-turns-on.md`.
 - **"count" (opus-1 s13): probably an oracle false positive.**
   - Doing fails, so the detail shows its errored fallback ("can't be shown", B5), and a later select is held (B3).
   - The detail still shows card 4's checklist. The oracle can't tell which card is shown and checks the newly clicked card.
