@@ -370,7 +370,7 @@ async function session(browser, url, seed, steps, log, others = false, limit = f
     await settle();
     if (process.env.REPLAY) {
       const lines = readFileSync(process.env.REPLAY, "utf8").split("\n").map(x => x.trim()).filter(Boolean);
-      for (const line of lines) { if (found.length) break; await track(); await replayLine(line); await track(); await everyFrame((await pending()).length === 0); if (process.env.VERBOSE) console.log(`> ${line}  air ${JSON.stringify(await pending())}`); }
+      for (const line of lines) { if (found.length) break; await track(); await replayLine(line); await track(); await everyFrame((await pending()).length === 0); if (process.env.VERBOSE) console.log(`> ${line}  air ${JSON.stringify(await pending())}`); if (process.env.DUMP) console.log("   " + JSON.stringify(await page.evaluate(s => [...document.querySelectorAll(s)].map(e => e.innerText.replace(/\s+/g, " ")), process.env.DUMP))); }
       for (let guard = 0; !found.length && guard < 200; guard++) { await track(); const keys = await pending(); if (!keys.length) break; await answerOne(keys, keys[0], false); await track(); await everyFrame((await pending()).length === 0); }
       steps = 0;
     }
