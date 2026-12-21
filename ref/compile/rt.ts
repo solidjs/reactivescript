@@ -39,7 +39,21 @@ export type Entry = { get?: Acc; w?: Writer; value?: unknown };
 // ---------------------------------------------------------------- values
 export const ERR = { toString: () => "#error" }; export const PENDING_MARK = { toString: () => "#pending" };
 export const fmt = (v: unknown): string => v === ERR ? "#error" : v === PENDING_MARK ? "#pending" : v === undefined ? "undefined" : typeof v === "string" ? v : JSON.stringify(v);
-const raw = (x: any) => (x && typeof x === "object" && x[$PROXY] !== undefined) ? snapshot(x) : x;   // #129: a store proxy answers $PROXY; its snapshot is the value it wraps (an unchanged subtree is the source object itself)
+/** ST-2 / #129: identity through a store. A store proxy answers $PROXY. Solid 2.0.6 has no public way to reach the record
+ *  a proxy wraps (solidjs/solid#5512): `snapshot(p)` is that record while it is unchanged, a copy once a field of it is
+ *  written. A plain store wraps a record as one proxy everywhere, so the proxy a plain store gives the record is that
+ *  proxy too, edited or not; a projection's or an optimistic store's own proxy is only matched by its snapshot (DV-24). */
+const isStore = (x: any) => x !== null && typeof x === "object" && x[$PROXY] !== undefined;
+const proxyOfs = new WeakMap<object, unknown>();
+const proxyOf = (o: object) => { if (!proxyOfs.has(o)) proxyOfs.set(o, untrack(() => (createStore([o] as any)[0] as any)[0])); return proxyOfs.get(o); };
+const same = (a: any, b: any): boolean => {
+  if (a === b) return true;
+  const sa = isStore(a), sb = isStore(b);
+  if (sa && sb) return snapshot(a) === snapshot(b);
+  if (!sa && !sb) return false;
+  const [p, o] = sa ? [a, b] : [b, a];
+  return o !== null && typeof o === "object" && (snapshot(p) === o || proxyOf(o) === p);
+};
 /** A view: a node, a function (a hole, a control-flow accessor), or an array of views — which compiled JSX mixes with its
  *  static strings. An array of strings alone is a value. */
 const isNode = (v: unknown): boolean => typeof v === "function" || (typeof v === "object" && v !== null && "kind" in (v as object) && ("tag" in (v as object) || "text" in (v as object)));
@@ -331,7 +345,7 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
     // ---- failures (R-f) ----
     errorClass, isA, PANIC, catchMemo: catchAcc, tryCatch, catchRead,
     throw: (e: unknown): never => { throw e; },
-    eq: (a: unknown, b: unknown) => raw(a) === raw(b),
+    eq: (a: unknown, b: unknown) => same(a, b),
     untrack, omit, latest: (f: () => unknown) => latest(() => latestWhole(f())), isPending: (f: () => unknown) => isPending(() => readWhole(f())),
     fmt,
 

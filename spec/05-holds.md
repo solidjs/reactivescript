@@ -445,17 +445,6 @@ repro in `ref/oracle/repros/` still reproduces on that commit.
   `eval/results/r15prep/repro/pending-probe-inside-held-region.*`). Both
   read the ruled `true` at the 2.0.6 pin (`e657e4704`), the region repro's
   plain-Solid `.spec.tsx` included.
-- **DV-24 (identity through a store after a field write) — Solid API gap,
-  recorded 2026-12-21** (#129; solidjs/solid#5512). `==` through a store
-  compares the record a row wraps (ST-2 keeps identity). Since
-  solidjs/solid#4906 a store proxy answers `$TARGET` with `undefined`,
-  and Solid exposes no other way to reach the wrapped record, so the
-  runtime compares `snapshot(x)`: the source object while the row is
-  unchanged, a copy once a field of it has been written. A cleanup that
-  removes its row by identity (`filter(f, x => x != row)`) after the
-  store changed that row removes nothing (S-region-7b instant 4: `1
-  invalid` for `0 valid`). Unchanged rows (S-region-7) are fine. Remove
-  by a key instead (`x.id != id`) until Solid answers #5512.
 - **DV-23 (a born-held branch under a display-ahead condition) — Solid's
   ruling, built in 2.0.0-rc.22, no longer recorded** (#4695, decision 4: D-1; S-46's plain row). A branch a
   probe opens whose content read the held write plainly attaches with its

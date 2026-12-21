@@ -54,12 +54,3 @@ Instant 2 changes the registered row in place. Instant 3: the field goes
 away; its cleanup removes `row`, a write of its own (instant 4). The
 store's row is still that row (ST-2), so the form counts none. A copy made
 by the write would leave `1 invalid` behind.
-
-## Divergences (DV-24)
-
-- oracle "Frames" instant 4: `1 invalid`
-
-Solid 2.0.6 gives no public way to reach the record a store proxy wraps (solidjs/solid#5512): `$TARGET` answers
-`undefined` since solidjs/solid#4906, so `==` through a store compares `snapshot(x)`, which is the source object only
-while the row is unchanged. After `rows[0].ok := false` the snapshot is a copy, `x != row` holds for the changed row,
-and the cleanup removes nothing. The interpreter shows the ruled frame.

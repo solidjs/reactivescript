@@ -717,10 +717,24 @@ export class Oracle {
   }
 }
 
-const raw = (x: any) => (x && typeof x === "object" && x[$PROXY] !== undefined) ? snapshot(x) : x;   // #129: a store proxy answers $PROXY; its snapshot is the value it wraps (an unchanged subtree is the source object itself)
+/** ST-2 / #129: identity through a store. A store proxy answers $PROXY. Solid 2.0.6 has no public way to reach the record
+ *  a proxy wraps (solidjs/solid#5512): `snapshot(p)` is that record while it is unchanged, a copy once a field of it is
+ *  written. A plain store wraps a record as one proxy everywhere, so the proxy a plain store gives the record is that
+ *  proxy too, edited or not; a projection's or an optimistic store's own proxy is only matched by its snapshot (DV-24). */
+const isStore = (x: any) => x !== null && typeof x === "object" && x[$PROXY] !== undefined;
+const proxyOfs = new WeakMap<object, unknown>();
+const proxyOf = (o: object) => { if (!proxyOfs.has(o)) proxyOfs.set(o, untrack(() => (createStore([o] as any)[0] as any)[0])); return proxyOfs.get(o); };
+const same = (a: any, b: any): boolean => {
+  if (a === b) return true;
+  const sa = isStore(a), sb = isStore(b);
+  if (sa && sb) return snapshot(a) === snapshot(b);
+  if (!sa && !sb) return false;
+  const [p, o] = sa ? [a, b] : [b, a];
+  return o !== null && typeof o === "object" && (snapshot(p) === o || proxyOf(o) === p);
+};
 const BIN: Record<string, (a: any, b: any) => unknown> = {
   "+": (a, b) => a + b, "-": (a, b) => a - b, "*": (a, b) => a * b, "/": (a, b) => a / b, "%": (a, b) => a % b,
-  "==": (a, b) => raw(a) === raw(b), "!=": (a, b) => raw(a) !== raw(b),   // identity through a store is the raw object's (ST-2 keeps identity; Solid wraps)
+  "==": (a, b) => same(a, b), "!=": (a, b) => !same(a, b),   // identity through a store is the raw object's (ST-2 keeps identity; Solid wraps)
   "<": (a, b) => a < b, ">": (a, b) => a > b, "<=": (a, b) => a <= b, ">=": (a, b) => a >= b,
 };
 const BUILTINS: Record<string, unknown> = {

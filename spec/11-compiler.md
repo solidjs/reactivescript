@@ -136,7 +136,7 @@ record argued each way; this is the decision.
   | `refresh(name, get)`, `affects(get)`, `until(p)` | AC-4, AC-5, AC-6 | `refresh`, `affects`, `until` (`until`: client build only) |
   | `snapshot(get)` | an imperative read (H-10, R-f-7) | `untrack` |
   | `untrack`, `latest`, `isPending` | `peek` (E-5), `latest` (R-12), `pending?` (R-9) | the same |
-  | `eq(a, b)`, `fmt(v)` | `==` through a store (ST-2), a template part | — |
+  | `eq(a, b)`, `fmt(v)` | `==` through a store (ST-2), a template part: a store is told by `$PROXY`; a proxy matches a record when its `snapshot()` is that record (unchanged) or when a plain store gives the record that proxy (a changed row, S-region-7b), since Solid has no public way to reach the wrapped record (solidjs/solid#5512, #129) | `snapshot`, `createStore` |
   | `errorClass(name, params, msg)`, `isA(e, classes)`, `PANIC` | `error C(…)` (R-f-1), a typed catch, `Panic` (R-f-10) | a subclass of `Error` |
   | `throw(e)` | `throw` as an expression (R-f-3) | — |
   | `settle(p, match, alt)` | `await … catch …` in reactive scope: a matching rejection lands `alt` as the answer where it is awaited (R-f-4), so it never becomes an errored node | `Promise.prototype.then` |
