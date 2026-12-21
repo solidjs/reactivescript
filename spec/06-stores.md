@@ -18,6 +18,16 @@ AC-1…AC-5 (S-store-1…5, S-solid-8/9/15/20/26/32…35/37). Optimistic path wr
   depends on `(o, k)`; a read of a reactive name depends on its root. Reaching
   `o` through `x` tracks every step. A shared object reached through two
   names notifies readers through either (S-region-3 instant 6).
+- **ST-2d (Identity through a store).** [taken by default 2026-12-21, #129;
+  solidjs/solid#5512] A record written into a store is held as the store's
+  own row, not as the object written: `==` between a row read from the store
+  and the object that was passed in is `false`, and the store never changes
+  that object. A row read from the store is the same row across writes into
+  its fields (`rows[0] == r` stays true for an `r` read from `rows`) until
+  the row itself is replaced or reconciled. Find a row you passed in by its
+  key (`filter(rows, x => x.id != r.id)`, S-region-7, S-region-7b), or keep
+  the row as read from the store. This is Solid's: a store proxy is stable
+  and compared as itself; `snapshot()` is a value, not an identity.
 - **ST-2a (Writes).** `x := v` replaces the root; E-6 per-path equality
   applies (an equal-by-paths value is a no-op and keeps the old identity).
   `x.a.b := v` mutates in place and notifies `(x.a, b)`; readers of `x`

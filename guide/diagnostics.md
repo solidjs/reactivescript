@@ -1013,12 +1013,9 @@ element the same ways: inside a `loading` region whose content reads the value (
 the parent binds to it), `disabled` reading it, or give the await a first paint and disable the control until the value
 is there.
 
-Neither cover holds when the selection changes while a guess on `x` is out. That change joins the guess's hold
-(H-11), so a `loading on(sel)` region keeps its content (H-6), and `pending? x` read in that region's markup is
-`false` on Solid today although the rule says `true` (05 DV-22): the control stays enabled and a second click guesses
-on the old answer. The check accepts it, since the element is covered. Test the verdict in the handler too, where it
-reads `true` (R-12): `onClick={() => { if (!(pending? x)) { flip(it.id) } }}`, or keep the pending change in a source
-of its own.
+When the selection changes while a guess on `x` is out, that change joins the guess's hold (H-11), so a `loading
+on(sel)` region keeps its content (H-6). `pending? x` read in that region's markup is `true` there (05 DV-22, built in
+Solid 2.0.6), so `disabled={pending? x}` keeps the control disabled until the hold commits.
 
 ```rx before
 export default component App() {
