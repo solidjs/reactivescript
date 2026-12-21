@@ -57,11 +57,32 @@ Not traced yet, so these are preliminary.
 
 ## Tracing so far
 
-- **Board rx Opus:** all 14 defects are fuzz seeds, and some recur across apps:
-  - seeds 11 and 12, a detail column mismatch, in opus-3 and opus-6;
-  - seed 16 "page error: declined" in opus-1 and opus-3.
+### Board rx Opus (14 defects, all fuzz seeds)
 
-  Four apps (opus-1/3/4/6) graded the same on the previous Solid main 27da372c4, so none of this is new with this Solid build.
-- **desk9 rx Opus:**
-  - opus-1, "a failing list leaves the detail alone": agent code. A detail button's `disabled={issuesAns == null}` reads the list answer inside the detail's `errored` region, so a list failure shows as a detail error.
-  - opus-5: one fuzz seed, not traced yet.
+The four affected apps (opus-1/3/4/6) grade the same on the previous Solid main 27da372c4, so none of this is new with this build.
+
+- **Solid bug, filed as solidjs/solid#5514: "detail column" (opus-3 s11).**
+  - The detail panel mounts while an earlier action's re-asks are out. It reads the column stores through one memo per column.
+  - A later move guess then shows in the columns but not in that memo. The screen disagrees with itself until the action settles.
+  - Plain repro: `repro/memo-misses-guess-after-select-during-reask.spec.tsx`.
+  - Likely the same family: opus-6 s11 (same 7-step trail), opus-3 s12 and opus-6 s12 (selection made while re-asks are out, then guesses). Trails were cut down but not checked separately; recheck after the fix.
+- **"page error: declined" (opus-1 s16, opus-3 s16).**
+  - Trail: Doing fails, a To do reorder is accepted, retry Doing, then click To do's `right` (`repro/rx-opus-1-seed16.trail`).
+  - The click handler reads Doing's rows (`realCount(props.nextRows)`) while Doing's re-ask after its failure is out. The read throws the shown error, uncaught (a CDP pause on the uncaught exception shows `read → throwShown` from the handler).
+  - The button's `disabled` guard reads Doing's answer and should have kept it off. Before the retry both `right` buttons are disabled; after it, only the reordered card's (#2) turns on, while #1's stays off.
+  - So it looks like the element-mounted-during-a-re-ask family (#5509, #5514): #2's row was re-created by the reorder guess. Not reduced to plain Solid yet.
+- **"count" (opus-1 s13): probably an oracle false positive.**
+  - Doing fails, so the detail shows its errored fallback ("can't be shown", B5), and a later select is held (B3).
+  - The detail still shows card 4's checklist. The oracle can't tell which card is shown and checks the newly clicked card.
+- **Not yet traced:** opus-1 limit s8, opus-4 limit s12, opus-6 limit s5/s10/s15.
+
+### desk9 rx Opus
+
+- **opus-1, "a failing list leaves the detail alone": agent code.** A detail button's `disabled={issuesAns == null}` reads the list answer inside the detail's `errored` region, so a list failure shows as a detail error.
+- **opus-5:** one fuzz seed, not traced.
+
+### Other arms and Haiku
+
+Not traced yet (as in round 19).
+
+The rx Haiku agent-reported "null-field path guess doesn't show" (desk9 opus-2/opus-6 notes) did not reproduce: desk9-rx-opus-1 guesses `issues[i].assignee` from null and passes the assign tests.
