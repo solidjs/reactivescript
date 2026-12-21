@@ -109,7 +109,9 @@ export function scaffold(task, arm, dir, { reference = false, brief = null, base
 }
 
 export function prompt(arm, dir, { plain = false, change = false, inline = false } = {}) {
-  const docs = inline && arm !== "react";
+  // react and vanilla have no docs to inline: their plain entry (vanilla had none until 2026-12-21, so r19's vanilla
+  // prompts went out with unfilled {{…}} placeholders)
+  const docs = inline && arm !== "react" && arm !== "vanilla";
   const fill = { ...JSON.parse(readFileSync(path.join(here, "prompt-arms.json"), "utf8"))[docs ? `${arm}-inline` : arm] };
   if (arm === "contract") fill.EXACT2 = exact2();
   fill.BACKEND_NOTE = plain ? "" : " whose answers the tests control";
