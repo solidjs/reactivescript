@@ -969,6 +969,14 @@ user's change disappears while its action is out. Put the element inside the val
 `disabled={pending? x}`, or keep the pending change in a source of its own until it lands. Solid warns
 `OPTIMISTIC_WRITE_WHILE_LOADING` at run time for the same case.
 
+The check also fires before a value's first answer, whatever the click reads, when the value's own `await` has no first
+paint (`cards = await fetchCards()`, not `await fetchCards() -> null`): there is nothing to guess over yet, and Solid's
+dev build throws `OPTIMISTIC_WRITE_BEFORE_LOAD` at the guess, but only if something clicks while it loads. It follows a
+callback prop too: a child's `onClick={() => { props.onMove(…) }}` runs what each parent binds to `onMove`. Cover the
+element the same ways: inside a `loading` region whose content reads the value (in the child: one that reads the prop
+the parent binds to it), `disabled` reading it, or give the await a first paint and disable the control until the value
+is there.
+
 Neither cover holds when the selection changes while a guess on `x` is out. That change joins the guess's hold
 (H-11), so a `loading on(sel)` region keeps its content (H-6), and `pending? x` read in that region's markup is
 `false` on Solid today although the rule says `true` (05 DV-22): the control stays enabled and a second click guesses
