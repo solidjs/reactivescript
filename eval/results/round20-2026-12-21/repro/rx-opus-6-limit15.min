@@ -1,0 +1,13 @@
+other: #2 into Doing
+land fetchCards:done
+land fetchCards:todo
+land fetchCards:doing
+left #2
+left #5
+left #3
+right #1
+fail moveCard:1,doing,2
+fail fetchCards:done
+select #4
+fail moveCard:2,todo,1
+right #4
