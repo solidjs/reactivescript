@@ -8,7 +8,7 @@
 
 use crate::ast::*;
 use crate::content::{misnested, misnested_inside, Shape, P_CLOSERS, P_SCOPE};
-use crate::infer::{action_waits, inferred_action, run_findings, scalar_type, trigger_text, Code, RunOpts};
+use crate::infer::{action_waits, stmt_await, inferred_action, run_findings, scalar_type, trigger_text, Code, RunOpts};
 use crate::model::{ModelBuilder, ModelSymbol};
 use crate::modules::ModuleSet;
 use crate::parse::{js_trim, JsDecl, Part, Shape as FShape};
@@ -57,6 +57,41 @@ fn returns_closure(f: &Expr) -> bool {
         ExprKind::Fn { stmts: Some(ss), .. } => in_stmts(ss) || matches!(ss.last().map(|s| &s.k), Some(StmtKind::Expr(Expr { k: ExprKind::Fn { .. }, .. }))),
         _ => false,
     }
+}
+
+// AC-1j. Look for both writes in one statement list. An early exit can
+// commit the first write, so only follow straight-line work and caught waits.
+fn held_pair(body: &[Stmt], first: &Stmt, last: &Stmt) -> bool {
+    fn plain(e: &Expr) -> bool {
+        if matches!(e.k, ExprKind::Await { .. } | ExprKind::Throw(_) | ExprKind::Draft { .. } | ExprKind::ServerFn { .. } | ExprKind::Fn { stmts: Some(_), .. }) {
+            return false;
+        }
+        if matches!(&e.k, ExprKind::Call { f, .. } if matches!(&f.k, ExprKind::Id(n) if n == "fail")) {
+            return false;
+        }
+        children(Node::E(e), false).into_iter().all(|n| matches!(n, Node::E(child) if plain(child)))
+    }
+    fn falls_through(s: &Stmt) -> bool {
+        match &s.k {
+            StmtKind::Sif { c, t, f } => plain(c) && t.iter().chain(f).all(falls_through),
+            StmtKind::Write { target, e } | StmtKind::Optimistic { target, e } => target.path.is_empty() && plain(e),
+            StmtKind::Let { e, .. } | StmtKind::Expr(e) => {
+                if let ExprKind::Catch { e: inner, classes: None, alt, .. } = &e.k {
+                    if let ExprKind::Await { e: value, .. } = &inner.k {
+                        return plain(value) && plain(alt);
+                    }
+                }
+                plain(e)
+            }
+            _ => false,
+        }
+    }
+    let Some(i) = body.iter().position(|s| std::ptr::eq(s, first)) else {
+        return body.iter().any(|s| matches!(&s.k, StmtKind::Sif { t, f, .. } if held_pair(t, first, last) || held_pair(f, first, last)));
+    };
+    let rest = &body[i + 1..];
+    let Some(j) = rest.iter().position(|s| std::ptr::eq(s, last)) else { return false };
+    rest[..j].iter().any(stmt_await) && rest[..j].iter().all(falls_through)
 }
 
 fn is_handler(attr: &str) -> bool {
@@ -1053,6 +1088,7 @@ pub struct Checker<'a> {
     envs: Vec<Env>,
     awaited_calls: HashSet<*const Expr>,
     server_exprs: HashMap<*const Expr, SId>,
+    literal_writes: HashMap<SId, (&'a Lit, Vec<&'a Stmt>)>,
     stmt_awaits: HashSet<*const Expr>,
     shapes: HashMap<SId, Option<Shape>>,
     // the application tree (resolve_tree), kept for the signature's component summaries
@@ -1132,6 +1168,7 @@ impl<'a> Checker<'a> {
             envs: vec![],
             awaited_calls: HashSet::new(),
             server_exprs: HashMap::new(),
+            literal_writes: HashMap::new(),
             stmt_awaits: HashSet::new(),
             shapes: HashMap::new(),
             occ: vec![],
@@ -1322,6 +1359,7 @@ impl<'a> Checker<'a> {
         self.resolve_tree();
         self.loading_on_outside();
         self.snapshot_guards();
+        self.held_transient_reads();
         self.guess_while_loading();
     }
     fn run_later(&mut self, job: Later<'a>) {
@@ -1512,6 +1550,11 @@ impl<'a> Checker<'a> {
         for d in decls {
             if let Decl::Source { name, init, question: false, .. } = d {
                 let s = self.envs[env].vars[name.as_str()];
+                if self.regions[region].is_component_root {
+                    if let ExprKind::Lit(seed) = &init.k {
+                        self.literal_writes.insert(s, (seed, vec![]));
+                    }
+                }
                 self.syms[s].fails_t = Some(FailsT::Expr { e: init, env, cache: None, busy: false });
             }
         }
@@ -2770,6 +2813,9 @@ impl<'a> Checker<'a> {
                         tsym = self.resolve(&target.name, env, ctx);
                         self.model.write(tsym, op, !target.path.is_empty());
                         if let Some(t) = tsym {
+                            if let Some((_, writes)) = self.literal_writes.get_mut(&t) {
+                                writes.push(s);
+                            }
                             let k = self.syms[t].kind;
                             // AC-3: a guess may sit over an equation (Solid's createOptimistic(fn)); it is not a write of the truth
                             let guessable = op == "optimistic" && k == SymKind::Eq && self.syms[t].eq_decl.is_some() && !self.syms[t].param && self.syms[t].imported.is_none();
@@ -3626,6 +3672,51 @@ impl<'a> Checker<'a> {
             cur = self.regions[c].parent;
         }
         false
+    }
+
+    // AC-1j. Check the consumer, after all writers (including guesses) have resolved.
+    fn held_transient_reads(&mut self) {
+        let mut hidden = HashSet::new();
+        for (&sym, (seed, writes)) in &self.literal_writes {
+            let &[a, b] = writes.as_slice() else { continue };
+            let StmtKind::Write { target: x, e: Expr { k: ExprKind::Lit(v), .. } } = &a.k else { continue };
+            let StmtKind::Write { target: y, e: Expr { k: ExprKind::Lit(w), .. } } = &b.k else { continue };
+            if !x.path.is_empty() || !y.path.is_empty() || v == *seed || w != *seed {
+                continue;
+            }
+            if self.actions.iter().any(|act| held_pair(act.body, a, b)) {
+                hidden.insert(sym);
+            }
+        }
+        if hidden.is_empty() {
+            return;
+        }
+        let mut found = vec![];
+        for rd in &self.readers {
+            let mut stack = vec![(Node::E(rd.e), Vec::<&str>::new())];
+            while let Some((n, bound)) = stack.pop() {
+                let Node::E(e) = n else { continue };
+                match &e.k {
+                    ExprKind::Latest(_) | ExprKind::Pending(_) | ExprKind::Peek(_) | ExprKind::Fn { .. } | ExprKind::ServerFn { .. } | ExprKind::Draft { .. } => {}
+                    ExprKind::Catch { e, name: Some(name), alt, .. } => {
+                        let mut inner = bound.clone();
+                        inner.push(name);
+                        stack.push((Node::E(alt), inner));
+                        stack.push((Node::E(e), bound));
+                    }
+                    ExprKind::Id(name) if !bound.contains(&name.as_str()) => {
+                        if self.lookup(rd.env, name).is_some_and(|s| hidden.contains(&s)) {
+                            found.push((rd.line, name));
+                        }
+                    }
+                    _ => stack.extend(children(n, false).into_iter().rev().map(|child| (child, bound.clone()))),
+                }
+            }
+        }
+        for (line, name) in found {
+            self.line = line;
+            self.err("HELD_TRANSIENT_READ", "AC-1j", format!("This read of `{name}` sees its committed value. The action holds the change across an await and restores the initial value before it lands. To show the held value, read `latest {name}`. For a busy indicator, use `pending? {name}`."));
+        }
     }
 
     // ---- AC-3a: a guess a click can make while its target loads a new question ----
@@ -4972,6 +5063,56 @@ mod tests {
         let read = |p: &str| if p == "/app.rx" { Some(src.to_string()) } else { None };
         let set = load_modules("/app.rx", &read).unwrap();
         check_modules(&set, spa).diags.iter().map(|d| (d.line, d.code.clone())).collect()
+    }
+
+    #[test]
+    fn transient_value_is_diagnosed_at_ordinary_readers_only() {
+        let src = r#"export default component App() {
+  source busy := false
+  action save() {
+    if (latest busy == false) {
+      busy := true
+      let r = await fetch("save") catch (e) => ""
+      busy := false
+    }
+  }
+  <div>
+    <p>{busy ? "saving" : "idle"}</p>
+    <input disabled={busy} />
+    <p>{latest busy ? "saving" : "idle"}</p>
+    <button onClick={() => { save() }} disabled={pending? busy}>save</button>
+  </div>
+}"#;
+        let hits = |s: &str| codes(s, false).into_iter().filter_map(|(l, c)| (c == "HELD_TRANSIENT_READ").then_some(l)).collect::<Vec<_>>();
+        assert_eq!(hits(src), vec![11, 12]);
+        let shadow = src.replacen("busy ? \"saving\" : \"idle\"", "await fetch(\"msg\") catch (busy) => str(busy)", 1);
+        assert_eq!(hits(&shadow), vec![12]);
+        for other in [
+            src.replace("busy := true", "guess busy := true"),
+            src.replace("      busy := false", "      fail(\"panic\"); busy := false"),
+            src.replace("busy := true", "onFlush(() => { busy := true })"),
+            src.replace("      busy := false", "      if (r == \"ok\") { busy := false }"),
+            src.replace("      busy := false", "      if (r == \"ok\") { return }; busy := false"),
+            src.replace(" catch (e) => \"\"", ""),
+            src.replace(" catch (e) => \"\"", " catch (e: Offline) => \"\"").replace("  source busy", "  error Offline()\n  source busy"),
+            src.replace("  <div>", "  <div><button onClick={() => { busy := true }}>lock</button>"),
+            src.replace("  <div>", "  <div><button onClick={() => { guess busy := true }}>lock</button>"),
+            src.replace("  <div>", "  <div><button onClick={() => { busy := v => v }}>lock</button>"),
+        ] {
+            assert!(hits(&other).is_empty(), "{other}");
+        }
+        // Clearing a previous error can land with the answer. Whether to clear
+        // it earlier is a UI choice that the checker cannot infer.
+        let clear = r#"export default component App() {
+  source message := ""
+  action save() {
+    message := ""
+    let r = await fetch("save") catch (e) => "failed"
+    message := r
+  }
+  <button onClick={() => { save() }}>{message}</button>
+}"#;
+        assert!(codes(clear, false).is_empty());
     }
 
     /// 04 R-8 (ruled 2026-11-13): an `errored` region covers a handler's read of a failing value only when its content

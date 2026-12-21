@@ -36,7 +36,7 @@ does for `.tsrx`. Nothing here is a second type system.
 | `x := v`, `x.a := v` | `v` (or a function of the slot, W-6) checked against the target's type |
 | `await e` | the answer's type (`Awaited`); `await* e` the stream's element type; `-> v` adds `v`'s type |
 | `e catch (x: A \| B) => alt` | `e`'s type or `alt`'s; `x` is `A \| B` (untyped: `Error`) |
-| `pre x -> i`, `latest e`, `peek e` | the node's own type; `pending? e` is `boolean` |
+| `pre x -> i`, `latest e`, `peek e` | the node's own type. A guard on `latest e` tests a separate read and leaves the committed value and write target at their original type (R-9). `pending? e` is `boolean` |
 | `use c` / `provide c = e` | the context's type / `e` checked against it (RG-7) |
 | `error C(a: T) => …` | a class `C` (a subclass of `Error` with the field `a: T`), constructed by `C(a)` |
 | `fn`, `action`, `server fn` | functions of their parameters; an action and a server fn return a promise |

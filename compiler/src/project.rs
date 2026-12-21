@@ -750,7 +750,9 @@ impl Proj<'_> {
                     Code::of("__.pre<typeof ").c(nm).t(">(").c(iv).t(")")
                 }
             }
-            ExprKind::Peek(x) | ExprKind::Latest(x) => go!(x),
+            ExprKind::Peek(x) => go!(x),
+            // R-9: narrowing the held value must not narrow the committed source or its setter.
+            ExprKind::Latest(x) => Code::of("__.typed(").c(go!(x)).t(")"),
             ExprKind::Pending(x) => Code::of("__.pending(").c(go!(x)).t(")"),
             ExprKind::Await { e: x, init, stream } => {
                 if imp {
