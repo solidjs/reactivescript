@@ -1,5 +1,6 @@
 // The server's data as queries, one entry per thing the API fetches. Writes live with the page that issues them.
-import { Effect, Schema } from "effect"
+import { Effect, Option, Schema, Stream } from "effect"
+import { AsyncResult } from "effect/reactivity"
 import { Query } from "effect/ui"
 import * as api from "./api.js"
 
@@ -42,6 +43,58 @@ export class GetCards extends Query.Service<GetCards>()("board/GetCards", {
   staleTime: "Infinity"
 }) {
   static readonly layer = this.toLayer(({ column }) => call(() => api.fetchCards(column)))
+}
+
+// What the board shows of one column: loading, its cards, or why it failed.
+export const ColumnState = Schema.Union([
+  Schema.TaggedStruct("Loading", {}),
+  Schema.TaggedStruct("Loaded", { rows: Schema.Array(Card) }),
+  Schema.TaggedStruct("Failed", { message: Schema.String })
+])
+export type ColumnState = typeof ColumnState.Type
+export const Board = Schema.Struct({ todo: ColumnState, doing: ColumnState, done: ColumnState })
+export type Board = typeof Board.Type
+
+const stateOf = (r: AsyncResult.AsyncResult<ReadonlyArray<Card>, string>): ColumnState =>
+  AsyncResult.match(r, {
+    onInitial: () => ({ _tag: "Loading" as const }),
+    onSuccess: ({ value }) => ({ _tag: "Loaded" as const, rows: value }),
+    // asked again after failing, it stays failed here: the page shows it loading from the column's own entry
+    onFailure: (f) => ({ _tag: "Failed" as const, message: Option.getOrElse(AsyncResult.error(f), () => "failed") })
+  })
+
+// The board as ONE entry over the three columns, so the writes lay their guesses over one value and a guess gives way
+// to the server's answers all at once. Each column loads on its own (a column shows as soon as it answers), but once
+// shown, a column asked again keeps its cards, and the board takes the new answers only when every column asked again
+// has answered: a card a write moved is never in two columns, or in none, while one column is back and another isn't.
+export class GetBoard extends Query.StreamService<GetBoard>()("board/GetBoard", {
+  success: Board
+}) {
+  static readonly layer = this.toLayer(() =>
+    Stream.mergeAll(
+      COLUMNS.map((column) => GetCards.changes({ column }).pipe(Stream.map((r) => [column, r] as const))),
+      { concurrency: "unbounded" }
+    ).pipe(
+      Stream.mapAccum(
+        () => ({
+          cols: { todo: AsyncResult.initial(), doing: AsyncResult.initial(), done: AsyncResult.initial() } as Record<
+            Column,
+            AsyncResult.AsyncResult<ReadonlyArray<Card>, string>
+          >,
+          last: ""
+        }),
+        ({ cols, last }, [column, r]) => {
+          const next = { ...cols, [column]: r }
+          const asking = COLUMNS.some((c) => AsyncResult.isSuccess(next[c]) && next[c].waiting)
+          const board: Board = { todo: stateOf(next.todo), doing: stateOf(next.doing), done: stateOf(next.done) }
+          // Every element confirms the writes' guesses, so send one only when the board changed and no shown column
+          // is out being asked again.
+          const key = JSON.stringify(board)
+          return asking || key === last ? [{ cols: next, last }, []] as const : [{ cols: next, last: key }, [board]] as const
+        }
+      )
+    )
+  )
 }
 
 export class GetChecklist extends Query.Service<GetChecklist>()("board/GetChecklist", {

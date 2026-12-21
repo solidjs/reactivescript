@@ -3,7 +3,7 @@ import { AsyncResult } from "effect/reactivity"
 import { Command, Component, Query } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { BoardMessage as Msg } from "./messages.ts"
-import { type Card, type Column, COLUMN_NAME, COLUMNS, GetCards, GetChecklist, type Item, WIP_LIMIT } from "./server.ts"
+import { type Board, type Card, type Column, COLUMN_NAME, COLUMNS, GetBoard, GetCards, GetChecklist, type Item, WIP_LIMIT } from "./server.ts"
 import { AddCard, AddItem, ArchiveCard, MoveCard, RenameCard, RetryColumn, ToggleItem } from "./writes.ts"
 
 const VisitError = Schema.NullOr(Schema.Struct({ visit: Schema.Number, message: Schema.String }))
@@ -21,6 +21,18 @@ const shown = <A>(r: AsyncResult.AsyncResult<A, string>): Shown<A> =>
 const outcome = (failed: (reason: string) => typeof Msg.Type) =>
   Command.match({ onSuccess: () => Msg.Settled(), onFailure: (reason: string) => failed(reason) })
 const rowsOf = <A>(r: AsyncResult.AsyncResult<A, string>) => { const s = shown(r); return typeof s === "object" && "rows" in s ? s.rows : undefined }
+/** the board's column, or loading before any column has answered */
+const columnOf = (board: AsyncResult.AsyncResult<Board, never>, c: Column, own?: AsyncResult.AsyncResult<ReadonlyArray<Card>, string>): Shown<ReadonlyArray<Card>> => {
+  if (!AsyncResult.isSuccess(board)) return "loading"
+  const s = board.value[c]
+  // a failed column asked again (retry): loading until it answers
+  if (s._tag === "Failed" && own !== undefined && own.waiting) return "loading"
+  return s._tag === "Loaded" ? { rows: s.rows } : s._tag === "Failed" ? { error: s.message } : "loading"
+}
+const cardsOf = (board: AsyncResult.AsyncResult<Board, never>, c: Column) => {
+  const s = columnOf(board, c)
+  return typeof s === "object" && "rows" in s ? s.rows : undefined
+}
 
 const BoardPageNoDeps = Html.component({
   name: "BoardPage",
@@ -41,6 +53,8 @@ const BoardPageNoDeps = Html.component({
   }),
   message: Msg,
   queries: {
+    board: { query: GetBoard, args: () => ({}) },
+    // each column's own answer, read only to show a failed column loading again while it's retried
     todo: { query: GetCards, args: () => ({ column: "todo" as const }) },
     doing: { query: GetCards, args: () => ({ column: "doing" as const }) },
     done: { query: GetCards, args: () => ({ column: "done" as const }) },
@@ -66,7 +80,7 @@ const BoardPageNoDeps = Html.component({
       $.evolve({ selected: id, visit: (v) => v + 1, titleInput: "", itemInput: "", renameError: null, itemError: null }),
     ClickedMove: ($, { id, to, index }) => {
       for (const from of COLUMNS) {
-        const card = rowsOf($.queries[from])?.find((c) => c.id === id)
+        const card = cardsOf($.queries.board, from)?.find((c) => c.id === id)
         if (card) return $.evolve({ moveError: null }).run(MoveCard.make({ card, to, index }).pipe(outcome((reason) => Msg.FailedMove({ reason }))))
       }
       return $.model
@@ -108,7 +122,7 @@ const BoardPageNoDeps = Html.component({
     FailedItem: ($, { visit, reason }) => $.evolve({ itemError: { visit, message: reason } })
   },
   view: (h, model) => {
-    const cols = { todo: shown(h.queries.todo), doing: shown(h.queries.doing), done: shown(h.queries.done) }
+    const cols = { todo: columnOf(h.queries.board, "todo", h.queries.todo), doing: columnOf(h.queries.board, "doing", h.queries.doing), done: columnOf(h.queries.board, "done", h.queries.done) }
     const rows = (c: Column) => { const s = cols[c]; return typeof s === "object" && "rows" in s ? s.rows : undefined }
     // a card may move into `target` from another column once it has loaded, and Doing only while under its limit
     const canEnter = (target: Column) => {
@@ -117,6 +131,12 @@ const BoardPageNoDeps = Html.component({
     }
     const errorIn = (e: { visit: number; message: string } | null) => (e !== null && e.visit === model.visit ? e.message : null)
 
+    // The selected card counts from its checklist once that has loaded: the checklist and the board are two entries,
+    // and an item write's re-asks land in each at its own time.
+    const items = model.selected === null ? undefined : rowsOf(h.queries.checklist)
+    const progress = (list: ReadonlyArray<Item>) => `${list.filter((i) => !i.adding && i.done).length}/${list.length}`
+    const count = (c: Card) => (c.id === model.selected && items !== undefined ? progress(items) : `${c.done}/${c.total}`)
+
     const cardRow = (column: Column, list: ReadonlyArray<Card>) => (c: Card, i: number) => {
       if (c.adding) return h.li.key(`adding${c.id}`).children(h.span.attr("data-testid", "card").children(`${c.title} (adding…)`))
       const at = COLUMNS.indexOf(column)
@@ -124,7 +144,7 @@ const BoardPageNoDeps = Html.component({
       return h.li.key(String(c.id)).children(
         h.button.attr("data-testid", "card").attr("aria-pressed", c.id === model.selected ? "true" : "false")
           .on("click", Msg.ClickedCard({ id: c.id }))
-          .children(`#${c.id} ${c.title} · ${c.done}/${c.total}`),
+          .children(`#${c.id} ${c.title} · ${count(c)}`),
         left !== undefined && h.button.attr("data-testid", "left").disabled(!canEnter(left))
           .on("click", Msg.ClickedMove({ id: c.id, to: left, index: rows(left)?.length ?? 0 })).children("left"),
         right !== undefined && h.button.attr("data-testid", "right").disabled(!canEnter(right))
@@ -186,7 +206,7 @@ const BoardPageNoDeps = Html.component({
             ? h.p(`checklist error: ${list.error}`)
             : [
               h.ul(list.rows.map(itemRow)),
-              h.p.attr("data-testid", "progress").children(`${list.rows.filter((i) => !i.adding && i.done).length}/${list.rows.length} done`)
+              h.p.attr("data-testid", "progress").children(`${progress(list.rows)} done`)
             ]
         ),
         h.div(
@@ -210,7 +230,7 @@ const BoardPageNoDeps = Html.component({
 // The page brings its own query cache, so leaving the page discards what it loaded.
 export const BoardPage = BoardPageNoDeps.pipe(
   Component.provide(Layer.mergeAll(
-    GetCards.layer, GetChecklist.layer,
+    GetBoard.layer.pipe(Layer.provide(GetCards.layer)), GetCards.layer, GetChecklist.layer,
     MoveCard.layer, AddCard.layer, RenameCard.layer, ArchiveCard.layer, ToggleItem.layer, AddItem.layer, RetryColumn.layer,
     Query.layer()
   ))

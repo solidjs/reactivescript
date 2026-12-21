@@ -1,14 +1,16 @@
 import { Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 
-/** what a query shows: its value once loaded (writes laid over), or its error, or nothing yet */
+/** what a query shows: its value once loaded (writes laid over), or its last failure, or nothing yet */
 export type Shown<A> = { value: A } | { error: string } | "loading"
 export const shown = <A>(r: AsyncResult.AsyncResult<A, string>): Shown<A> =>
-  Option.match(AsyncResult.value(r), {
-    onSome: (value) => ({ value }),
-    onNone: () =>
-      AsyncResult.isFailure(r) && !r.waiting
-        ? { error: Option.getOrElse(AsyncResult.error(r), () => "failed") }
-        : "loading"
+  AsyncResult.match(r, {
+    onInitial: () => "loading" as const,
+    onSuccess: ({ value }) => ({ value }),
+    // asked again after failing: loading until the answer comes
+    onFailure: (f) => (f.waiting ? "loading" as const : { error: Option.getOrElse(AsyncResult.error(f), () => "failed") })
   })
-export const valueOf = <A>(r: AsyncResult.AsyncResult<A, string>) => Option.getOrUndefined(AsyncResult.value(r))
+export const valueOf = <A>(r: AsyncResult.AsyncResult<A, string>) => {
+  const s = shown(r)
+  return typeof s === "object" && "value" in s ? s.value : undefined
+}

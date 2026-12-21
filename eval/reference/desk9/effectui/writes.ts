@@ -14,9 +14,12 @@ export class AssignIssue extends Command.Service<AssignIssue>()("desk/AssignIssu
   static readonly layer = this.toLayer(({ id, user }) => call(() => api.assign(id, user)))
 }
 
+// A rename asks the issue's list and detail again however it ends: with two renames out, only the server's answer
+// shows which landed last.
 export class RenameIssue extends Command.Service<RenameIssue>()("desk/RenameIssue", {
   args: { id: Schema.Number, title: Schema.String },
   error: Schema.String,
+  invalidates: ({ id }) => [GetIssues, GetIssue.entry({ id })],
   optimistic: ({ id, title }) => [
     GetIssues.patchAll((rows) => rows.map((r) => (r.id === id ? { ...r, title } : r))),
     GetIssue.patch({ id }, (d) => ({ ...d, title }))

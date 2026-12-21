@@ -206,7 +206,8 @@ const IssuesPageNoDeps = Html.component({
         assignError !== null && h.p.attr("data-testid", "assign-error").children(assignError),
         h.div(
           h.input.attr("data-testid", "title-input").value(model.titleInput).on("input", ({ value }) => Msg.UpdatedTitle({ value })),
-          h.button.attr("data-testid", "rename").on("click", Msg.ClickedRename()).children("rename"),
+          // a rename lays its guess over the title shown, so it waits until there is one
+          h.button.attr("data-testid", "rename").disabled(!AsyncResult.isSuccess(d)).on("click", Msg.ClickedRename()).children("rename"),
           renameError !== null && h.p(`rename error: ${renameError}`)
         ),
         h.button.attr("data-testid", "close").on("click", Msg.ClickedClose()).children("close"),
