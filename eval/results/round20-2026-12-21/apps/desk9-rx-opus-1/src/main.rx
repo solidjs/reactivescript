@@ -1,0 +1,27 @@
+import { IssuesPage } from "./issues.rx"
+import { HelpPage } from "./help.rx"
+import { SettingsPage } from "./settings.rx"
+
+export default component App() {
+  source page := "issues"
+  source openCount: number | null := null
+  source helpQuery := ""
+  source helpPick: number | null := null
+
+  <div class="app">
+    <nav class="tabs">
+      <button data-testid="tab-issues" aria-pressed={page == "issues"} onClick={() => { page := "issues" }}>{openCount == null ? "Issues" : `Issues (${openCount})`}</button>{" "}
+      <button data-testid="tab-help" aria-pressed={page == "help"} onClick={() => { helpQuery := ""; helpPick := null; page := "help" }}>Help</button>{" "}
+      <button data-testid="tab-settings" aria-pressed={page == "settings"} onClick={() => { page := "settings" }}>Settings</button>
+    </nav>
+    {if page == "issues" {
+      <IssuesPage
+        onCount={n => { openCount := n }}
+        onOpenHelp={(q, id) => { helpQuery := q; helpPick := id; page := "help" }} />
+    } else if page == "help" {
+      <HelpPage initialQuery={helpQuery} initialPick={helpPick} />
+    } else {
+      <SettingsPage />
+    }}
+  </div>
+}

@@ -1,0 +1,605 @@
+// Issue desk: an issue tracker, a help catalogue and the user's settings behind three tabs.
+// Every page is built when it is opened and discarded when it is left. Writes are optimistic:
+// each one is a patch on `patches` until its reply lands; a declined reply removes its patch.
+
+shape Issue
+  id: number
+  title: string
+  assignee: string
+
+shape IssuesReply
+  status: string
+  error: string
+  items: Issue[]
+
+shape IssueRow
+  id: number
+  title: string
+  assignee: string
+
+shape IssueDetail
+  status: string
+  error: string
+  title: string
+  body: string
+
+shape CommentItem
+  author: string
+  msg: string
+
+shape CommentsReply
+  status: string
+  error: string
+  items: CommentItem[]
+
+shape LabelsReply
+  status: string
+  error: string
+  items: string[]
+
+shape HelpHit
+  id: number
+  name: string
+
+shape HitsReply
+  status: string
+  error: string
+  q: string
+  items: HelpHit[]
+
+shape HelpItem
+  status: string
+  error: string
+  name: string
+  blurb: string
+
+shape Setting
+  status: string
+  error: string
+  name: string
+  theme: string
+  density: string
+
+shape Reply
+  ok: bool
+  error: string
+  seq: number
+
+shape SaveReply
+  ok: bool
+  error: string
+  name: string
+  theme: string
+  density: string
+
+shape Patch
+  seq: number
+  kind: string
+  id: number
+  value: string
+  extra: string
+  origin: string
+  phase: string
+
+fn titleOf(base: string, id: number, ps: Patch[]): string =
+  match ps.filter(q => q.kind == "rename" and q.id == id).at(-1) { case some(q) => q.value, case none => base }
+
+fn assigneeOf(base: string, id: number, ps: Patch[]): string =
+  match ps.filter(q => q.kind == "assign" and q.id == id).at(-1) { case some(q) => q.value, case none => base }
+
+fn originOf(ps: Patch[], seq: number): string =
+  match ps.filter(q => q.seq == seq).at(-1) { case some(q) => q.origin, case none => "" }
+
+fn present(base: string[], id: number, ps: Patch[], l: string): bool =
+  (base.filter(b => b == l).length + ps.filter(q => q.kind == "label+" and q.id == id and q.value == l).length - ps.filter(q => q.kind == "label-" and q.id == id and q.value == l).length) > 0
+
+fn shownLabels(base: string[], id: number, ps: Patch[]): string[] =
+  base.filter(l => present(base, id, ps, l)).concat(ps.filter(q => q.kind == "label+" and q.id == id and (not base.includes(q.value)) and present(base, id, ps, q.value) and ps.filter(r => r.kind == "label+" and r.id == id and r.value == q.value and r.seq > q.seq).length == 0).map(q => q.value))
+
+fn nameProblem(n: string): string =
+  n.trim() == "" ? "Display name is required" : (n.length > 20 ? `Display name must be at most 20 characters, not ${n.length}` : "")
+
+component Desk
+  state page = "issues"
+  state user = "guest"
+  state mode = "open"
+  state selectedId = 0
+  state titleDraft = ""
+  state commentDraft = ""
+  state labelDraft = ""
+  state query = ""
+  state selectedHit = 0
+  state patches: Patch[] = []
+  state nextSeq = 1
+  state lastCount = -1
+  state assignError = ""
+  state renameError = ""
+  state closeError = ""
+  state postError = ""
+  state labelError = ""
+  state rowError = ""
+  state nameTouched = false
+  state nameText = ""
+  state themeTouched = false
+  state themeText = ""
+  state densityTouched = false
+  state densityText = ""
+  state savedFlag = false
+  state savedName = ""
+  state savedTheme = ""
+  state savedDensity = ""
+  state sentName = ""
+  state sentTheme = ""
+  state sentDensity = ""
+  state saveError = ""
+
+  resource issues = listIssues(mode) when page == "issues" as shape IssuesReply transient
+  resource issue = getIssue(selectedId) when page == "issues" and selectedId > 0 as shape IssueDetail transient
+  resource comments = listComments(selectedId) when page == "issues" and selectedId > 0 as shape CommentsReply transient
+  resource labels = listLabels(selectedId) when page == "issues" and selectedId > 0 as shape LabelsReply transient
+  resource related = searchHelp(issue.title) when page == "issues" and issueOk as shape HitsReply transient
+  resource hits = searchHelp(query) when page == "help" and query.length >= 2 as shape HitsReply transient
+  resource item = getItem(selectedHit) when page == "help" and selectedHit > 0 as shape HelpItem transient
+  resource settings = loadSettings() when page == "settings" as shape Setting transient
+
+  mutation assignSent as shape Reply queue then afterAssign
+  mutation renameSent as shape Reply queue then afterRename
+  mutation closeSent as shape Reply queue then afterClose
+  mutation postSent as shape Reply queue then afterPost
+  mutation labelSent as shape Reply queue then afterLabel
+  mutation saveSent as shape SaveReply queue then afterSave
+
+  derive liveList = page == "issues" and mode == "open" and current(issues) and issues.status == "ok"
+  derive closedIds = patches.filter(q => q.kind == "close").map(q => q.id)
+  derive rows = issues.items.filter(i => not (mode == "open" and closedIds.includes(i.id))).map(i => IssueRow(id=i.id, title=titleOf(i.title, i.id, patches), assignee=assigneeOf(i.assignee, i.id, patches)))
+  derive shownCount = liveList ? rows.length : lastCount
+  derive issuesTab = shownCount < 0 ? "Issues" : `Issues (${shownCount})`
+  derive issueOk = issue.status == "ok" and current(issue)
+  derive detailTitle = titleOf(issue.title, selectedId, patches)
+  derive commentPatches = patches.filter(q => q.kind == "comment" and q.id == selectedId)
+  derive labelsShown = shownLabels(labels.items, selectedId, patches)
+  derive lastAssign = match assignSent { case some(r) => r, case none => Reply(ok=true, error="", seq=0) }
+  derive lastRename = match renameSent { case some(r) => r, case none => Reply(ok=true, error="", seq=0) }
+  derive lastClose = match closeSent { case some(r) => r, case none => Reply(ok=true, error="", seq=0) }
+  derive lastPost = match postSent { case some(r) => r, case none => Reply(ok=true, error="", seq=0) }
+  derive lastLabel = match labelSent { case some(r) => r, case none => Reply(ok=true, error="", seq=0) }
+  derive lastSave = match saveSent { case some(r) => r, case none => SaveReply(ok=true, error="", name="", theme="", density="") }
+  derive draftName = nameTouched ? nameText : settings.name
+  derive draftTheme = themeTouched ? themeText : settings.theme
+  derive draftDensity = densityTouched ? densityText : settings.density
+  derive nameError = nameProblem(draftName)
+  derive shownSaved = savedFlag ? `Saved: ${savedName} · ${savedTheme} · ${savedDensity}` : `Saved: ${settings.name} · ${settings.theme} · ${settings.density}`
+  derive savingLine = `Saved: ${sentName} · ${sentTheme} · ${sentDensity} (saving…)`
+
+  action goPage(p: string)
+    if p != page
+      if liveList
+        lastCount = rows.length
+      page = p
+      user = "guest"
+      mode = "open"
+      selectedId = 0
+      titleDraft = ""
+      commentDraft = ""
+      labelDraft = ""
+      query = ""
+      selectedHit = 0
+      patches = []
+      assignError = ""
+      renameError = ""
+      closeError = ""
+      postError = ""
+      labelError = ""
+      rowError = ""
+      nameTouched = false
+      nameText = ""
+      themeTouched = false
+      themeText = ""
+      densityTouched = false
+      densityText = ""
+      savedFlag = false
+      saveError = ""
+
+  action openRelated(id: number)
+    if liveList
+      lastCount = rows.length
+    page = "help"
+    user = "guest"
+    mode = "open"
+    selectedId = 0
+    titleDraft = ""
+    commentDraft = ""
+    labelDraft = ""
+    query = issue.title
+    selectedHit = id
+    patches = []
+    assignError = ""
+    renameError = ""
+    closeError = ""
+    postError = ""
+    labelError = ""
+    rowError = ""
+    nameTouched = false
+    nameText = ""
+    themeTouched = false
+    themeText = ""
+    densityTouched = false
+    densityText = ""
+    savedFlag = false
+    saveError = ""
+
+  action setUser(v: string)
+    user = v
+
+  action setMode(m: string)
+    if m != mode
+      if liveList
+        lastCount = rows.length
+      mode = m
+
+  action selectIssue(id: number)
+    if id != selectedId
+      selectedId = id
+      titleDraft = ""
+      assignError = ""
+      renameError = ""
+      closeError = ""
+      postError = ""
+      labelError = ""
+      patches = patches.filter(q => q.phase == "sending" or not (q.kind == "comment" or q.kind == "label+" or q.kind == "label-"))
+
+  action setTitle(v: string)
+    titleDraft = v
+
+  action setComment(v: string)
+    commentDraft = v
+
+  action setLabel(v: string)
+    labelDraft = v
+
+  action retryIssue
+    refresh issue
+
+  action assignDetail
+    let u = user.trim()
+    if selectedId > 0 and u != ""
+      assignError = ""
+      let s = nextSeq
+      nextSeq = s + 1
+      patches = patches.concat([Patch(seq=s, kind="assign", id=selectedId, value=u, extra="", origin="detail", phase="sending")])
+      send assignSent = assignIssue(s, selectedId, u)
+
+  action assignRow(id: number)
+    let u = user.trim()
+    rowError = ""
+    if id > 0 and u != ""
+      let s = nextSeq
+      nextSeq = s + 1
+      patches = patches.concat([Patch(seq=s, kind="assign", id=id, value=u, extra="", origin="row", phase="sending")])
+      send assignSent = assignIssue(s, id, u)
+
+  action renameDetail
+    let t = titleDraft.trim()
+    if selectedId > 0 and t != ""
+      renameError = ""
+      let s = nextSeq
+      nextSeq = s + 1
+      patches = patches.concat([Patch(seq=s, kind="rename", id=selectedId, value=t, extra="", origin="detail", phase="sending")])
+      send renameSent = renameIssue(s, selectedId, t)
+
+  action closeDetail
+    if selectedId > 0
+      closeError = ""
+      let s = nextSeq
+      nextSeq = s + 1
+      patches = patches.concat([Patch(seq=s, kind="close", id=selectedId, value="", extra="", origin="detail", phase="sending")])
+      send closeSent = closeIssue(s, selectedId)
+
+  action closeRow(id: number)
+    rowError = ""
+    let s = nextSeq
+    nextSeq = s + 1
+    patches = patches.concat([Patch(seq=s, kind="close", id=id, value="", extra="", origin="row", phase="sending")])
+    send closeSent = closeIssue(s, id)
+
+  action postDetail
+    let t = commentDraft.trim()
+    if selectedId > 0 and t != ""
+      postError = ""
+      commentDraft = ""
+      let s = nextSeq
+      nextSeq = s + 1
+      patches = patches.concat([Patch(seq=s, kind="comment", id=selectedId, value=t, extra=user.trim(), origin="detail", phase="sending")])
+      send postSent = addCommentTo(s, selectedId, user.trim(), t)
+
+  action addLabelDetail
+    let l = labelDraft.trim()
+    if selectedId > 0 and l != "" and (not labelsShown.includes(l))
+      labelError = ""
+      labelDraft = ""
+      let s = nextSeq
+      nextSeq = s + 1
+      patches = patches.concat([Patch(seq=s, kind="label+", id=selectedId, value=l, extra="", origin="detail", phase="sending")])
+      send labelSent = changeLabel(s, selectedId, true, l)
+
+  action removeLabelDetail(l: string)
+    if selectedId > 0
+      labelError = ""
+      let s = nextSeq
+      nextSeq = s + 1
+      patches = patches.concat([Patch(seq=s, kind="label-", id=selectedId, value=l, extra="", origin="detail", phase="sending")])
+      send labelSent = changeLabel(s, selectedId, false, l)
+
+  action afterAssign
+    let r = lastAssign
+    let origin = originOf(patches, r.seq)
+    if origin != ""
+      if r.ok
+        patches = patches.map(q => q.seq == r.seq ? Patch(q, phase="done") : q)
+      else
+        patches = patches.filter(q => q.seq != r.seq)
+        if origin == "row"
+          rowError = `row error: ${r.error}`
+        else
+          assignError = r.error
+
+  action afterRename
+    let r = lastRename
+    let origin = originOf(patches, r.seq)
+    if origin != ""
+      if r.ok
+        patches = patches.map(q => q.seq == r.seq ? Patch(q, phase="done") : q)
+      else
+        patches = patches.filter(q => q.seq != r.seq)
+        renameError = `rename error: ${r.error}`
+
+  action afterClose
+    let r = lastClose
+    let origin = originOf(patches, r.seq)
+    if origin != ""
+      if r.ok
+        patches = patches.map(q => q.seq == r.seq ? Patch(q, phase="done") : q)
+      else
+        patches = patches.filter(q => q.seq != r.seq)
+        if origin == "row"
+          rowError = `row error: ${r.error}`
+        else
+          closeError = `close error: ${r.error}`
+
+  action afterPost
+    let r = lastPost
+    let origin = originOf(patches, r.seq)
+    if origin != ""
+      if r.ok
+        patches = patches.map(q => q.seq == r.seq ? Patch(q, phase="done") : q)
+      else
+        patches = patches.filter(q => q.seq != r.seq)
+        postError = `post error: ${r.error}`
+
+  action afterLabel
+    let r = lastLabel
+    let origin = originOf(patches, r.seq)
+    if origin != ""
+      if r.ok
+        patches = patches.map(q => q.seq == r.seq ? Patch(q, phase="done") : q)
+      else
+        patches = patches.filter(q => q.seq != r.seq)
+        labelError = `label error: ${r.error}`
+
+  action setQuery(v: string)
+    query = v
+
+  action pickHit(id: number)
+    selectedHit = id
+
+  action retryItem
+    refresh item
+
+  action retryLoad
+    refresh settings
+
+  action setName(v: string)
+    nameTouched = true
+    nameText = v
+
+  action pickTheme(t: string)
+    themeTouched = true
+    themeText = t
+
+  action toggleDensity
+    densityTouched = true
+    densityText = draftDensity == "compact" ? "comfortable" : "compact"
+
+  action saveDraft
+    if nameError == ""
+      saveError = ""
+      sentName = draftName.trim()
+      sentTheme = draftTheme
+      sentDensity = draftDensity
+      send saveSent = saveSettings(draftName.trim(), draftTheme, draftDensity)
+
+  action afterSave
+    let r = lastSave
+    if r.ok
+      savedFlag = true
+      savedName = r.name
+      savedTheme = r.theme
+      savedDensity = r.density
+    else
+      saveError = `Save failed: ${r.error}`
+
+  view
+    main width="100%" height="100%" display="flex" flex-direction="column"
+      column padding=16
+        text "Issue desk" role="heading" aria-level=1
+      row role="tablist" gap=8 padding=16
+        button role="tab" aria-selected=(page == "issues") press=goPage("issues") testId="tab-issues"
+          text issuesTab
+        button role="tab" aria-selected=(page == "help") press=goPage("help") testId="tab-help"
+          text "Help"
+        button role="tab" aria-selected=(page == "settings") press=goPage("settings") testId="tab-settings"
+          text "Settings"
+      scroll flex=1 min-height=0 padding=16
+        if page == "issues"
+          column gap=12
+            row gap=8 align-items="center"
+              text "User"
+              input value=user input=setUser type="text" testId="user" aria-label="Current user"
+            row gap=8
+              button press=setMode("open") buttonStyle="bordered" testId="filter-open"
+                text "Open"
+              button press=setMode("closed") buttonStyle="bordered" testId="filter-closed"
+                text "Closed"
+            list testId="list"
+              if not current(issues)
+                row
+                  text `loading ${mode} issues`
+              else if issues.status == "error"
+                row
+                  text `list error: ${issues.error}`
+              else
+                for i in rows key=i.id
+                  row
+                    button press=selectIssue(i.id) testId="issue"
+                      text `#${i.id} ${i.title} (${i.assignee == "" ? "unassigned" : i.assignee})`
+                    button press=assignRow(i.id) testId="row-assign"
+                      text `assign to ${user}`
+                    if mode == "open"
+                      button press=closeRow(i.id) testId="row-close"
+                        text "close"
+            if rowError != ""
+              text rowError testId="row-error"
+            column testId="detail" gap=8
+              if selectedId == 0
+                text "select an issue"
+              else
+                if not current(issue)
+                  text `loading #${selectedId}`
+                else if issue.status == "missing"
+                  text `detail error: issue #${selectedId} not found`
+                else if issue.status == "error"
+                  text `detail error: ${issue.error}`
+                else
+                  text `#${selectedId} ${detailTitle}` role="heading" aria-level=2
+                  text issue.body
+                button press=retryIssue testId="retry"
+                  text "retry"
+                button press=assignDetail testId="assign"
+                  text `assign to ${user}`
+                if assignError != ""
+                  text assignError testId="assign-error"
+                row gap=8
+                  input value=titleDraft input=setTitle type="text" testId="title-input" aria-label="New title"
+                  button press=renameDetail testId="rename"
+                    text "rename"
+                if renameError != ""
+                  text renameError testId="rename-error"
+                button press=closeDetail testId="close"
+                  text "close"
+                if closeError != ""
+                  text closeError testId="close-error"
+                text "Comments" role="heading" aria-level=3
+                column testId="comments" gap=4
+                  if not current(comments)
+                    text "loading comments"
+                  else if comments.status == "error"
+                    text `comments error: ${comments.error}`
+                  else
+                    for c, n in comments.items key=n
+                      text `${c.author}: ${c.msg}` testId="comment"
+                  for p in commentPatches key=p.seq
+                    text (p.phase == "sending" ? `${p.extra}: ${p.value} (sending…)` : `${p.extra}: ${p.value}`) testId="comment"
+                row gap=8
+                  input value=commentDraft input=setComment type="text" testId="comment-input" aria-label="Comment"
+                  button press=postDetail testId="post"
+                    text "post"
+                if postError != ""
+                  text postError testId="post-error"
+                text "Labels" role="heading" aria-level=3
+                column testId="labels" gap=4
+                  if not current(labels)
+                    text "loading labels"
+                  else if labels.status == "error"
+                    text `labels error: ${labels.error}`
+                  else
+                    for l in labelsShown key=l
+                      row gap=8
+                        text l testId="label"
+                        button press=removeLabelDetail(l) testId="remove-label"
+                          text `remove ${l}`
+                row gap=8
+                  input value=labelDraft input=setLabel type="text" testId="label-input" aria-label="New label"
+                  button press=addLabelDetail testId="add-label"
+                    text "add label"
+                if labelError != ""
+                  text labelError testId="label-error"
+                if issueOk
+                  column testId="related" gap=4
+                    if not current(related)
+                      text "finding related help"
+                    else if related.status == "error"
+                      text `related help failed: ${related.error}`
+                    else if related.items.length == 0
+                      text "no related help"
+                    else
+                      for h in related.items.slice(0, 3) key=h.id
+                        button press=openRelated(h.id) testId="related-hit"
+                          text h.name
+        if page == "help"
+          column gap=12
+            input value=query input=setQuery type="search" testId="query" aria-label="Search help"
+            column testId="results" gap=8
+              if query.length == 1
+                text `too short: ${query}`
+              else if query.length >= 2
+                if not current(hits)
+                  text "searching…"
+                if hits.status == "error"
+                  text `search failed: ${hits.error}`
+                else if hits.status == "ok"
+                  text `${hits.items.length} results for ${hits.q}`
+                  list
+                    for h in hits.items key=h.id
+                      row
+                        button press=pickHit(h.id) testId="hit"
+                          text (selectedHit == h.id ? `> ${h.name}` : h.name)
+            column testId="item" gap=8
+              if selectedHit == 0
+                text "pick a result"
+              else if not current(item)
+                text "loading…"
+              else if item.status == "missing"
+                text `item ${selectedHit} not found`
+              else if item.status == "error"
+                text `failed: ${item.error}`
+                button press=retryItem testId="retry-item"
+                  text "retry"
+              else
+                text item.name role="heading" aria-level=2
+                text item.blurb
+        if page == "settings"
+          column testId="settings" gap=12
+            if not current(settings)
+              text "Loading settings…" testId="load"
+            else if settings.status == "error"
+              text `Could not load settings: ${settings.error}` testId="load"
+              button press=retryLoad testId="retry-load"
+                text "retry"
+            else
+              text (pending(saveSent) ? savingLine : shownSaved) testId="saved"
+              input value=draftName input=setName type="text" testId="name" aria-label="Display name"
+              text `${draftName.length}/20` testId="name-count"
+              if nameError != ""
+                text nameError testId="name-error"
+              row gap=8
+                button press=pickTheme("light") testId="theme-light"
+                  text "Light"
+                button press=pickTheme("dark") testId="theme-dark"
+                  text "Dark"
+                button press=toggleDensity testId="density-toggle"
+                  text "Density"
+              text `Preview: ${draftTheme} / ${draftDensity}` testId="preview"
+              button press=saveDraft buttonStyle="filled" testId="save"
+                text "Save"
+              if saveError != ""
+                text saveError testId="save-error"

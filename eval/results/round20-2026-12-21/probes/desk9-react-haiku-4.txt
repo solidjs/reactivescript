@@ -1,0 +1,10 @@
+== probe results/round15-2026-11-16/trace/holds9.mjs
+✓ HOLD base: a declined assignment keeps a rename in flight on the same issue
+✓ HOLD base: a declined rename keeps an assignment in flight on the same issue
+✓ HOLD rows: a declined row close leaves a rename out on another issue
+== probe results/board-probe-2026-11-17/trace/holds9-reopen.mjs
+✓ HOLD reopened with a row close out: the open list
+✓ HOLD reopened from the closed list with an assign out: the open list
+== probe results/effectui-prep/holds9-effectui.mjs
+✓ HOLD a detail retried while a rename is out
+✗ HOLD open issues re-opened while a row close is out

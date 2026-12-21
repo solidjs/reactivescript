@@ -1,0 +1,43 @@
+== hidden
+77/77 passed
+== overlap
+✗ base: a declined rename keeps an assignment in flight on the same issue
+✗ base: settings: a later save failing while an earlier one is out shows its error and then the earlier result
+✗ two closes at once: a declined one leaves the other off the count
+✗ rows: a detail assign and a newer row assign on one issue: the newer shows while the older answers
+✗ rows: a row action that answers after the issues page was left changes nothing on its return
+33/38 passed
+== fuzz
+desk9-contract-haiku-1: 16/20 seeds found a hole
+  seed 1 step 5: dropped guess: #4 assignee: showed "bob" while it was in flight, now "dana"
+    user bob ; focus ; land fetchIssues:open ; row-assign 2 ; row-close 0
+  seed 2 step 28: detail title: "#2 Old buglong goneRetryassign to guestRenameCloseCommentsco", server "Bravo"
+    filter closed ; land fetchIssues:closed ; row-assign 0 ; select #2 ; land fetchIssue:2 ; assign ; rename Delta ; fail renameIssue:2,Delta ; fail fetchIssues:open ; close ; focus ; land fetchLabels:2 ; fail search:Old bug ; land closeIssue:2 ; fail fetchComments:2 ; row-assign 0 ; select #2 ; post fixed? ; select #2 ; post fixed? ; select #2 ; row-assign 0 ; filter open ; rename Alpha ; rename 
+  seed 3 step 15: dropped guess: #4 open: showed false while it was in flight, now true
+    user bob ; land fetchIssues:open ; row-close 0 ; fail closeIssue:1 ; select #4 ; add-label p1 ; land fetchLabels:4 ; row-assign 2 ; select #4 ; land assign:4,bob ; add-label bug ; fail addLabel:4,p1 ; land fetchComments:4 ; row-close 2 ; row-close 0
+  seed 4 step 26: dropped guess: #4 open: showed false while it was in flight, now true
+    filter closed ; land fetchIssues:open ; user guest ; tab help ; tab issues ; focus ; tab help ; tab issues ; focus ; filter closed ; land fetchIssues:open ; tab help ; fail fetchIssues:closed ; tab issues ; focus ; land fetchIssues:open ; row-assign 1 ; fail assign:3,guest ; row-close 0 ; filter closed ; filter open ; land fetchIssues:closed ; land fetchIssues:open ; land closeIssue:1 ; row-cl
+  seed 5 step 8: dropped guess: #1 open: showed false while it was in flight, now true
+    focus ; fail fetchIssues:open ; tab help ; tab issues ; focus ; land fetchIssues:open ; row-close 0 ; row-assign 1
+  seed 7 step 3: dropped guess: #3 open: showed false while it was in flight, now true
+    land fetchIssues:open ; row-close 1 ; row-assign 0
+  seed 8 step 14: dropped guess: #1 assignee: showed "guest" while it was in flight, now null
+    land fetchIssues:open ; row-close 1 ; filter closed ; fail fetchIssues:closed ; user bob ; land closeIssue:3 ; tab help ; tab issues ; land fetchIssues:open ; row-assign 1 ; select #1 ; land fetchComments:1 ; assign ; rename Delta
+  seed 9 step 18: dropped guess: #4 assignee: showed "guest" while it was in flight, now "dana"
+    land fetchIssues:open ; filter closed ; tab help ; land fetchIssues:closed ; tab issues ; tab help ; land fetchIssues:open ; tab issues ; filter closed ; focus ; filter open ; user guest ; land fetchIssues:open ; land fetchIssues:closed ; select #4 ; assign ; land fetchComments:4 ; rename Bravo
+  seed 11 step 14: dropped guess: #4 assignee: showed "guest" while it was in flight, now "dana"
+    tab help ; tab issues ; tab help ; land fetchIssues:open ; tab issues ; focus ; tab help ; tab issues ; land fetchIssues:open ; row-assign 1 ; land assign:3,guest ; row-assign 2 ; user ann ; row-assign 0
+  seed 12 step 10: dropped guess: #4 open: showed false while it was in flight, now true
+    land fetchIssues:open ; focus ; select #1 ; row-close 1 ; select #4 ; land closeIssue:3 ; row-assign 1 ; rename Alpha ; close ; rename Alpha
+  seed 14 step 12: dropped guess: #1 assignee: showed "guest" while it was in flight, now null
+    filter closed ; filter open ; land fetchIssues:open ; land fetchIssues:closed ; row-assign 0 ; select #1 ; land fetchIssue:1 ; land fetchLabels:1 ; close ; row-close 1 ; fail fetchComments:1 ; rename Alpha
+  seed 15 step 14: dropped guess: #1 open: showed false while it was in flight, now true
+    land fetchIssues:open ; row-assign 0 ; focus ; land assign:1,guest ; row-assign 0 ; fail assign:1,guest ; row-assign 0 ; focus ; row-assign 0 ; select #3 ; land fetchLabels:3 ; close ; row-close 0 ; row-close 0
+  seed 16 step 25: dropped guess: #2 title: showed "Bravo" while it was in flight, now "Old bug"
+    user guest ; fail fetchIssues:open ; focus ; tab help ; tab issues ; filter closed ; land fetchIssues:open ; focus ; land fetchIssues:closed ; select #2 ; land fetchComments:2 ; close ; post me too ; fail addComment:2,guest,me too ; row-assign 0 ; close ; post fixed? ; post ping ; assign ; land addComment:2,guest,fixed? ; land fetchLabels:2 ; fail assign:2,guest ; select #2 ; rename Bravo ; as
+  seed 17 step 9: dropped guess: #3 open: showed false while it was in flight, now true
+    user bob ; land fetchIssues:open ; row-assign 1 ; land assign:3,bob ; row-assign 0 ; land assign:1,bob ; row-assign 1 ; row-close 1 ; row-close 0
+  seed 18 step 6: dropped guess: #1 open: showed false while it was in flight, now true
+    land fetchIssues:open ; select #4 ; row-close 0 ; land fetchLabels:4 ; assign ; row-close 0
+  seed 19 step 4: dropped guess: #3 assignee: showed "guest" while it was in flight, now null
+    land fetchIssues:open ; user guest ; row-assign 1 ; row-close 2

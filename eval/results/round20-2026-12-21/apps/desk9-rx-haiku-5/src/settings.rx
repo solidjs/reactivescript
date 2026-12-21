@@ -1,0 +1,60 @@
+import pure { loadSettings } from "./api"
+import { saveSettings } from "./api"
+import { Settings } from "./api"
+
+export component SettingsPage() {
+  source savedAns = await loadSettings()
+  source saveError := ""
+
+  action save(s: Settings) {
+    guess savedAns := s
+    affects savedAns
+    onFlush(() => { saveError := "" })
+    try {
+      let answer = await saveSettings(s)
+      savedAns := answer
+    } catch (e) {
+      saveError := `Save failed: ${e.message}`
+    }
+  }
+
+  <section>
+    {loading fallback { <p data-testid="load">Loading settings…</p> } {
+      errored fallback(e) {
+        <div data-testid="load">
+          <p>{`Could not load settings: ${e.message}`}</p>
+          <button data-testid="retry-load" onClick={() => { refresh savedAns }}>retry</button>
+        </div>
+      } {
+        <div>
+          <p data-testid="saved">{`Saved: ${savedAns.name} · ${savedAns.theme} · ${savedAns.density}${(pending? savedAns) ? " (saving…)" : ""}`}</p>
+          <SettingsForm initial={savedAns} onSave={(s) => { save(s) }} />
+          {if saveError != "" { <p data-testid="save-error">{saveError}</p> }}
+        </div>
+      }
+    }}
+  </section>
+}
+
+// The draft: seeded once from the loaded settings, then it belongs to the user.
+component SettingsForm(props: { initial: Settings; onSave: (s: Settings) => void }) {
+  source name := peek(props.initial.name)
+  source theme := peek(props.initial.theme)
+  source density := peek(props.initial.density)
+  problem = name.length == 0 ? "Display name is required" : name.length > 20 ? `Display name must be at most 20 characters, not ${name.length}` : ""
+
+  <div>
+    <input data-testid="name" value={name} onInput={(e) => { name := e.target.value }} />
+    <span data-testid="name-count">{`${name.length}/20`}</span>
+    {if problem != "" { <p data-testid="name-error">{problem}</p> }}
+    <button data-testid="theme-light" onClick={() => { theme := "light" }}>light</button>
+    <button data-testid="theme-dark" onClick={() => { theme := "dark" }}>dark</button>
+    <button data-testid="density-toggle" onClick={() => { density := density == "compact" ? "comfortable" : "compact" }}>density</button>
+    <p data-testid="preview">{`Preview: ${theme} / ${density}`}</p>
+    <button data-testid="save" onClick={() => {
+      if (problem == "") {
+        props.onSave({ name: name, theme: theme, density: density })
+      }
+    }}>save</button>
+  </div>
+}

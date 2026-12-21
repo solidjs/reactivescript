@@ -1,0 +1,261 @@
+import pure { fetchIssues, fetchIssue, fetchComments, fetchLabels, search } from "./api"
+import { assign, renameIssue, closeIssue, addComment, addLabel, removeLabel } from "./api"
+
+type CRow = { author: string; text: string; key?: number; sending?: boolean }
+type Err = { id: number; msg: string }
+
+component OpenCount(props: { n: number; onCount: (n: number) => void }) {
+  effect (props.n) { props.onCount($0) }
+  <span hidden></span>
+}
+
+component Related(props: { title: string; onOpen: (id: number) => void }) {
+  related = await search(props.title)
+  topRelated key id = related.slice(0, 3)
+  <div data-testid="related">
+    {loading on(props.title) fallback { <p>finding related help</p> } {
+      {errored fallback(e) { <p>related help failed: {e.message}</p> } {
+        {if topRelated.length == 0 {
+          <p>no related help</p>
+        } else {
+          {for h in topRelated {
+            <button data-testid="related-hit" onClick={() => { props.onOpen(h.id) }}>{h.name}</button>
+          }}
+        }}
+      }}
+    }}
+  </div>
+}
+
+export component IssuesPage(props: { onCount: (n: number) => void; onOpenHelp: (q: string, id: number) => void }) {
+  source user := "guest"
+  source filter := "open"
+  source selected: number := -1
+  source titleText := ""
+  source commentText := ""
+  source labelText := ""
+  source seq := 0
+
+  source rowErr := ""
+  source assignErr: Err := { id: -1, msg: "" }
+  source renameErr: Err := { id: -1, msg: "" }
+  source closeErr: Err := { id: -1, msg: "" }
+  source postErr: Err := { id: -1, msg: "" }
+  source labelErr: Err := { id: -1, msg: "" }
+
+  source issuesAns = await fetchIssues(filter) -> null
+  issues key id = issuesAns == null ? [] : issuesAns
+
+  detail = selected < 0 ? null : await fetchIssue(selected)
+  comments: CRow[] = selected < 0 ? [] : await fetchComments(selected)
+  labels = selected < 0 ? [] : await fetchLabels(selected)
+
+  action assignIt(id: number, who: string, row: boolean) {
+    if (row) {
+      onFlush(() => { rowErr := "" })
+    } else {
+      onFlush(() => { assignErr := { id: id, msg: "" } })
+    }
+    try {
+      guess issues := rs => rs.map(x => x.id == id ? { ...x, assignee: who } : x)
+      await assign(id, who)
+    } catch (e) {
+      if (row) {
+        rowErr := e.message
+        onFlush(() => { rowErr := e.message })
+      } else {
+        assignErr := { id: id, msg: e.message }
+        onFlush(() => { assignErr := { id: id, msg: e.message } })
+      }
+    }
+    refresh issuesAns
+  }
+
+  action closeIt(id: number, row: boolean) {
+    if (row) {
+      onFlush(() => { rowErr := "" })
+    } else {
+      onFlush(() => { closeErr := { id: id, msg: "" } })
+    }
+    try {
+      guess issues := rs => rs.filter(x => x.id != id)
+      await closeIssue(id)
+    } catch (e) {
+      if (row) {
+        rowErr := e.message
+        onFlush(() => { rowErr := e.message })
+      } else {
+        closeErr := { id: id, msg: e.message }
+        onFlush(() => { closeErr := { id: id, msg: e.message } })
+      }
+    }
+    refresh issuesAns
+  }
+
+  action renameIt(id: number, title: string) {
+    onFlush(() => { renameErr := { id: id, msg: "" } })
+    try {
+      guess issues := rs => rs.map(x => x.id == id ? { ...x, title: title } : x)
+      guess detail := d => d == null || d.id != id ? d : { ...d, title: title }
+      await renameIssue(id, title)
+    } catch (e) {
+      renameErr := { id: id, msg: e.message }
+      onFlush(() => { renameErr := { id: id, msg: e.message } })
+    }
+    refresh issuesAns
+    refresh detail
+  }
+
+  action postIt(id: number, author: string, text: string, k: number) {
+    onFlush(() => { postErr := { id: id, msg: "" } })
+    try {
+      guess comments := cs => [...cs, { author: author, text: text, key: k, sending: true }]
+      let r = await addComment(id, author, text)
+      guess comments := cs => cs.map(c => c.key == k ? { author: r.author, text: r.text, key: k, sending: false } : c)
+    } catch (e) {
+      postErr := { id: id, msg: e.message }
+      onFlush(() => { postErr := { id: id, msg: e.message } })
+    }
+    refresh comments
+  }
+
+  action addLabelIt(id: number, label: string) {
+    onFlush(() => { labelErr := { id: id, msg: "" } })
+    try {
+      guess labels := ls => [...ls, label]
+      await addLabel(id, label)
+    } catch (e) {
+      labelErr := { id: id, msg: e.message }
+      onFlush(() => { labelErr := { id: id, msg: e.message } })
+    }
+    refresh labels
+  }
+
+  action removeLabelIt(id: number, label: string) {
+    onFlush(() => { labelErr := { id: id, msg: "" } })
+    try {
+      guess labels := ls => ls.filter(l => l != label)
+      await removeLabel(id, label)
+    } catch (e) {
+      labelErr := { id: id, msg: e.message }
+      onFlush(() => { labelErr := { id: id, msg: e.message } })
+    }
+    refresh labels
+  }
+
+  <section class="issues">
+    <label>User <input data-testid="user" value={user} onInput={(e) => { user := e.target.value }} /></label>
+    <div>
+      <button data-testid="filter-open" onClick={() => { filter := "open" }}>open</button>{" "}
+      <button data-testid="filter-closed" onClick={() => { filter := "closed" }}>closed</button>
+    </div>
+    {if rowErr != "" { <p data-testid="row-error">row error: {rowErr}</p> }}
+    <div data-testid="list">
+      {loading on(filter) fallback { <p>loading {latest filter} issues</p> } {
+        {errored fallback(e) { <p>list error: {e.message}</p> } {
+          {if issuesAns == null {
+            <p>loading {filter} issues</p>
+          } else {
+            {if filter == "open" { <OpenCount n={issues.length} onCount={(n) => { props.onCount(n) }} /> }}
+            <ul>
+              {for it in issues {
+                <li>
+                  <span data-testid="issue" onClick={() => {
+                    let id = it.id
+                    onFlush(() => {
+                      titleText := ""
+                      assignErr := { id: -1, msg: "" }
+                      renameErr := { id: -1, msg: "" }
+                      closeErr := { id: -1, msg: "" }
+                      postErr := { id: -1, msg: "" }
+                      labelErr := { id: -1, msg: "" }
+                    })
+                    selected := id
+                  }}>#{it.id} {it.title} ({it.assignee == null ? "unassigned" : it.assignee})</span>{" "}
+                  <button data-testid="row-assign" onClick={() => { assignIt(it.id, user, true) }}>assign to {user}</button>
+                  {if filter == "open" {
+                    {" "}<button data-testid="row-close" onClick={() => { closeIt(it.id, true) }}>close</button>
+                  }}
+                </li>
+              }}
+            </ul>
+          }}
+        }}
+      }}
+    </div>
+    <div data-testid="detail">
+      {if selected < 0 {
+        <p>select an issue</p>
+      } else {
+        <button data-testid="retry" onClick={() => { refresh detail }}>retry</button>{" "}
+        <button data-testid="assign" onClick={() => { assignIt(selected, user, false) }}>assign to {user}</button>{" "}
+        <button data-testid="close" onClick={() => { closeIt(selected, false) }}>close</button>
+        {if assignErr.id == selected && assignErr.msg != "" { <p>{assignErr.msg}</p> }}
+        {if closeErr.id == selected && closeErr.msg != "" { <p>close error: {closeErr.msg}</p> }}
+        {if renameErr.id == selected && renameErr.msg != "" { <p>rename error: {renameErr.msg}</p> }}
+        {if postErr.id == selected && postErr.msg != "" { <p>post error: {postErr.msg}</p> }}
+        {if labelErr.id == selected && labelErr.msg != "" { <p>label error: {labelErr.msg}</p> }}
+        {loading on(selected) fallback { <p>loading #{latest selected}</p> } {
+          {errored fallback(e) { <p>detail error: {e.message}</p> } {
+            {if detail == null {
+              <p>detail error: issue #{selected} not found</p>
+            } else {
+              <h2>#{detail.id} {detail.title}</h2>
+              <p>{detail.body}</p>
+              <div>
+                <input data-testid="title-input" value={titleText} onInput={(e) => { titleText := e.target.value }} />{" "}
+                <button data-testid="rename" onClick={() => {
+                  let t = titleText.trim()
+                  if (t != "") {
+                    onFlush(() => { titleText := "" })
+                    renameIt(detail.id, t)
+                  }
+                }}>rename</button>
+              </div>
+              <Related title={detail.title} onOpen={(id) => { props.onOpenHelp(detail.title, id) }} />
+            }}
+          }}
+        }}
+        <div data-testid="comments">
+          {loading on(selected) fallback { <p>loading comments</p> } {
+            {errored fallback(e) { <p>comments error: {e.message}</p> } {
+              <ul>
+                {for c in comments {
+                  <li data-testid="comment">{c.author}: {c.text}{c.sending == true ? " (sending…)" : ""}</li>
+                }}
+              </ul>
+              <input data-testid="comment-input" value={commentText} onInput={(e) => { commentText := e.target.value }} />{" "}
+              <button data-testid="post" onClick={() => {
+                let t = commentText
+                if (t.trim() != "") {
+                  let k = latest seq + 1
+                  seq := k
+                  onFlush(() => { commentText := "" })
+                  postIt(selected, user, t, k)
+                }
+              }}>post</button>
+            }}
+          }}
+        </div>
+        <div data-testid="labels">
+          {loading on(selected) fallback { <p>loading labels</p> } {
+            {errored fallback(e) { <p>labels error: {e.message}</p> } {
+              {for l in labels {
+                <span data-testid="label">{l}</span>{" "}
+                <button data-testid="remove-label" onClick={() => { removeLabelIt(selected, l) }}>remove {l}</button>{" "}
+              }}
+              <input data-testid="label-input" value={labelText} onInput={(e) => { labelText := e.target.value }} />{" "}
+              <button data-testid="add-label" onClick={() => {
+                let t = labelText.trim()
+                if (t != "" && !labels.includes(t)) {
+                  onFlush(() => { labelText := "" })
+                  addLabelIt(selected, t)
+                }
+              }}>add</button>
+            }}
+          }}
+        </div>
+      }}
+    </div>
+  </section>
+}

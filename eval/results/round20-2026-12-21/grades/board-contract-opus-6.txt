@@ -1,0 +1,23 @@
+== hidden
+✗ a move error stays when another move is accepted
+✗ add-card with an empty input adds nothing
+✗ two adds show both, each taking its own id
+✗ rename with an empty title-input asks nothing
+✗ add-item with an empty input adds nothing
+40/45 passed
+== overlap
+✗ a move declined after the board was left shows no move error on the next visit
+✗ an archive declined after the board was left shows no archive error on the next visit
+✗ a restore declined after the archive was left shows no restore error on the next visit
+23/26 passed
+== fuzz
+board-contract-opus-6: 2/20 seeds found a hole
+  seed 8 step 25: card count: card "#3 Delta · 2/4", server 2/2 with 0 toggle(s) and 1 item add(s) of it in the air
+    land fetchCards:doing ; up #4 ; select #3 ; fail moveCard:4,doing,0 ; up #4 ; rename Alpha ; land fetchCards:todo ; rename Delta ; land fetchCards:doing ; up #2 ; land moveCard:2,todo,0 ; add-item docs 1 ; rename Bravo ; fail moveCard:4,doing,0 ; land renameCard:3,Bravo ; select #1 ; add-item ship 2 ; select #3 ; right #1 ; land fetchChecklist:3 ; left #3 ; rename Delta ; add Alpha 3 ; down #2
+  seed 10 step 31: count: card "#1 Alpha · 1/4", progress "2/4 done"
+    tab archive ; tab board ; add Alpha 1 ; land fetchCards:todo ; select #1 ; land fetchArchived: ; land fetchChecklist:1 ; land fetchCards:done ; add Alpha 2 ; land addCard:todo,Alpha 1 ; fail addCard:todo,Alpha 2 ; land fetchCards:doing ; land fetchCards:todo ; add Bravo 3 ; toggle 0 ; add-item ship 4 ; rename Alpha ; toggle 1 ; land renameCard:1,Alpha ; toggle 1 ; land addItem:1,ship 4 ; land 
+== limit
+3/3 passed
+== fuzz limit
+board-contract-opus-6: 0/20 seeds found a hole
+  (the server's Doing limit declined 2 move(s))

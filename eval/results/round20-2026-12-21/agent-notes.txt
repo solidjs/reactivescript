@@ -1,0 +1,10 @@
+desk9-rx-opus-5: agent says 'detail == null ? [] : await search(detail.title)' sent search(undefined) when help tab opened; guard selected==null fixed. Check (unmount ordering? Solid?)
+desk9-rx-haiku-2: agent says main.rx changed on disk twice without its edits (check for cross-desk writes)
+board-vanilla-haiku-5: agent made a stray read-only remote-control documentation call; wrote scratch log outside desk
+desk9-contract-haiku-4: agent added 14 temp tests to tests/visible.mjs, restored
+desk9-rx-opus-6: says guessing just the row's assignee field didn't show at run time (used whole-list guess) - CHECK possible Solid/rx bug
+board-rx-haiku-6: visible 25/26 (retry column cards missing; cross-column count reads hold rows), used all 15 runs
+desk9-rx-haiku-3: couldn't keep old help hits during new search (query write held results area) - guide/teaching gap? (latest)
+board-contract-opus-5: polls board every 15s (unrequested) - may interact with test fixtures
+desk9-rx-opus-2: ALSO says row field guess of assignee (starts null) showed nothing; title field guess worked -> 2nd report, likely Solid/rx bug (store path guess on null field). REPRO this.
+- board-rx-haiku-3: unfinished, visible 12/26 (used all 15 runs); move/toggle/restore buttons not found by tests (likely no data-testid on brief's backticked names).

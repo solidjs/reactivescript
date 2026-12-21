@@ -1,0 +1,93 @@
+import { Card } from "./api"
+
+fn cardText(c: Card): string => `#${c.id} ${c.title} · ${c.done}/${c.total}`
+
+export component Column(props: {
+  col: string;
+  label: string;
+  ready: boolean;
+  cards: Card[];
+  tries: number;
+  leftCol: string;
+  rightCol: string;
+  leftAt: number;
+  rightAt: number;
+  leftFull: boolean;
+  rightFull: boolean;
+  onMove: (id: number, title: string, done: number, total: number, from: string, to: string, j: number) => void;
+  onSelect: (id: number) => void;
+  onRetry: () => void;
+  children?: View
+}) {
+  <style>
+    .column { flex: 1; min-width: 0; padding: 8px; background: #f4f5f7; border-radius: 6px; }
+    .cards { list-style: none; padding: 0; margin: 0; }
+    .card { padding: 6px; margin-bottom: 6px; background: #fff; border-radius: 4px; }
+    .card-text { cursor: pointer; }
+    .adding { opacity: 0.6; }
+    .error { color: #b00020; }
+  </style>
+  <section class="column" data-testid={`col-${props.col}`}>
+    <h2 data-testid={`head-${props.col}`}>{errored fallback { {props.label} } {
+      {props.ready ? `${props.label} (${props.cards.length})` : props.label}
+    }}</h2>
+    {loading on(props.tries) fallback { <p>loading</p> } {
+      {errored fallback(e) {
+        <p class="error">error: {e.message}</p>
+        <button data-testid={`retry-${props.col}`} onClick={() => { props.onRetry() }}>retry</button>
+      } {
+        {if !props.ready {
+          <p>loading</p>
+        } else {
+          <ul class="cards">
+            {for c in props.cards {
+              {if c.id < 0 {
+                <li class="card adding">
+                  <span data-testid="card">{`${c.title} (adding…)`}</span>
+                </li>
+              } else {
+                <li class="card">
+                  <span data-testid="card" class="card-text" onClick={() => { props.onSelect(c.id) }}>{cardText(c)}</span>{" "}
+                  {if props.leftCol != "" {
+                    {errored fallback {
+                      <button data-testid="left" disabled={true}>←</button>
+                    } {
+                      <button data-testid="left" disabled={props.leftAt < 0 || props.leftFull} onClick={() => {
+                        props.onMove(c.id, c.title, c.done, c.total, props.col, props.leftCol, props.leftAt)
+                      }}>←</button>
+                    }}
+                  }}
+                  {if props.rightCol != "" {
+                    {errored fallback {
+                      <button data-testid="right" disabled={true}>→</button>
+                    } {
+                      <button data-testid="right" disabled={props.rightAt < 0 || props.rightFull} onClick={() => {
+                        props.onMove(c.id, c.title, c.done, c.total, props.col, props.rightCol, props.rightAt)
+                      }}>→</button>
+                    }}
+                  }}
+                  {if props.cards.findIndex(x => x.id == c.id) > 0 {
+                    <button data-testid="up" onClick={() => {
+                      let i = props.cards.findIndex(x => x.id == c.id)
+                      props.onMove(c.id, c.title, c.done, c.total, props.col, props.col, i - 1)
+                    }}>↑</button>
+                  }}
+                  {if canDown(props.cards, c.id) {
+                    <button data-testid="down" onClick={() => {
+                      let i = props.cards.findIndex(x => x.id == c.id)
+                      props.onMove(c.id, c.title, c.done, c.total, props.col, props.col, i + 1)
+                    }}>↓</button>
+                  }}
+                </li>
+              }}
+            }}
+          </ul>
+        }}
+      }}
+    }}
+    {props.children}
+  </section>
+}
+
+fn below(cards: Card[], i: number): boolean => i >= 0 && i < cards.length - 1 && cards[i + 1].id > 0
+fn canDown(cards: Card[], id: number): boolean => below(cards, cards.findIndex(x => x.id == id))

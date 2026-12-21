@@ -1,0 +1,14 @@
+== hidden
+✗ two adds show both, each taking its own id
+44/45 passed
+== overlap
+26/26 passed
+== fuzz
+board-xstate-opus-5: 0/20 seeds found a hole
+== limit
+3/3 passed
+== fuzz limit
+board-xstate-opus-5: 1/20 seeds found a hole
+  (the server's Doing limit declined 3 move(s))
+  seed 16 step 36: limit: Doing shows 3 cards and a Done card's left is enabled
+    land fetchCards:done ; land fetchCards:doing ; left #5 ; down #3 ; add Alpha 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; land moveCard:5,doing,2 ; add Delta 2 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; fail moveCard:3,doing,1 ; up #4 ; add Bravo 3 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; up #3 ; land moveCard:3,doing,0 ; land fetchCards:doing 

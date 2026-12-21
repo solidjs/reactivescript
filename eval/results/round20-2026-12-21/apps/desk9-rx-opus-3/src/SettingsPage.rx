@@ -1,0 +1,68 @@
+import pure { loadSettings } from "./api"
+import { saveSettings, Settings } from "./api"
+
+fn nameProblem(name: string): string => name.length == 0 ? "Display name is required" : name.length > 20 ? `Display name must be at most 20 characters, not ${name.length}` : ""
+
+// The draft: seeded once from the loaded settings, then the user's.
+component SettingsForm(props: { initial: Settings; onSave: (s: Settings) => void }) {
+  source name := peek(props.initial.name)
+  source theme := peek(props.initial.theme)
+  source density := peek(props.initial.density)
+  problem = nameProblem(name)
+  <div>
+    <label>
+      Display name{" "}
+      <input data-testid="name" value={name} onInput={(e) => { name := e.target.value }} />
+    </label>{" "}
+    <span data-testid="name-count">{name.length}/20</span>
+    {if problem != "" {
+      <p data-testid="name-error">{problem}</p>
+    }}
+    <div>
+      <button type="button" data-testid="theme-light" onClick={() => { theme := "light" }}>light</button>{" "}
+      <button type="button" data-testid="theme-dark" onClick={() => { theme := "dark" }}>dark</button>{" "}
+      <button type="button" data-testid="density-toggle" onClick={() => { density := density == "compact" ? "comfortable" : "compact" }}>toggle density</button>
+    </div>
+    <p data-testid="preview">Preview: {theme} / {density}</p>
+    <button type="button" data-testid="save" onClick={() => {
+      if (nameProblem(name) == "") {
+        props.onSave({ name: name, theme: theme, density: density })
+      }
+    }}>save</button>
+  </div>
+}
+
+export component SettingsPage() {
+  source settings = await loadSettings()
+  source saveError := ""
+
+  action save(next: Settings) {
+    guess settings := next
+    onFlush(() => { saveError := "" })
+    affects settings
+    try {
+      let answer = await saveSettings(next)
+      settings := answer
+    } catch (e) {
+      saveError := `Save failed: ${e.message}`
+      onFlush(() => { saveError := `Save failed: ${e.message}` })
+    }
+  }
+
+  <section>
+    {errored fallback(e) {
+      <div data-testid="load">
+        Could not load settings: {e.message}{" "}
+        <button data-testid="retry-load" onClick={() => { refresh settings }}>retry</button>
+      </div>
+    } {
+      {loading fallback { <div data-testid="load">Loading settings…</div> } {
+        <p data-testid="saved">Saved: {settings.name} · {settings.theme} · {settings.density}{(pending? settings) ? " (saving…)" : ""}</p>
+        <SettingsForm initial={settings} onSave={(s) => { save(s) }} />
+        {if saveError != "" {
+          <p data-testid="save-error">{saveError}</p>
+        }}
+      }}
+    }}
+  </section>
+}

@@ -1,0 +1,27 @@
+# defects per app (raw)
+## board
+opus   rx        mean  3.17  apps 4 1 6 2 0 6
+opus   react     mean  2.17  apps 1 2 1 3 1 5
+opus   contract  mean  8.83  apps 10 7 7 9 10 10
+opus   xstate    mean  4.67  apps 5 5 10 3 2 3
+opus   effectui  mean  1.83  apps 1 3 2 1 3 1
+opus   vanilla   mean  1.83  apps 1 1 3 1 2 3
+haiku  rx        mean 12.00  apps 1 4 51 2 5 9
+haiku  react     mean  7.00  apps 4 11 4 4 12 7
+haiku  contract  mean 23.83  apps 23 25 19 30 24 22
+haiku  xstate    mean  6.67  apps 8 8 3 11 3 7
+haiku  effectui  mean  8.67  apps 4 12 11 13 8 4
+haiku  vanilla   mean  4.50  apps 4 6 5 4 4 4
+## desk9
+opus   rx        mean 18.33  apps 19 18 18 18 19 18
+opus   react     mean  3.67  apps 5 4 3 1 5 4
+opus   contract  mean  1.33  apps 1 2 0 2 1 2
+opus   xstate    mean  2.33  apps 1 0 4 5 2 2
+opus   effectui  mean  2.17  apps 4 4 2 0 3 0
+opus   vanilla   mean  4.67  apps 2 3 6 3 10 4
+haiku  rx        mean 16.50  apps 24 22 22 9 4 18
+haiku  react     mean 12.00  apps 5 8 18 9 15 17
+haiku  contract  mean 11.67  apps 21 1 16 1 13 18
+haiku  xstate    mean 17.33  apps 18 15 18 17 24 12
+haiku  effectui  mean 16.50  apps 16 16 16 16 18 17
+haiku  vanilla   mean 12.17  apps 10 14 14 10 13 12

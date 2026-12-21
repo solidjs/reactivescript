@@ -1,0 +1,85 @@
+export type Row = { id: number; title: string; done: number; total: number; adding?: boolean }
+
+// One column of the board. The rows, the neighbours' sizes and the limits come from the board page;
+// every write goes back through `onMove`, `onSelect` and `onRetry`.
+export component Column(props: {
+  col: string;
+  label: string;
+  rows: Row[];
+  ready: boolean;
+  prev: string;
+  next: string;
+  prevBlocked: boolean;
+  nextBlocked: boolean;
+  prevLen: number;
+  nextLen: number;
+  tries: number;
+  selected: number;
+  onRetry: () => void;
+  onMove: (id: number, title: string, done: number, total: number, to: string, index: number) => void;
+  onSelect: (id: number) => void;
+  children?: View
+}) {
+  <style>
+    .column { flex: 1 1 240px; min-width: 0; background: #f4f5f7; border-radius: 8px; padding: 8px 12px; }
+    .cards { list-style: none; padding: 0; margin: 0; }
+    .card { background: #fff; border-radius: 6px; padding: 6px 8px; margin: 6px 0; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .card.selected { outline: 2px solid #3b6fd6; }
+    .card-text { cursor: pointer; }
+    .pending, .muted { color: #777; }
+    .error { color: #b3261e; }
+  </style>
+  <div class="column" data-testid={`col-${props.col}`}>
+    {loading on(props.tries) fallback {
+      <h2 data-testid={`head-${props.col}`}>{props.label}</h2>
+      <p class="muted">loading</p>
+    } {
+      {errored fallback(e) {
+        <h2 data-testid={`head-${props.col}`}>{props.label}</h2>
+        <p class="error">error: {e.message}</p>
+        <button data-testid={`retry-${props.col}`} onClick={() => { props.onRetry() }}>retry</button>
+      } {
+        {if !props.ready {
+          <h2 data-testid={`head-${props.col}`}>{props.label}</h2>
+          <p class="muted">loading</p>
+        } else {
+          <h2 data-testid={`head-${props.col}`}>{props.label} ({props.rows.length})</h2>
+          <ul class="cards">
+            {for c in props.rows {
+              <li class={c.id == props.selected ? "card selected" : "card"}>
+                {if c.adding == true {
+                  <span class="card-text pending" data-testid="card">{c.title} (adding…)</span>
+                } else {
+                  <span class="card-text" data-testid="card" onClick={() => { props.onSelect(c.id) }}>#{c.id} {c.title} · {c.done}/{c.total}</span>
+                  <span class="moves">
+                    {if props.prev != "" {
+                      {errored fallback { <button data-testid="left" disabled>←</button> } {
+                        <button data-testid="left" title="move left" disabled={props.prevBlocked}
+                          onClick={() => { props.onMove(c.id, c.title, c.done, c.total, props.prev, props.prevLen) }}>←</button>
+                      }}
+                    }}
+                    {if props.rows.findIndex(x => x.id == c.id) > 0 {
+                      <button data-testid="up" title="move up"
+                        onClick={() => { props.onMove(c.id, c.title, c.done, c.total, props.col, props.rows.findIndex(x => x.id == c.id) - 1) }}>↑</button>
+                    }}
+                    {if props.rows.findIndex(x => x.id == c.id) < props.rows.filter(x => x.adding != true).length - 1 {
+                      <button data-testid="down" title="move down"
+                        onClick={() => { props.onMove(c.id, c.title, c.done, c.total, props.col, props.rows.findIndex(x => x.id == c.id) + 1) }}>↓</button>
+                    }}
+                    {if props.next != "" {
+                      {errored fallback { <button data-testid="right" disabled>→</button> } {
+                        <button data-testid="right" title="move right" disabled={props.nextBlocked}
+                          onClick={() => { props.onMove(c.id, c.title, c.done, c.total, props.next, props.nextLen) }}>→</button>
+                      }}
+                    }}
+                  </span>
+                }}
+              </li>
+            }}
+          </ul>
+          {props.children}
+        }}
+      }}
+    }}
+  </div>
+}

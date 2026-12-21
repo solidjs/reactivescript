@@ -1,0 +1,22 @@
+import { IssuesPage } from "./issues.rx"
+import { HelpPage } from "./help.rx"
+import { SettingsPage } from "./settings.rx"
+
+export default component App() {
+  source tab := "issues"
+  source openCount: number | null := null
+  source handoffQuery := ""
+  source handoffHit := 0
+  <nav>
+    <button data-testid="tab-issues" onClick={() => { tab := "issues"; handoffQuery := ""; handoffHit := 0 }}>{openCount == null ? "Issues" : `Issues (${openCount})`}</button>
+    <button data-testid="tab-help" onClick={() => { tab := "help"; handoffQuery := ""; handoffHit := 0 }}>Help</button>
+    <button data-testid="tab-settings" onClick={() => { tab := "settings"; handoffQuery := ""; handoffHit := 0 }}>Settings</button>
+  </nav>
+  {if tab == "issues" {
+    <IssuesPage onCount={n => { openCount := n }} onOpenHelp={(q, id) => { handoffQuery := q; handoffHit := id; tab := "help" }} />
+  } else if tab == "help" {
+    <HelpPage startQuery={handoffQuery} startHit={handoffHit} />
+  } else {
+    <SettingsPage />
+  }}
+}

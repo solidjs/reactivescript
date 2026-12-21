@@ -1,0 +1,77 @@
+import { Card } from "./api"
+
+export fn cardText(c: Card): string => `#${c.id} ${c.title} · ${c.done}/${c.total}`
+export fn plain(c: Card): Card => ({ id: c.id, title: c.title, done: c.done, total: c.total })
+
+// One column of the board. `ans` is the column's answer (null until it first lands), `cards` the store over it
+// that the guesses go on. `leftN`/`rightN` are the neighbouring columns' real card counts (-1 while they load);
+// they come from other answers, so every reader of them sits in an `errored` region of its own.
+export component Column(props: {
+  col: string;
+  label: string;
+  ans: Card[] | null;
+  cards: Card[];
+  tries: number;
+  leftCol: string;
+  rightCol: string;
+  leftN: number;
+  rightN: number;
+  onRetry: () => void;
+  onSelect: (id: number) => void;
+  onMove: (c: Card, from: string, to: string, index: number, d: number) => void;
+  children: View
+}) {
+  <section class="column" data-testid={`col-${props.col}`}>
+    {loading on(props.tries) fallback {
+      <h2 data-testid={`head-${props.col}`}>{props.label}</h2>
+      <p>loading</p>
+    } {
+      {errored fallback(e) {
+        <h2 data-testid={`head-${props.col}`}>{props.label}</h2>
+        <p role="alert">error: {e.message}</p>
+        <button data-testid={`retry-${props.col}`} onClick={() => { props.onRetry() }}>retry</button>
+      } {
+        {if props.ans == null {
+          <h2 data-testid={`head-${props.col}`}>{props.label}</h2>
+          <p>loading</p>
+        } else {
+          <h2 data-testid={`head-${props.col}`}>{`${props.label} (${props.cards.length})`}</h2>
+          <ul>
+            {for c in props.cards {
+              i = props.cards.findIndex(x => x.id == c.id)
+              real = props.cards.filter(x => x.id >= 0).length
+              <li class="card-row">
+                {if c.id < 0 {
+                  <span data-testid="card" class="card adding">{`${c.title} (adding…)`}</span>
+                } else {
+                  <span data-testid="card" class="card" onClick={() => { props.onSelect(c.id) }}>{cardText(c)}</span>
+                  {if props.leftCol != "" {
+                    {errored fallback { <button data-testid="left" disabled>left</button> } {
+                      <button data-testid="left"
+                        disabled={props.leftN < 0 || (props.leftCol == "doing" && props.leftN >= 3)}
+                        onClick={() => { props.onMove(plain(c), props.col, props.leftCol, props.leftN, 0) }}>left</button>
+                    }}
+                  }}
+                  {if props.rightCol != "" {
+                    {errored fallback { <button data-testid="right" disabled>right</button> } {
+                      <button data-testid="right"
+                        disabled={props.rightN < 0 || (props.rightCol == "doing" && props.rightN >= 3)}
+                        onClick={() => { props.onMove(plain(c), props.col, props.rightCol, props.rightN, 0) }}>right</button>
+                    }}
+                  }}
+                  {if i > 0 {
+                    <button data-testid="up" onClick={() => { props.onMove(plain(c), props.col, props.col, i - 1, -1) }}>up</button>
+                  }}
+                  {if i < real - 1 {
+                    <button data-testid="down" onClick={() => { props.onMove(plain(c), props.col, props.col, i + 1, 1) }}>down</button>
+                  }}
+                }}
+              </li>
+            }}
+          </ul>
+          {props.children}
+        }}
+      }}
+    }}
+  </section>
+}

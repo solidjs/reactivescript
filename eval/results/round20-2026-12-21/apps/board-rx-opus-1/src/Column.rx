@@ -1,0 +1,80 @@
+import { Card } from "./api"
+
+// A move into `name` is blocked while that column has no answer yet (its length is unknown),
+// and into Doing while it shows 3 cards (the work-in-progress limit).
+fn blocked(name: string, ans: Card[] | null, rows: Card[]): boolean => ans == null || (name == "doing" && rows.length >= 3)
+// Cards the server knows (placeholders for adds have negative ids and sit at the bottom).
+fn realCount(rows: Card[]): number => rows.filter(x => x.id > 0).length
+
+export component Column(props: {
+  name: string;
+  label: string;
+  ans: Card[] | null;
+  rows: Card[];
+  retryKey: number;
+  prevName: string;
+  prevAns: Card[] | null;
+  prevRows: Card[];
+  nextName: string;
+  nextAns: Card[] | null;
+  nextRows: Card[];
+  selectedId: number;
+  onMove: (id: number, title: string, done: number, total: number, from: string, to: string, index: number) => void;
+  onSelect: (id: number) => void;
+  onRetry: () => void;
+  children: View
+}) {
+  <div class="column" data-testid={`col-${props.name}`}>
+    {loading on(props.retryKey) fallback {
+      <h2 data-testid={`head-${props.name}`}>{props.label}</h2>
+      <p>loading</p>
+    } {
+      {errored fallback(e) {
+        <h2 data-testid={`head-${props.name}`}>{props.label}</h2>
+        <p>error: {e.message}</p>
+        <button data-testid={`retry-${props.name}`} onClick={() => { props.onRetry() }}>retry</button>
+      } {
+        {if props.ans == null {
+          <h2 data-testid={`head-${props.name}`}>{props.label}</h2>
+          <p>loading</p>
+        } else {
+          <h2 data-testid={`head-${props.name}`}>{props.label} ({props.rows.length})</h2>
+          <div class="cards">
+            {for c in props.rows {
+              i = props.rows.findIndex(x => x.id == c.id)
+              <div class="card-row">
+                {if c.id < 0 {
+                  <span data-testid="card" class="card adding">{c.title} (adding…)</span>
+                } else {
+                  <span data-testid="card" class={props.selectedId == c.id ? "card selected" : "card"} onClick={() => { props.onSelect(c.id) }}>#{c.id} {c.title} · {c.done}/{c.total}</span>
+                  {" "}
+                  {if props.prevName != "" {
+                    {errored fallback {
+                      <button data-testid="left" disabled={true}>left</button>
+                    } {
+                      <button data-testid="left" disabled={blocked(props.prevName, props.prevAns, props.prevRows)} onClick={() => { props.onMove(c.id, c.title, c.done, c.total, props.name, props.prevName, realCount(props.prevRows)) }}>left</button>
+                    }}
+                  }}
+                  {if props.nextName != "" {
+                    {errored fallback {
+                      <button data-testid="right" disabled={true}>right</button>
+                    } {
+                      <button data-testid="right" disabled={blocked(props.nextName, props.nextAns, props.nextRows)} onClick={() => { props.onMove(c.id, c.title, c.done, c.total, props.name, props.nextName, realCount(props.nextRows)) }}>right</button>
+                    }}
+                  }}
+                  {if i > 0 {
+                    <button data-testid="up" onClick={() => { props.onMove(c.id, c.title, c.done, c.total, props.name, props.name, i - 1) }}>up</button>
+                  }}
+                  {if i >= 0 && i < realCount(props.rows) - 1 {
+                    <button data-testid="down" onClick={() => { props.onMove(c.id, c.title, c.done, c.total, props.name, props.name, i + 1) }}>down</button>
+                  }}
+                }}
+              </div>
+            }}
+          </div>
+          {props.children}
+        }}
+      }}
+    }}
+  </div>
+}

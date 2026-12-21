@@ -1,0 +1,17 @@
+== hidden
+✗ the move error is cleared when the next move starts
+✗ the add error is cleared when the next add starts
+✗ the rename error is cleared when the next rename starts
+✗ the item error is cleared when the next item action starts
+41/45 passed
+== overlap
+26/26 passed
+== fuzz
+board-rx-haiku-5: 0/20 seeds found a hole
+== limit
+3/3 passed
+== fuzz limit
+board-rx-haiku-5: 1/20 seeds found a hole
+  (the server's Doing limit declined 3 move(s))
+  seed 4 step 43: count: card "#1 Delta · 0/2", progress "0/0 done"
+    fail fetchCards:todo ; retry-todo ; tab archive ; land fetchCards:todo ; tab board ; tab archive ; tab board ; land fetchCards:todo ; select #1 ; select #2 ; fail fetchArchived: ; land fetchChecklist:1 ; rename Bravo ; up #2 ; select #2 ; down #2 ; up #2 ; land fetchCards:done ; select #1 ; add Alpha 1 ; down #1 ; land moveCard:1,todo,2 ; up #1 ; other: #2 into Doing ; select #5 ; down #2 ; do

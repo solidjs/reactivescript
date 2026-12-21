@@ -1,0 +1,76 @@
+import { Card } from "./api"
+
+fn realCount(rs: Card[]) => rs.filter(r => r.id > 0).length
+
+export component Column(props: {
+  col: string;
+  label: string;
+  rows: Card[];
+  ready: boolean;
+  tries: number;
+  leftCol: string;
+  left: Card[];
+  leftReady: boolean;
+  rightCol: string;
+  right: Card[];
+  rightReady: boolean;
+  onRetry: () => void;
+  onSelect: (id: number) => void;
+  onMove: (id: number, title: string, done: number, total: number, to: string, toIndex: number) => void;
+  children: View
+}) {
+  <div data-testid={`col-${props.col}`} class="column">
+    {loading on(props.tries) fallback {
+      <h2 data-testid={`head-${props.col}`}>{props.label}</h2>
+      <p>loading</p>
+    } {
+      {errored fallback(e) {
+        <h2 data-testid={`head-${props.col}`}>{props.label}</h2>
+        <p class="error">error: {e.message}</p>
+        <button data-testid={`retry-${props.col}`} onClick={() => { props.onRetry() }}>retry</button>
+      } {
+        {if !props.ready {
+          <h2 data-testid={`head-${props.col}`}>{props.label}</h2>
+          <p>loading</p>
+        } else {
+          <h2 data-testid={`head-${props.col}`}>{props.label} ({props.rows.length})</h2>
+          <ul>
+            {for c in props.rows {
+              i = props.rows.findIndex(r => r.id == c.id)
+              canUp = i > 0
+              canDown = i >= 0 && i < props.rows.length - 1 && props.rows[i + 1].id > 0
+              <li class="card-row">
+                {if c.id < 0 {
+                  <span data-testid="card" class="card adding">{c.title} (adding…)</span>
+                } else {
+                  <span data-testid="card" class="card" onClick={() => { props.onSelect(c.id) }}>#{c.id} {c.title} · {c.done}/{c.total}</span>{" "}
+                  {if props.leftCol != "" {
+                    {errored fallback { <button data-testid="left" disabled={true}>left</button> } {
+                      <button data-testid="left"
+                        disabled={!props.leftReady || (props.leftCol == "doing" && props.left.length >= 3)}
+                        onClick={() => { props.onMove(c.id, c.title, c.done, c.total, props.leftCol, realCount(props.left)) }}>left</button>
+                    }}
+                  }}
+                  {if props.rightCol != "" {
+                    {errored fallback { <button data-testid="right" disabled={true}>right</button> } {
+                      <button data-testid="right"
+                        disabled={!props.rightReady || (props.rightCol == "doing" && props.right.length >= 3)}
+                        onClick={() => { props.onMove(c.id, c.title, c.done, c.total, props.rightCol, realCount(props.right)) }}>right</button>
+                    }}
+                  }}
+                  {if canUp {
+                    <button data-testid="up" onClick={() => { props.onMove(c.id, c.title, c.done, c.total, props.col, i - 1) }}>up</button>
+                  }}
+                  {if canDown {
+                    <button data-testid="down" onClick={() => { props.onMove(c.id, c.title, c.done, c.total, props.col, i + 1) }}>down</button>
+                  }}
+                }}
+              </li>
+            }}
+          </ul>
+          {props.children}
+        }}
+      }}
+    }}
+  </div>
+}

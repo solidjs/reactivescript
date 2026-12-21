@@ -1,0 +1,28 @@
+import { IssuesPage } from "./issues.rx"
+import { HelpPage } from "./help.rx"
+import { SettingsPage } from "./settings.rx"
+
+source page := "issues"
+source openCount: number | null := null
+source seedQuery := ""
+source seedPick: number | null := null
+
+export default component App() {
+  <main>
+    <nav>
+      <button data-testid="tab-issues" onClick={() => { page := "issues" }}>{openCount == null ? "Issues" : `Issues (${openCount})`}</button>
+      <button data-testid="tab-help" onClick={() => { seedQuery := ""; seedPick := null; page := "help" }}>Help</button>
+      <button data-testid="tab-settings" onClick={() => { page := "settings" }}>Settings</button>
+    </nav>
+    {if page == "issues" {
+      <IssuesPage
+        onCount={(n) => { openCount := n }}
+        onOpenHelp={(q, id) => { seedQuery := q; seedPick := id; page := "help" }}
+      />
+    } else if page == "help" {
+      <HelpPage seedQuery={seedQuery} seedPick={seedPick} />
+    } else {
+      <SettingsPage />
+    }}
+  </main>
+}

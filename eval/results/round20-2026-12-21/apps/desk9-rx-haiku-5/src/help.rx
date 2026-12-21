@@ -1,0 +1,61 @@
+import pure { search, fetchItem } from "./api"
+
+// The help page. `seedQuery` and `seedPick` are read once, when the page opens (a related help link).
+export component HelpPage(props: { seedQuery: string; seedPick: number | null }) {
+  source query := peek(props.seedQuery)
+  source picked: number | null := peek(props.seedPick)
+
+  hits = query.length < 2 ? [] : await search(query) -> []
+  item = picked == null ? null : await fetchItem(picked)
+
+  <section>
+    <input data-testid="query" value={query} onInput={(e) => { query := e.target.value }} />
+    <div data-testid="results">
+      {if query.length == 0 {
+        <span></span>
+      } else if query.length == 1 {
+        <p>{`too short: ${query}`}</p>
+      } else {
+        errored fallback(e) { <p>{`search failed: ${e.message}`}</p> } {
+          if pending? hits {
+            <p>searching…</p>
+          } else {
+            <div>
+              <p>{`${hits.length} results for ${query}`}</p>
+              <ul>
+                {for h in hits {
+                  <li data-testid="hit" onClick={() => { picked := h.id }}>{`${picked == h.id ? "> " : ""}${h.name}`}</li>
+                }}
+              </ul>
+            </div>
+          }
+        }
+      }}
+    </div>
+    <div data-testid="item">
+      {if picked == null {
+        <p>pick a result</p>
+      } else {
+        <div>
+          {loading on(picked) fallback { <p>loading…</p> } {
+            errored fallback(e) {
+              <div>
+                <p>{`failed: ${e.message}`}</p>
+                <button data-testid="retry-item" onClick={() => { refresh item }}>retry</button>
+              </div>
+            } {
+              if item == null {
+                <p>{`item ${picked} not found`}</p>
+              } else {
+                <div>
+                  <h3>{item.name}</h3>
+                  <p>{item.blurb}</p>
+                </div>
+              }
+            }
+          }}
+        </div>
+      }}
+    </div>
+  </section>
+}

@@ -1,0 +1,508 @@
+// Issue desk: three pages behind a tab bar. The issues page tracks issues (assign, rename,
+// close, comments, labels); the help page searches a catalogue; the settings page edits the
+// user's settings. Each page is a route; leaving one resets its inputs, so it starts again.
+
+shape Issue
+  id: number
+  title: string
+  assignee: option<string>
+
+shape Listing
+  loaded: bool
+  items: Issue[]
+
+shape Detail
+  found: bool
+  id: number
+  title: string
+  body: string
+
+shape Comment
+  author: string
+  text: string
+
+shape Hit
+  id: number
+  name: string
+
+shape Item
+  found: bool
+  id: number
+  name: string
+  blurb: string
+
+shape Prefs
+  ok: bool
+  name: string
+  theme: string
+  density: string
+
+shape Done
+  ok: bool
+
+// An accepted or in-flight change to one issue's assignee or title.
+shape Asg
+  id: number
+  user: string
+
+shape Ren
+  id: number
+  title: string
+
+shape Row
+  id: number
+  title: string
+  who: string
+
+routes nav
+  tab issues "/"
+  tab help "/help"
+  tab settings "/settings"
+
+fn baseWho(base: option<string>): string = match base { case some(b) => b, case none => "unassigned" }
+fn titleOf(id: number, base: string, ren: Ren[]): string = match first(ren.filter(r => r.id == id)) { case some(r) => r.title, case none => base }
+fn whoOf(id: number, base: option<string>, asg: Asg[]): string = match first(asg.filter(a => a.id == id)) { case some(a) => a.user, case none => baseWho(base) }
+
+component IssueDesk
+  state user = "guest"
+  state filt = "open"
+  state openGen = 1
+  state closedGen = 0
+  state sel = 0
+  state titleIn = ""
+  state cText = ""
+  state labelIn = ""
+  // Accepted changes, kept after the server confirms them.
+  state renames: Ren[] = []
+  state assigns: Asg[] = []
+  state closedIds: number[] = []
+  // The latest write of each kind, for the detail and for the row buttons.
+  state dKind = ""
+  state dId = 0
+  state dValue = ""
+  state rKind = ""
+  state rId = 0
+  state rValue = ""
+  state lKind = ""
+  state lId = 0
+  state lValue = ""
+  state pAuthor = ""
+  state pText = ""
+  state pSel = 0
+  state query = ""
+  state selHit = 0
+  state loadGen = 0
+  state nameD: option<string> = none
+  state themeD: option<string> = none
+  state densityD: option<string> = none
+  state sName = ""
+  state sTheme = ""
+  state sDensity = ""
+  state savedOnce = false
+  state savedName = ""
+  state savedTheme = ""
+  state savedDensity = ""
+
+  resource openList = loadOpen(openGen) when nav.tab == "issues" and filt == "open" as shape Listing else empty()
+  resource closedList = loadClosed(closedGen) when nav.tab == "issues" and filt == "closed" as shape Issue[] else empty()
+  resource detail = loadDetail(sel) when sel > 0 as shape Detail else empty()
+  resource comments = loadComments(sel) when sel > 0 as shape Comment[] else empty()
+  resource labelRes = loadLabels(sel) when sel > 0 as shape string[] else empty()
+  resource related = findHelp(relTitle) when relOn as shape Hit[] else empty()
+  resource hits = searchHelp(query) when nav.tab == "help" and query.length >= 2 as shape Hit[] else empty()
+  resource item = loadItem(selHit) when selHit > 0 as shape Item else empty()
+  resource prefs = loadPrefs(loadGen) when nav.tab == "settings" as shape Prefs else empty()
+
+  mutation dWrite as shape Done then afterDetail
+  mutation rWrite as shape Done then afterRow
+  mutation lWrite as shape Done refreshes labelRes
+  mutation pWrite as shape Done refreshes comments
+  mutation sWrite as shape Done then afterSave
+
+  derive busyD = pending(dWrite)
+  derive busyR = pending(rWrite)
+  derive busyL = pending(lWrite)
+  derive busyP = pending(pWrite)
+  derive busyS = pending(sWrite)
+
+  // Writes in flight go first, so they show at once; accepted changes follow.
+  derive flyAsg = (busyD and dKind == "assign" ? [Asg(id=dId, user=dValue)] : []).concat(busyR and rKind == "assign" ? [Asg(id=rId, user=rValue)] : []).concat(assigns)
+  derive flyRen = (busyD and dKind == "rename" ? [Ren(id=dId, title=dValue)] : []).concat(busyR and rKind == "rename" ? [Ren(id=rId, title=rValue)] : []).concat(renames)
+  derive goneIds = closedIds.concat(busyD and dKind == "close" ? [dId] : []).concat(busyR and rKind == "close" ? [rId] : [])
+
+  derive openRows = openList.items.filter(i => not goneIds.includes(i.id)).map(i => Row(id=i.id, title=titleOf(i.id, i.title, flyRen), who=whoOf(i.id, i.assignee, flyAsg)))
+  derive openCount = openList.items.filter(i => not goneIds.includes(i.id)).length
+  derive closedRows = closedList.map(i => Row(id=i.id, title=titleOf(i.id, i.title, flyRen), who=whoOf(i.id, i.assignee, flyAsg)))
+  derive listRows = filt == "open" ? openRows : closedRows
+  derive openErr = match failure(openList) { case some(f) => f.message, case none => "" }
+  derive closedErr = match failure(closedList) { case some(f) => f.message, case none => "" }
+  derive listStatus = filt == "open" ? (failed(openList) ? `list error: ${openErr}` : current(openList) ? "" : "loading open issues") : (failed(closedList) ? `list error: ${closedErr}` : current(closedList) ? "" : "loading closed issues")
+  derive issuesLabel = openList.loaded ? `Issues (${openCount})` : "Issues"
+
+  derive detailFail = match failure(detail) { case some(f) => f.message, case none => "" }
+  derive detailTitle = titleOf(sel, detail.title, flyRen)
+  derive dErr = match failure(dWrite) { case some(f) => f.message, case none => "" }
+  derive rErr = match failure(rWrite) { case some(f) => f.message, case none => "" }
+  derive cmtErr = match failure(comments) { case some(f) => f.message, case none => "" }
+  derive pErr = match failure(pWrite) { case some(f) => f.message, case none => "" }
+  derive lblErr = match failure(labelRes) { case some(f) => f.message, case none => "" }
+  derive lErr = match failure(lWrite) { case some(f) => f.message, case none => "" }
+  derive relErr = match failure(related) { case some(f) => f.message, case none => "" }
+  derive relTitle = detail.found ? detail.title : ""
+  derive relOn = sel > 0 and current(detail) and detail.found
+  derive mineP = busyP and pSel == sel
+
+  derive labelsNow = labelRes.filter(l => not (busyL and lId == sel and lKind == "remove" and lValue == l))
+  derive shownLabels = (busyL and lId == sel and lKind == "add" and not labelsNow.includes(lValue)) ? labelsNow.concat([lValue]) : labelsNow
+
+  derive hitsErr = match failure(hits) { case some(f) => f.message, case none => "" }
+  derive itemErr = match failure(item) { case some(f) => f.message, case none => "" }
+
+  derive prefsErr = match failure(prefs) { case some(f) => f.message, case none => "" }
+  derive saveErr = match failure(sWrite) { case some(f) => f.message, case none => "" }
+  derive nameV = match nameD { case some(v) => v, case none => prefs.name }
+  derive themeV = match themeD { case some(v) => v, case none => prefs.theme }
+  derive densityV = match densityD { case some(v) => v, case none => prefs.density }
+  derive nameLen = nameV.length
+  derive nameErr = nameV.trim() == "" ? "Display name is required" : nameLen > 20 ? `Display name must be at most 20 characters, not ${nameLen}` : ""
+  derive previewText = `Preview: ${themeV} / ${densityV}`
+  derive savedLine = busyS ? `Saved: ${sName} · ${sTheme} · ${sDensity} (saving…)` : savedOnce ? `Saved: ${savedName} · ${savedTheme} · ${savedDensity}` : `Saved: ${prefs.name} · ${prefs.theme} · ${prefs.density}`
+
+  action pick(name: string)
+    if nav.tab != name
+      if nav.tab == "issues"
+        user = "guest"
+        filt = "open"
+        sel = 0
+        titleIn = ""
+        cText = ""
+        labelIn = ""
+      if nav.tab == "help"
+        query = ""
+        selHit = 0
+      if nav.tab == "settings"
+        nameD = none
+        themeD = none
+        densityD = none
+        savedOnce = false
+      if name == "issues"
+        openGen = openGen + 1
+      if name == "settings"
+        loadGen = loadGen + 1
+    nav = select(nav, name)
+
+  action setUser(v: string)
+    user = v
+
+  action setFilter(f: string)
+    if f != filt
+      if f == "open"
+        openGen = openGen + 1
+      else
+        closedGen = closedGen + 1
+      filt = f
+
+  action choose(id: number)
+    if id != sel
+      sel = id
+      titleIn = ""
+
+  action retryDetail
+    refresh detail
+
+  action setTitle(v: string)
+    titleIn = v
+
+  action renameIssue
+    if titleIn.trim() != "" and sel > 0
+      dKind = "rename"
+      dId = sel
+      dValue = titleIn.trim()
+      send dWrite = writeIssue("rename", sel, titleIn.trim())
+
+  action assignDetail
+    if user.trim() != "" and sel > 0
+      dKind = "assign"
+      dId = sel
+      dValue = user
+      send dWrite = writeIssue("assign", sel, user)
+
+  action closeDetail
+    if sel > 0
+      dKind = "close"
+      dId = sel
+      dValue = ""
+      send dWrite = writeIssue("close", sel, "")
+
+  action afterDetail
+    if dKind == "assign"
+      assigns = assigns.filter(a => a.id != dId).concat([Asg(id=dId, user=dValue)])
+    else if dKind == "rename"
+      renames = renames.filter(r => r.id != dId).concat([Ren(id=dId, title=dValue)])
+    else if dKind == "close"
+      closedIds = closedIds.concat([dId])
+
+  action rowAssign(id: number)
+    if user.trim() != ""
+      rKind = "assign"
+      rId = id
+      rValue = user
+      send rWrite = writeIssue("assign", id, user)
+
+  action rowClose(id: number)
+    rKind = "close"
+    rId = id
+    rValue = ""
+    send rWrite = writeIssue("close", id, "")
+
+  action afterRow
+    if rKind == "assign"
+      assigns = assigns.filter(a => a.id != rId).concat([Asg(id=rId, user=rValue)])
+    else if rKind == "rename"
+      renames = renames.filter(r => r.id != rId).concat([Ren(id=rId, title=rValue)])
+    else if rKind == "close"
+      closedIds = closedIds.concat([rId])
+
+  action setComment(v: string)
+    cText = v
+
+  action submitComment
+    if cText.trim() != "" and sel > 0
+      pAuthor = user
+      pText = cText.trim()
+      pSel = sel
+      send pWrite = writeComment(sel, user, cText.trim())
+      cText = ""
+
+  action setLabel(v: string)
+    labelIn = v
+
+  action addLabel
+    if labelIn.trim() != "" and sel > 0 and not shownLabels.includes(labelIn.trim())
+      lKind = "add"
+      lId = sel
+      lValue = labelIn.trim()
+      send lWrite = writeLabel("add", sel, labelIn.trim())
+      labelIn = ""
+
+  action removeLabel(l: string)
+    lKind = "remove"
+    lId = sel
+    lValue = l
+    send lWrite = writeLabel("remove", sel, l)
+
+  action setQuery(v: string)
+    query = v
+
+  action pickHit(id: number)
+    selHit = id
+
+  action openHit(id: number)
+    nav = select(nav, "help")
+    query = relTitle
+    selHit = id
+    sel = 0
+    filt = "open"
+    user = "guest"
+    titleIn = ""
+    cText = ""
+    labelIn = ""
+
+  action retryItem
+    refresh item
+
+  action setName(v: string)
+    nameD = some(v)
+
+  action setTheme(t: string)
+    themeD = some(t)
+
+  action toggleDensity
+    densityD = some(densityV == "compact" ? "comfortable" : "compact")
+
+  action retryLoad
+    refresh prefs
+
+  action save
+    if nameErr == ""
+      sName = nameV
+      sTheme = themeV
+      sDensity = densityV
+      send sWrite = writePrefs(nameV, themeV, densityV)
+
+  action afterSave
+    savedOnce = true
+    savedName = sName
+    savedTheme = sTheme
+    savedDensity = sDensity
+
+  view
+    main navigationKey=`${top(nav).id}` navigationBack="back" testId="app" width="100%" height="100%" display="flex" flex-direction="column"
+      for e in stack(nav) key=e.id
+        column navigationKey=`${e.id}` navigationScroll=`content-${e.id}` flex=1 min-height=0 display="flex" flex-direction="column"
+          header display="flex" align-items="center" padding="8px 16px"
+            text (e.name == "issues" ? "Issues" : e.name == "help" ? "Help" : "Settings") role="heading" aria-level=1 flex=1
+          scroll id=`content-${e.id}` flex=1 min-height=0 padding=16
+            column gap=16
+              if e.name == "issues"
+                row gap=8 align-items="center"
+                  input value=user input=setUser aria-label="Current user" testId="user" flex=1 min-width=0
+                row gap=8
+                  button press=setFilter("open") buttonStyle="bordered" testId="filter-open" flex=1
+                    text "Open"
+                  button press=setFilter("closed") buttonStyle="bordered" testId="filter-closed" flex=1
+                    text "Closed"
+                column gap=8 testId="list"
+                  if listStatus != ""
+                    text listStatus
+                  else
+                    list appearance="auto" listStyle="inset-grouped"
+                      section
+                        for r in listRows key=r.id
+                          row gap=8 align-items="center"
+                            button press=choose(r.id) testId="issue" flex=1 min-width=0
+                              text `#${r.id} ${r.title} (${r.who})`
+                            button press=rowAssign(r.id) testId="row-assign"
+                              text `assign to ${user}`
+                            if filt == "open"
+                              button press=rowClose(r.id) testId="row-close"
+                                text "close"
+                if rErr != ""
+                  text `row error: ${rErr}` testId="row-error" color="-exact-system-red"
+                column gap=12 testId="detail"
+                  if sel == 0
+                    text "select an issue" color="-exact-secondary-label"
+                  else
+                    if failed(detail)
+                      text `detail error: ${detailFail}`
+                    else if not current(detail)
+                      text `loading #${sel}`
+                    else if not detail.found
+                      text `detail error: issue #${sel} not found`
+                    else
+                      text `#${sel} ${detailTitle}` role="heading" aria-level=2
+                      text detail.body
+                    button press=retryDetail testId="retry" buttonStyle="bordered"
+                      text "Retry"
+                    if dErr != "" and dId == sel
+                      text `${dKind} error: ${dErr}` testId="detail-error" color="-exact-system-red"
+                    button press=assignDetail testId="assign" buttonStyle="bordered"
+                      text `assign to ${user}`
+                    row gap=8 align-items="center"
+                      input value=titleIn input=setTitle aria-label="New title" testId="title-input" flex=1 min-width=0
+                      button press=renameIssue testId="rename"
+                        text "Rename"
+                    button press=closeDetail testId="close" buttonStyle="bordered"
+                      text "Close"
+                    column gap=8
+                      text "Comments" role="heading" aria-level=3
+                      column gap=4 testId="comments"
+                        if failed(comments)
+                          text `comments error: ${cmtErr}`
+                        else if not current(comments)
+                          text "loading comments"
+                        else
+                          for c, i in comments key=i
+                            text `${c.author}: ${c.text}` testId="comment"
+                        if mineP
+                          text `${pAuthor}: ${pText} (sending…)` testId="comment"
+                        if pErr != "" and pSel == sel
+                          text `post error: ${pErr}` testId="post-error" color="-exact-system-red"
+                      row gap=8 align-items="center"
+                        input value=cText input=setComment aria-label="Comment" testId="comment-input" flex=1 min-width=0
+                        button press=submitComment testId="post" buttonStyle="bordered"
+                          text "Post"
+                    column gap=8
+                      text "Labels" role="heading" aria-level=3
+                      column gap=4 testId="labels"
+                        if failed(labelRes)
+                          text `labels error: ${lblErr}`
+                        else if not current(labelRes)
+                          text "loading labels"
+                        else
+                          for l in shownLabels key=l
+                            row gap=8 align-items="center"
+                              text l testId="label" flex=1
+                              button press=removeLabel(l) testId="remove-label" buttonStyle="bordered"
+                                text `remove ${l}`
+                      row gap=8 align-items="center"
+                        input value=labelIn input=setLabel aria-label="New label" testId="label-input" flex=1 min-width=0
+                        button press=addLabel testId="add-label" buttonStyle="bordered"
+                          text "Add label"
+                      if lErr != "" and lId == sel
+                        text `label error: ${lErr}` testId="label-error" color="-exact-system-red"
+                    if relOn
+                      column gap=4 testId="related"
+                        if failed(related)
+                          text `related help failed: ${relErr}`
+                        else if not current(related)
+                          text "finding related help"
+                        else if related.length == 0
+                          text "no related help"
+                        else
+                          for h in related.slice(0, 3) key=h.id
+                            button press=openHit(h.id) testId="related-hit" buttonStyle="bordered"
+                              text h.name
+              if e.name == "help"
+                input value=query input=setQuery type="search" aria-label="Search help" testId="query"
+                column gap=8 testId="results"
+                  if query.length == 1
+                    text `too short: ${query}`
+                  else if query.length >= 2
+                    if failed(hits)
+                      text `search failed: ${hitsErr}`
+                    else
+                      if current(hits)
+                        text `${hits.length} results for ${query}`
+                      else
+                        text "searching…"
+                      for h in hits key=h.id
+                        button press=pickHit(h.id) testId="hit" buttonStyle="plain"
+                          text `${h.id == selHit ? "> " : ""}${h.name}`
+                column gap=8 testId="item"
+                  if selHit == 0
+                    text "pick a result" color="-exact-secondary-label"
+                  else if failed(item)
+                    text `failed: ${itemErr}`
+                    button press=retryItem testId="retry-item" buttonStyle="bordered"
+                      text "Retry"
+                  else if not current(item)
+                    text "loading…"
+                  else if not item.found
+                    text `item ${selHit} not found`
+                  else
+                    text item.name role="heading" aria-level=2
+                    text item.blurb
+              if e.name == "settings"
+                if failed(prefs)
+                  text `Could not load settings: ${prefsErr}` testId="load" color="-exact-system-red"
+                  button press=retryLoad testId="retry-load" buttonStyle="bordered"
+                    text "Retry"
+                else if not current(prefs)
+                  text "Loading settings…" testId="load"
+                else
+                  text savedLine testId="saved"
+                  column gap=8
+                    input value=nameV input=setName aria-label="Display name" testId="name"
+                    text `${nameLen}/20` testId="name-count" font-variant-numeric="tabular-nums" color="-exact-secondary-label"
+                    if nameErr != ""
+                      text nameErr testId="name-error" color="-exact-system-red"
+                  row gap=8
+                    button press=setTheme("light") buttonStyle="bordered" testId="theme-light" flex=1
+                      text "Light"
+                    button press=setTheme("dark") buttonStyle="bordered" testId="theme-dark" flex=1
+                      text "Dark"
+                    button press=toggleDensity buttonStyle="bordered" testId="density-toggle" flex=1
+                      text "Density"
+                  text previewText testId="preview" color="-exact-secondary-label"
+                  button press=save buttonStyle="filled" testId="save"
+                    text "Save"
+                  if saveErr != ""
+                    text `Save failed: ${saveErr}` testId="save-error" color="-exact-system-red"
+      row role="tablist" testId="tabs"
+        button role="tab" aria-selected=(nav.tab == "issues") press=pick("issues") testId="tab-issues" flex=1
+          text issuesLabel
+        button role="tab" aria-selected=(nav.tab == "help") press=pick("help") testId="tab-help" flex=1
+          text "Help"
+        button role="tab" aria-selected=(nav.tab == "settings") press=pick("settings") testId="tab-settings" flex=1
+          text "Settings"

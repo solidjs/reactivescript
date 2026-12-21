@@ -1,0 +1,29 @@
+== hidden
+45/45 passed
+== overlap
+✗ two moves of one card answered in order leave it where the second put it
+✗ a card moved right twice ends in Done
+✗ an earlier move declined while a later move of the card is out leaves it where the later one put it
+✗ a column that reloads while a move into it is out keeps the moved card
+22/26 passed
+== fuzz
+board-effectui-haiku-2: 4/20 seeds found a hole
+  seed 7 step 47: settled: todo: shows [10,1,2,3], server [1,2,10,3]
+    land fetchCards:todo ; up #2 ; select #1 ; up #1 ; up #2 ; land fetchCards:done ; land fetchChecklist:1 ; up #1 ; land fetchCards:doing ; select #5 ; add Delta 1 ; add Delta 2 ; select #1 ; fail addCard:todo,Delta 1 ; land fetchChecklist:1 ; add Delta 3 ; rename Alpha ; fail moveCard:2,todo,0 ; left #5 ; left #3 ; add-item docs 4 ; rename Delta ; land renameCard:1,Alpha ; add-item qa 5 ; add-i
+  seed 12 step 33: settled: todo: shows [1,2,10,4], server [2,4,10]
+    land fetchCards:todo ; select #1 ; add Bravo 1 ; select #2 ; land fetchChecklist:1 ; down #2 ; up #2 ; down #1 ; land fetchCards:doing ; fail addCard:todo,Bravo 1 ; land fetchCards:done ; right #3 ; land fetchChecklist:2 ; left #4 ; add Alpha 2 ; land addCard:todo,Alpha 2 ; land moveCard:2,todo,2 ; select #5 ; land moveCard:2,todo,1 ; fail moveCard:1,todo,1 ; land moveCard:3,done,1 ; right #1 
+  seed 16 step 35: settled: todo: shows [10,1,2,11,12], server [10,1,11,2,12]
+    add Delta 1 ; fail fetchCards:doing ; land addCard:todo,Delta 1 ; land fetchCards:todo ; add Bravo 2 ; add Alpha 3 ; down #2 ; down #1 ; add Alpha 4 ; fail addCard:todo,Alpha 4 ; down #1 ; down #2 ; down #2 ; retry-doing ; select #10 ; rename Alpha ; land addCard:todo,Bravo 2 ; down #10 ; land addCard:todo,Alpha 3 ; land fetchChecklist:10 ; land fetchCards:done ; land renameCard:10,Alpha ; add
+  seed 17 step 41: settled: todo: shows [10,2,11,1,13,12], server [2,10,11,1,12,13]
+    add Bravo 1 ; land fetchCards:todo ; land fetchCards:done ; add Alpha 2 ; land fetchCards:doing ; right #3 ; up #2 ; right #1 ; land addCard:todo,Bravo 1 ; land addCard:todo,Alpha 2 ; select #10 ; select #3 ; land moveCard:3,done,1 ; land fetchChecklist:3 ; fail moveCard:2,todo,0 ; add-item docs 3 ; land fetchChecklist:10 ; rename Alpha ; add-item docs 4 ; select #5 ; left #1 ; select #11 ; ad
+== limit
+✗ limit: a move into Doing the server refuses as full goes back, with the server's reason
+✗ limit: another user filled Doing; our move in is refused as full, and the board shows why
+1/3 passed
+== fuzz limit
+board-effectui-haiku-2: 2/20 seeds found a hole
+  (the server's Doing limit declined 4 move(s))
+  seed 6 step 30: full beside room: the screen says "move error: Doing is full" and Doing shows 2 card(s); the server's Doing holds 3
+    land fetchCards:doing ; land fetchCards:todo ; land fetchCards:done ; other: #1 into Doing ; add Bravo 1 ; select #5 ; land fetchChecklist:5 ; add-item qa 2 ; fail addItem:5,qa 2 ; land addCard:todo,Bravo 1 ; rename Delta ; rename Bravo ; toggle 0 ; fail toggleItem:5,51,false ; land renameCard:5,Delta ; land renameCard:5,Bravo ; add Alpha 3 ; select #10 ; land addCard:todo,Alpha 3 ; land fetch
+  seed 16 step 25: settled: doing: shows [3,5,4], server [4,5,3]
+    land fetchCards:done ; land fetchCards:doing ; left #5 ; down #3 ; add Alpha 1 ; land moveCard:5,doing,2 ; add Delta 2 ; fail addCard:todo,Delta 2 ; up #3 ; add Bravo 3 ; up #4 ; land addCard:todo,Bravo 3 ; land fetchCards:todo ; fail moveCard:3,doing,1 ; up #5 ; land addCard:todo,Alpha 1 ; up #10 ; select #11 ; land fetchChecklist:11 ; land moveCard:3,doing,0 ; rename Delta ; land renameCard:

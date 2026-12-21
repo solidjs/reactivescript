@@ -1,0 +1,295 @@
+import pure { fetchCards, fetchChecklist } from "./api"
+import { moveCard, renameCard, addCard, archiveCard, toggleItem, addItem } from "./api"
+import { Card, Item } from "./api"
+import { Column } from "./column.rx"
+
+// The question for a column; `n` is its retry count, so a retry is a new question (and shows `loading`).
+fn colQuestion(name: string, n: number): string => name
+
+fn without(rs: Card[], id: number): Card[] => rs.filter(x => x.id != id)
+fn insertAt(rs: Card[], c: Card, j: number): Card[] => [...rs.slice(0, j), c, ...rs.slice(j)]
+fn pick(rs: Card[], c: Card): Card => rs.find(x => x.id == c.id) ?? c
+// The list `col` after moving card `c` from `from` to position `j` of `to` (col is one of the two).
+fn place(rs: Card[], col: string, from: string, to: string, c: Card, j: number): Card[] =>
+  from == to ? insertAt(without(rs, c.id), pick(rs, c), j)
+  : col == from ? without(rs, c.id)
+  : insertAt(rs, c, j)
+
+// cards the server knows (placeholders of adds in flight have negative ids and sit at the bottom)
+fn realCount(rs: Card[]): number => rs.filter(x => x.id > 0).length
+
+fn findCol(sel: number, a: Card[], b: Card[], c: Card[]): string =>
+  a.some(x => x.id == sel) ? "todo" : b.some(x => x.id == sel) ? "doing" : c.some(x => x.id == sel) ? "done" : ""
+fn listOf(col: string, a: Card[], b: Card[], c: Card[]): Card[] =>
+  col == "todo" ? a : col == "doing" ? b : col == "done" ? c : []
+fn findCard(sel: number, a: Card[], b: Card[], c: Card[]): Card | null =>
+  listOf(findCol(sel, a, b, c), a, b, c).find(x => x.id == sel) ?? null
+fn colName(col: string): string => col == "todo" ? "To do" : col == "doing" ? "Doing" : col == "done" ? "Done" : ""
+fn itemText(it: Item): string => `${it.done ? "[x]" : "[ ]"} ${it.text}${it.id < 0 ? " (adding…)" : ""}`
+
+export component BoardPage() {
+  source todoTry: number := 0
+  source doingTry: number := 0
+  source doneTry: number := 0
+  source todoAns = await fetchCards(colQuestion("todo", todoTry)) -> null
+  source doingAns = await fetchCards(colQuestion("doing", doingTry)) -> null
+  source doneAns = await fetchCards(colQuestion("done", doneTry)) -> null
+  todo key id = todoAns == null ? [] : todoAns
+  doing key id = doingAns == null ? [] : doingAns
+  done key id = doneAns == null ? [] : doneAns
+
+  // where a card moved left or right lands: the bottom of that column (-1 while it hasn't loaded)
+  todoAt = todoAns == null ? -1 : realCount(todo)
+  doingAt = doingAns == null ? -1 : realCount(doing)
+  doneAt = doneAns == null ? -1 : realCount(done)
+  doingFull = doing.length >= 3
+
+  source selected: number | null := null
+  items key id = selected == null ? [] : await fetchChecklist(selected)
+
+  source newTitle: string := ""
+  source titleDraft: string := ""
+  source itemDraft: string := ""
+  source seq: number := 0
+
+  source moveError: string := ""
+  source addError: string := ""
+  source archiveError: string := ""
+  source renameError: string := ""
+  source itemError: string := ""
+
+  action move(id: number, title: string, cdone: number, total: number, from: string, to: string, j: number) {
+    onFlush(() => { moveError := "" })
+    try {
+      let c = { id: id, title: title, done: cdone, total: total }
+      if (from == "todo" || to == "todo") { guess todo := rs => place(rs, "todo", from, to, c, j) }
+      if (from == "doing" || to == "doing") { guess doing := rs => place(rs, "doing", from, to, c, j) }
+      if (from == "done" || to == "done") { guess done := rs => place(rs, "done", from, to, c, j) }
+      await moveCard(id, to, j)
+    } catch (e) {
+      moveError := e.message
+      onFlush(() => { moveError := e.message })
+    }
+    refresh todoAns
+    refresh doingAns
+    refresh doneAns
+  }
+
+  action addNew(n: number, title: string) {
+    onFlush(() => { addError := "" })
+    try {
+      guess todo := rs => [...rs, { id: n, title: title, done: 0, total: 0 }]
+      let r = await addCard("todo", title)
+      guess todo := rs => rs.map(x => x.id == n ? { id: r.id, title: r.title, done: 0, total: 0 } : x)
+    } catch (e) {
+      addError := e.message
+      onFlush(() => { addError := e.message })
+    }
+    refresh todoAns
+  }
+
+  action rename(id: number, title: string, col: string, i: number) {
+    onFlush(() => { renameError := "" })
+    try {
+      if (col == "todo" && i >= 0) { guess todo[i].title := title }
+      if (col == "doing" && i >= 0) { guess doing[i].title := title }
+      if (col == "done" && i >= 0) { guess done[i].title := title }
+      let r = await renameCard(id, title)
+      if (i < 0) {
+        guess todo := rs => rs.map(x => x.id == r.id ? { ...x, title: r.title } : x)
+        guess doing := rs => rs.map(x => x.id == r.id ? { ...x, title: r.title } : x)
+        guess done := rs => rs.map(x => x.id == r.id ? { ...x, title: r.title } : x)
+      }
+    } catch (e) {
+      renameError := e.message
+      onFlush(() => { renameError := e.message })
+    }
+    refresh todoAns
+    refresh doingAns
+    refresh doneAns
+  }
+
+  action archive(id: number, col: string) {
+    onFlush(() => { selected := null })
+    onFlush(() => { archiveError := "" })
+    try {
+      if (col == "todo") { guess todo := rs => without(rs, id) }
+      if (col == "doing") { guess doing := rs => without(rs, id) }
+      if (col == "done") { guess done := rs => without(rs, id) }
+      await archiveCard(id)
+    } catch (e) {
+      archiveError := e.message
+      onFlush(() => { archiveError := e.message })
+    }
+    refresh todoAns
+    refresh doingAns
+    refresh doneAns
+  }
+
+  action toggle(cardId: number, itemId: number, on: boolean, k: number, col: string, i: number) {
+    onFlush(() => { itemError := "" })
+    try {
+      let d = on ? 1 : -1
+      if (k >= 0) { guess items[k].done := on }
+      if (col == "todo" && i >= 0) { guess todo[i].done := n => n + d }
+      if (col == "doing" && i >= 0) { guess doing[i].done := n => n + d }
+      if (col == "done" && i >= 0) { guess done[i].done := n => n + d }
+      await toggleItem(cardId, itemId, on)
+    } catch (e) {
+      itemError := e.message
+      onFlush(() => { itemError := e.message })
+    }
+    refresh items
+    refresh todoAns
+    refresh doingAns
+    refresh doneAns
+  }
+
+  action addNewItem(cardId: number, n: number, text: string, col: string, i: number) {
+    onFlush(() => { itemError := "" })
+    try {
+      guess items := rs => [...rs, { id: n, text: text, done: false }]
+      if (col == "todo" && i >= 0) { guess todo[i].total := t => t + 1 }
+      if (col == "doing" && i >= 0) { guess doing[i].total := t => t + 1 }
+      if (col == "done" && i >= 0) { guess done[i].total := t => t + 1 }
+      let r = await addItem(cardId, text)
+      guess items := rs => rs.map(x => x.id == n ? { id: r.id, text: r.text, done: r.done } : x)
+    } catch (e) {
+      itemError := e.message
+      onFlush(() => { itemError := e.message })
+    }
+    refresh items
+    refresh todoAns
+    refresh doingAns
+    refresh doneAns
+  }
+
+  <style>
+    .board { display: flex; gap: 16px; align-items: flex-start; }
+    .detail { margin-top: 16px; padding: 12px; border: 1px solid #ccc; border-radius: 6px; }
+    .error { color: #b00020; }
+  </style>
+  <div class="board-page">
+    <div class="board">
+      <Column col="todo" label="To do" ready={todoAns != null} cards={todo} tries={todoTry}
+        leftCol="" rightCol="doing" leftAt={-1} rightAt={doingAt} leftFull={false} rightFull={doingFull}
+        onMove={(id, title, cdone, total, from, to, j) => { move(id, title, cdone, total, from, to, j) }}
+        onSelect={(id) => { selected := id; titleDraft := ""; itemDraft := ""; renameError := ""; itemError := "" }}
+        onRetry={() => { todoTry := todoTry + 1 }}>
+        <div class="add-card">
+          <input data-testid="new-card" placeholder="New card" value={newTitle} onInput={(e) => { newTitle := e.target.value }} />{" "}
+          {errored fallback {
+            <button data-testid="add-card" disabled={true}>add</button>
+          } {
+            <button data-testid="add-card" disabled={todoAns == null} onClick={() => {
+              let t = newTitle.trim()
+              if (t != "") {
+                let n = latest seq - 1
+                seq := n
+                onFlush(() => { newTitle := "" })
+                addNew(n, t)
+              }
+            }}>add</button>
+          }}
+          {if addError != "" {
+            <p data-testid="add-error" class="error">add error: {addError}</p>
+          }}
+        </div>
+      </Column>
+      <Column col="doing" label="Doing" ready={doingAns != null} cards={doing} tries={doingTry}
+        leftCol="todo" rightCol="done" leftAt={todoAt} rightAt={doneAt} leftFull={false} rightFull={false}
+        onMove={(id, title, cdone, total, from, to, j) => { move(id, title, cdone, total, from, to, j) }}
+        onSelect={(id) => { selected := id; titleDraft := ""; itemDraft := ""; renameError := ""; itemError := "" }}
+        onRetry={() => { doingTry := doingTry + 1 }} />
+      <Column col="done" label="Done" ready={doneAns != null} cards={done} tries={doneTry}
+        leftCol="doing" rightCol="" leftAt={doingAt} rightAt={-1} leftFull={doingFull} rightFull={false}
+        onMove={(id, title, cdone, total, from, to, j) => { move(id, title, cdone, total, from, to, j) }}
+        onSelect={(id) => { selected := id; titleDraft := ""; itemDraft := ""; renameError := ""; itemError := "" }}
+        onRetry={() => { doneTry := doneTry + 1 }} />
+    </div>
+
+    {if moveError != "" {
+      <p data-testid="move-error" class="error">move error: {moveError}</p>
+    }}
+    {if archiveError != "" {
+      <p data-testid="archive-error" class="error">archive error: {archiveError}</p>
+    }}
+
+    <section class="detail" data-testid="detail">
+      {errored fallback {
+        <p>the selected card can't be shown right now</p>
+      } {
+        {if selected == null {
+          <p>select a card</p>
+        } else if findCard(selected, todo, doing, done) == null {
+          <p>select a card</p>
+        } else {
+          <h3>{`#${selected} ${findCard(selected, todo, doing, done)?.title ?? ""}`}</h3>
+          <p>in {colName(findCol(selected, todo, doing, done))}</p>
+          <div class="rename">
+            <input data-testid="title-input" placeholder="New title" value={titleDraft} onInput={(e) => { titleDraft := e.target.value }} />{" "}
+            <button data-testid="rename" onClick={() => {
+              let t = titleDraft.trim()
+              if (t != "" && selected != null) {
+                let col = findCol(selected, todo, doing, done)
+                let i = listOf(col, todo, doing, done).findIndex(x => x.id == selected)
+                rename(selected, t, col, i)
+              }
+            }}>rename</button>{" "}
+            <button data-testid="archive" onClick={() => {
+              if (selected != null) {
+                archive(selected, findCol(selected, todo, doing, done))
+              }
+            }}>archive</button>
+          </div>
+          <div data-testid="checklist" class="checklist">
+            {loading on(selected) fallback { <p>loading checklist</p> } {
+              {errored fallback(e) {
+                <p class="error">checklist error: {e.message}</p>
+              } {
+                <ul>
+                  {for it in items {
+                    <li>
+                      <span data-testid="item">{itemText(it)}</span>{" "}
+                      {if it.id > 0 {
+                        <button data-testid="toggle" onClick={() => {
+                          if (selected != null) {
+                            let k = items.findIndex(x => x.id == it.id)
+                            let col = findCol(selected, todo, doing, done)
+                            let i = listOf(col, todo, doing, done).findIndex(x => x.id == selected)
+                            toggle(selected, it.id, !it.done, k, col, i)
+                          }
+                        }}>toggle</button>
+                      }}
+                    </li>
+                  }}
+                </ul>
+                <p data-testid="progress">{`${items.filter(x => x.done).length}/${items.length} done`}</p>
+                <div class="add-item">
+                  <input data-testid="item-input" placeholder="New item" value={itemDraft} onInput={(e) => { itemDraft := e.target.value }} />{" "}
+                  <button data-testid="add-item" onClick={() => {
+                    let t = itemDraft.trim()
+                    if (t != "" && selected != null) {
+                      let n = latest seq - 1
+                      seq := n
+                      onFlush(() => { itemDraft := "" })
+                      let col = findCol(selected, todo, doing, done)
+                      let i = listOf(col, todo, doing, done).findIndex(x => x.id == selected)
+                      addNewItem(selected, n, t, col, i)
+                    }
+                  }}>add item</button>
+                </div>
+              }}
+            }}
+          </div>
+        }}
+      }}
+      {if renameError != "" {
+        <p class="error">rename error: {renameError}</p>
+      }}
+      {if itemError != "" {
+        <p class="error">item error: {itemError}</p>
+      }}
+    </section>
+  </div>
+}
