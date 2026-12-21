@@ -1,0 +1,96 @@
+diff --git a/compiler/src/check.rs b/compiler/src/check.rs
+index 0bf38a3..15b1e31 100644
+--- a/compiler/src/check.rs
++++ b/compiler/src/check.rs
+@@ -3697,18 +3697,23 @@ impl<'a> Checker<'a> {
+                             if let Some(t) = self.lookup(benv, &target.name) {
+                                 if seen.insert(t)
+                                     && self.awaits(t, &mut HashSet::new())
+-                                    && self.asks_about(t, &inputs)
++                                    && (self.asks_about(t, &inputs) || self.unpainted(t))
+                                     && !attrs.iter().any(|a| a.name == "disabled" && self.depends(&a.e, env, t, &mut HashSet::new()))
+                                     && !(!submits.is_empty() && submits.iter().all(|b| b.iter().any(|a| a.name == "disabled" && self.depends(&a.e, env, t, &mut HashSet::new()))))
+                                     && !self.region_reads(region, t, |r| r.provides.contains(HOLD))
+                                 {
+                                     let n = &target.name;
++                                    let why = if self.asks_about(t, &inputs) {
++                                        format!("while {n} is loading a new question (its question reads what the click reads): the guess composes on the previous answer, and the new answer replaces it, so the change disappears while it is out (D-34)")
++                                    } else {
++                                        format!("before {n}'s first answer (its question awaits with no first paint): there is no value to guess over yet, and Solid's dev build throws OPTIMISTIC_WRITE_BEFORE_LOAD")
++                                    };
+                                     self.line = line;
+                                     self.err(
+                                         "GUESS_WHILE_LOADING",
+                                         "AC-3a",
+                                         format!(
+-                                            "{what} {} `guess {n}` while {n} is loading a new question (its question reads what the click reads): the guess composes on the previous answer, and the new answer replaces it, so the change disappears while it is out (D-34) — put the element inside the `loading` region whose content reads {n}, or give it `disabled={{pending? {n}}}`, or keep the pending change in a source of its own until it lands",
++                                            "{what} {} `guess {n}` {why} — put the element inside the `loading` region whose content reads {n}, or give it `disabled={{pending? {n}}}`, or keep the pending change in a source of its own until it lands",
+                                             match &via { Some(a) => format!("starts `{a}`, which can run"), None => "can run".into() }
+                                         ),
+                                     );
+@@ -3748,6 +3753,27 @@ impl<'a> Checker<'a> {
+         }
+         false
+     }
++    /// AC-3a: `t`'s own question awaits with no first paint (`-> v`): before its first answer it has no value to guess
++    /// over (Solid's dev build throws `OPTIMISTIC_WRITE_BEFORE_LOAD`), whatever the click reads.
++    fn unpainted(&self, t: SId) -> bool {
++        let Some((e, _)) = self.syms[t].expr else { return false };
++        let mut stack = vec![Node::E(e)];
++        while let Some(n) = stack.pop() {
++            if let Node::E(x) = n {
++                match &x.k {
++                    ExprKind::Fn { .. } | ExprKind::ServerFn { .. } | ExprKind::Peek(_) => continue,
++                    ExprKind::Await { init, .. } => {
++                        if init.is_none() {
++                            return true;
++                        }
++                    }
++                    _ => {}
++                }
++            }
++            stack.extend(children(n, false));
++        }
++        false
++    }
+     /// AC-3a: `t`'s question reads one of `inputs` (what a click reads) that does not itself follow `t`.
+     fn asks_about(&self, t: SId, inputs: &[SId]) -> bool {
+         let Some((e, env)) = self.syms[t].expr else { return false };
+diff --git a/ref/src/check.ts b/ref/src/check.ts
+index e14043a..2025752 100644
+--- a/ref/src/check.ts
++++ b/ref/src/check.ts
+@@ -305,6 +305,17 @@ class Checker {
+       };
+       return go(t.expr);
+     };
++    // its own question awaits with no first paint: before the first answer it has no value to guess over (Solid's dev
++    // build throws OPTIMISTIC_WRITE_BEFORE_LOAD), whatever the click reads
++    const unpainted = (t: Sym) => {
++      if (!t.expr) return false;
++      const go = (x: Expr): boolean => {
++        if (x.k === "fn" || x.k === "serverfn" || x.k === "peek") return false;
++        if (x.k === "await" && !x.init) return true;
++        return subExprs(x).some(go);
++      };
++      return go(t.expr);
++    };
+     const asksAbout = (t: Sym, inputs: Sym[]) => !!t.expr && !!t.env && inputs.some(i => i !== t && !(i.expr && i.env && depends(i.expr, i.env, t, new Set())) && depends(t.expr!, t.env!, i, new Set()));
+     const inside = (r: Region | null, anc: Region) => { for (let c = r; c; c = c.parent) if (c === anc) return true; return false; };
+     const heldBy = (r: Region, t: Sym) => {
+@@ -360,12 +371,13 @@ class Checker {
+             const tn = (n as Extract<Stmt, { k: "optimistic" }>).target.name;
+             const t = b.env.lookup(tn);
+             if (t && !seen.has(t) && (seen.add(t), true)
+-              && awaits(t, new Set()) && asksAbout(t, inputs)
++              && awaits(t, new Set()) && (asksAbout(t, inputs) || unpainted(t))
+               && !disabledOn(hr.attrs, hr.env, t)
+               && !(submits.length > 0 && submits.every(at => disabledOn(at, hr.env, t)))
+               && !heldBy(hr.region, t)) {
+               this.line = hr.line;
+-              this.err("GUESS_WHILE_LOADING", "AC-3a", `${hr.what} ${b.via ? `starts \`${b.via}\`, which can run` : "can run"} \`guess ${tn}\` while ${tn} is loading a new question (its question reads what the click reads): the guess composes on the previous answer, and the new answer replaces it, so the change disappears while it is out (D-34) — put the element inside the \`loading\` region whose content reads ${tn}, or give it \`disabled={pending? ${tn}}\`, or keep the pending change in a source of its own until it lands`);
++              const first = !asksAbout(t, inputs);
++              this.err("GUESS_WHILE_LOADING", "AC-3a", `${hr.what} ${b.via ? `starts \`${b.via}\`, which can run` : "can run"} \`guess ${tn}\` ${first ? `before ${tn}'s first answer (its question awaits with no first paint): there is no value to guess over yet, and Solid's dev build throws OPTIMISTIC_WRITE_BEFORE_LOAD` : `while ${tn} is loading a new question (its question reads what the click reads): the guess composes on the previous answer, and the new answer replaces it, so the change disappears while it is out (D-34)`} — put the element inside the \`loading\` region whose content reads ${tn}, or give it \`disabled={pending? ${tn}}\`, or keep the pending change in a source of its own until it lands`);
+             }
+           }
+           st.push(...kidsOf(n));
