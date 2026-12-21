@@ -324,6 +324,27 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   2 counters that 2 Opus probe apps bump to restart a page or a retry,
   where a second click before the first settles does nothing. It fires on
   no reference, no example and no declared action (S-infer-8, S-infer-9).
+- **AC-1i (An action owns the answers it holds).** [taken by default
+  2026-12-21, #126] In an action body (declared, inferred, or inline), a
+  binding `let b = e` that is not itself awaited, declared once, and used
+  only by statement-level `await b` (with or without `catch`) of the same
+  body is an answer the action holds. JavaScript marks a promise's
+  rejection unhandled when no handler is attached by the time it rejects,
+  so two questions asked together and awaited one after the other (`let a =
+  ask("A"); let b = ask("B"); let x = await a catch …; let y = await b
+  catch …`) raised a global `unhandledrejection` whenever B failed while
+  the body waited on A, though `await b catch …` consumes it. The action
+  observes a held answer as it binds it, so its rejection is received where
+  it is awaited and nowhere else; a typed catch still passes other classes
+  on (R-f-6), and an `await b` with no catch rejects the body as before
+  (AC-7). When the body ends — its last statement, a `return`, or a throw —
+  without consuming a held answer, a rejection of that answer, already
+  landed or landing later, is reported (`reportError`, the browser's error
+  event), so an abandoned failure stays diagnosable. A binding used any
+  other way (passed on, stored, read in a closure) is plain JavaScript and
+  is not held. Nothing changes in Solid or at run time beyond the emitted
+  code (CP-4b `holds()`); the interpreter and the oracle model the same
+  (S-action-held-answers). Principle: failure belongs to its own section.
 - **AC-2 (Not special).** An action is only a way to tie writes to async
   work; the hold is the thing (H-2). `refresh`, `affects` and probes behave
   the same inside and outside one.

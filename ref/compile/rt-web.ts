@@ -3,6 +3,7 @@
 // compiler lowers (compile/jsx.ts, generate "dom", hydratable); what remains here is the reactive lowering, which must
 // create the same owners in the same order as rt-server.ts so each takes the same hydration id on both sides.
 import { primsSolid } from "./prims-solid.ts";
+import { holds, reportLine } from "./holds.ts";
 import { Portal as WebPortal } from "@solidjs/web";
 import { getObserver } from "solid-js";
 import {
@@ -248,6 +249,8 @@ export function createApp(opts: { root: any; api?: Record<string, (...a: any[]) 
       return (...a: unknown[]) => { const p = run(...a); p.catch(e => { app.asyncError = e; }); return p; };
     },
     awaited: (v: unknown) => v instanceof Flight ? v.first : v,
+    /** AC-1i (#126): the answers an action body holds; an unconsumed rejection is reported when the body ends. */
+    holds: () => holds(v => v instanceof Flight ? v.first : v, e => { log.push(reportLine(fmt, e)); if (typeof (globalThis as { reportError?: (e: unknown) => void }).reportError === "function") (globalThis as unknown as { reportError: (e: unknown) => void }).reportError(e); }),
     /** `x = await f() catch (e: C) => alt` (R-f-4): a matching rejection lands `alt` as the answer; others reject on. */
     settle: (p: unknown, match: (err: unknown) => boolean, alt: (err: unknown) => unknown) => p && typeof (p as Promise<unknown>).then === "function" ? (p as Promise<unknown>).then(v => v, err => { if (match(err)) return alt(err); throw err; }) : p,
     /** RG-8: Solid's Portal — client-only: the server renders nothing for it, the browser renders it once it has the page. */

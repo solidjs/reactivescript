@@ -2,7 +2,8 @@
 //! which the equation reaches it (E-11: an arm not selected is not demanded, so its flight is not asked). The compiler
 //! hoists each into its own async node, asked only while its guards hold; the equation reads it where the `await` was.
 
-use crate::ast::{Expr, ExprKind, Markup, MarkupKind};
+use crate::ast::{Expr, ExprKind, Markup, MarkupKind, Stmt, StmtKind};
+use indexmap::IndexSet;
 use crate::check::{children, Node};
 
 #[derive(Clone, Copy)]
@@ -169,4 +170,66 @@ fn has_await(x: &Expr) -> bool {
     }
     go(Node::E(x), &mut hit);
     hit
+}
+
+/// AC-1i (#126, `heldAnswers` in `ref/src/awaits.ts`): the answers an action holds — each `let b = e` (not itself awaited) of
+/// its body whose every use is a statement-level `await b` (with or without `catch`) of the same body, declared once. An
+/// inline `action { … }` is its own run.
+pub fn held_answers(body: &[Stmt]) -> IndexSet<String> {
+    use std::collections::HashMap;
+    let mut decls: HashMap<&str, usize> = HashMap::new();
+    let mut cands: IndexSet<String> = IndexSet::new();
+    let mut awaits: HashMap<&str, usize> = HashMap::new();
+    let mut ids: HashMap<&str, usize> = HashMap::new();
+    fn awaited_id(e: &Expr) -> Option<&str> {
+        let a = if let ExprKind::Catch { e, .. } = &e.k { &**e } else { e };
+        match &a.k {
+            ExprKind::Await { e, .. } => match &e.k {
+                ExprKind::Id(n) => Some(n),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+    fn stmts<'a>(ss: &'a [Stmt], decls: &mut HashMap<&'a str, usize>, cands: &mut IndexSet<String>, awaits: &mut HashMap<&'a str, usize>) {
+        for s in ss {
+            match &s.k {
+                StmtKind::Let { e, .. } | StmtKind::Expr(e) => {
+                    if let Some(n) = awaited_id(e) {
+                        *awaits.entry(n).or_default() += 1;
+                    }
+                    if let StmtKind::Let { name, e, .. } = &s.k {
+                        *decls.entry(name.as_str()).or_default() += 1;
+                        let top = if let ExprKind::Catch { e, .. } = &e.k { &**e } else { e };
+                        if !matches!(top.k, ExprKind::Await { .. }) {
+                            cands.insert(name.clone());
+                        }
+                    }
+                }
+                StmtKind::Sif { t, f, .. } => {
+                    stmts(t, decls, cands, awaits);
+                    stmts(f, decls, cands, awaits);
+                }
+                StmtKind::Try { body, handler, fin, .. } => {
+                    stmts(body, decls, cands, awaits);
+                    if let Some(h) = handler {
+                        stmts(h, decls, cands, awaits);
+                    }
+                    if let Some(f) = fin {
+                        stmts(f, decls, cands, awaits);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    stmts(body, &mut decls, &mut cands, &mut awaits);
+    let mut stack: Vec<Node> = body.iter().map(Node::S).collect();
+    while let Some(n) = stack.pop() {
+        if let Node::E(Expr { k: ExprKind::Id(name), .. }) = n {
+            *ids.entry(name.as_str()).or_default() += 1;
+        }
+        stack.extend(children(n, true));
+    }
+    cands.into_iter().filter(|n| decls.get(n.as_str()) == Some(&1) && awaits.get(n.as_str()).is_some_and(|a| *a > 0 && ids.get(n.as_str()) == Some(a))).collect()
 }
