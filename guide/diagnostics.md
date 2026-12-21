@@ -448,6 +448,42 @@ export default component App() {
 
 ## Actions, guesses and holds
 
+### HELD_TRANSIENT_READ
+
+An action can set a value, wait and restore it before the view sees any
+change (AC-1j). The guard below works because the next click reads
+`latest busy`. The label keeps reading the committed value, so it stays
+idle. Read `latest busy` to show the held value, or use `pending? busy`
+when the question is whether the change is still outstanding.
+
+```rx before
+export default component App() {
+  source busy := false
+  action save() {
+    if (latest busy == false) {
+      busy := true
+      let r = await fetch("save") catch (e) => ""
+      busy := false
+    }
+  }
+  <button onClick={() => { save() }}>{busy ? "saving" : "idle"}</button>
+}
+```
+
+```rx after
+export default component App() {
+  source busy := false
+  action save() {
+    if (latest busy == false) {
+      busy := true
+      let r = await fetch("save") catch (e) => ""
+      busy := false
+    }
+  }
+  <button onClick={() => { save() }}>{latest busy ? "saving" : "idle"}</button>
+}
+```
+
 ### HELD_WRITE
 
 A handler that writes and awaits is an action (AC-1b), and an action's writes land when its body ends (AC-1). So a

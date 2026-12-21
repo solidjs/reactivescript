@@ -345,6 +345,23 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   is not held. Nothing changes in Solid or at run time beyond the emitted
   code (CP-4b `holds()`); the interpreter and the oracle model the same
   (S-action-held-answers). Principle: failure belongs to its own section.
+- **AC-1j (A temporary value hidden by a hold).** A plain view read
+  of a component source is a compile error (`HELD_TRANSIENT_READ`) when
+  the source starts with a literal, its only two writes are plain writes
+  of a different literal and then the original literal, and the same
+  action holds them across a wait. The committed value seen here stays
+  at the seed on normal completion. A later run can still use
+  `latest busy` as a lock while the action waits (R-9). Report the read,
+  leaving that use legal. See S-held-transient.
+  The check follows the two statements in one block, including an
+  `if` branch. It requires a direct statement-level await between them
+  with a catch for every class. It skips conditional resets, other
+  writers, guesses on the source, and intervening explicit exits,
+  unhandled awaits, nested actions or try blocks. It checks direct
+  reads in view expressions, including conditions and attributes,
+  outside closures, snapshots and probes. It does not infer when a
+  reset should land. For instance, clearing an error on submit can
+  legitimately wait for the response or use `onFlush` to show now (EF-8).
 - **AC-2 (Not special).** An action is only a way to tie writes to async
   work; the hold is the thing (H-2). `refresh`, `affects` and probes behave
   the same inside and outside one.
@@ -482,6 +499,7 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
 | `INVALID_REFRESH_TARGET`        | S   | AC-4: not a source with a question / await eq    |
 | `INVALID_AFFECTS_TARGET`        | S   | AC-5                                             |
 | `GUESS_OUTSIDE_HOLD` (new) | S   | AC-3: an apply block (never an action, AC-1b)    |
+| `HELD_TRANSIENT_READ` (new)     | S   | AC-1j: a view misses the temporary value         |
 | `HELD_WRITE` (new)              | S   | AC-1c: an early write in an inferred action      |
 | `STALE_OWN_READ` (new)          | S   | AC-1d: a read of the change's own write          |
 | `STALE_WRITE_BACK` (new)        | S   | AC-1e: a pre-`await` read written back after it  |
