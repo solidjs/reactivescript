@@ -336,9 +336,11 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   no reference, no example and no declared action (S-infer-8, S-infer-9).
 - **AC-1i (An action owns the answers it holds).** [taken by default
   2026-12-21, #126] In an action body (declared, inferred, or inline), a
-  binding `let b = e` that is not itself awaited, declared once, and used
+  binding `let b = e` that is not itself awaited and is used
   only by statement-level `await b` (with or without `catch`) of the same
-  body is an answer the action holds. JavaScript marks a promise's
+  body is an answer the action holds. Each binding is checked in its lexical
+  scope. Two branches may both declare `b`, and passing one of those
+  answers to a function does not affect the other. JavaScript marks a promise's
   rejection unhandled when no handler is attached by the time it rejects,
   so two questions asked together and awaited one after the other (`let a =
   ask("A"); let b = ask("B"); let x = await a catch …; let y = await b

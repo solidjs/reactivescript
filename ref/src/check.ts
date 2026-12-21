@@ -139,7 +139,7 @@ export function freeNames(e: Expr, bound: Set<string>, out: Set<string>): void {
     case "catch": go(e.e); freeNames(e.alt, e.name ? new Set([...bound, e.name]) : bound, out); return;
   }
 }
-function freeNamesStmts(ss: Stmt[], bound0: Set<string>, out: Set<string>): void {
+export function freeNamesStmts(ss: Stmt[], bound0: Set<string>, out: Set<string>): void {
   const bound = new Set(bound0);
   for (const s of ss) {
     const go = (x: Expr) => freeNames(x, bound, out);

@@ -24,7 +24,7 @@ class Env {
   /** The declaring frame of `n` (for companion `pre` memos). */
   frame(n: string): Env | undefined { return this.vars.has(n) ? this : this.parent?.frame(n); }
 }
-type Ctx = { imp: boolean; gen?: boolean; async?: boolean; tail?: boolean; self?: string; effect?: boolean; dyn?: boolean; held?: Set<string> };   // held: the answers the action body holds (AC-1i), once its body is entered
+type Ctx = { imp: boolean; gen?: boolean; async?: boolean; tail?: boolean; self?: string; effect?: boolean; dyn?: boolean; held?: Set<Expr> };   // held: the answers the action body holds (AC-1i), once its body is entered
 
 const BUILTINS = new Set(["len", "str", "map", "filter", "sum", "fail", "fetch", "every", "indexOf"]);
 const isHandler = (a: string) => /^on[A-Z:]/.test(a);
@@ -463,7 +463,7 @@ class Gen {
       case "peek": return `__rt.untrack(() => ${go(e.e)})`;
       case "await": {
         if (this.hoisted.has(e)) return `${this.hoisted.get(e)}()`;
-        if (ctx.imp) return ctx.gen ? `(yield __rt.awaited(${e.e.k === "id" && ctx.held?.has(e.e.name) ? `__h.take(${go(e.e)})` : go(e.e)}))` : ctx.async ? `(await __rt.awaited(${go(e.e)}))` : go(e.e);
+        if (ctx.imp) return ctx.gen ? `(yield __rt.awaited(${e.e.k === "id" && ctx.held?.has(e.e) ? `__h.take(${go(e.e)})` : go(e.e)}))` : ctx.async ? `(await __rt.awaited(${go(e.e)}))` : go(e.e);
         if (!ctx.tail) throw new CompileError("`await` outside an equation's result position is not lowered yet");
         return e.stream ? go(e.e) : `__rt.awaited(${go(e.e)})`;                                      // the memo returns the flight (R-1): a stream for `await*`, else its one answer
       }
@@ -545,7 +545,7 @@ class Gen {
         return;
       }
       switch (s.k) {
-        case "let": out.push(`${pad}let ${mg(s.name)} = ${ctx.held?.has(s.name) ? `__h.own(${e(s.e)})` : e(s.e)};`); env.vars.set(s.name, { kind: "val", js: mg(s.name) }); break;
+        case "let": out.push(`${pad}let ${mg(s.name)} = ${ctx.held?.has(s.e) ? `__h.own(${e(s.e)})` : e(s.e)};`); env.vars.set(s.name, { kind: "val", js: mg(s.name) }); break;
         case "expr": out.push(`${pad}${returnLast && i === ss.length - 1 ? "return " : ""}${e(s.e)};`); break;
         case "return": out.push(`${pad}return${s.e ? " " + e(s.e) : ""};`); break;
         case "throw": out.push(`${pad}throw ${e(s.e)};`); break;

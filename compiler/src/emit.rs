@@ -88,7 +88,7 @@ struct Ctx {
     effect: bool,
     dynamic: bool,
     /// AC-1i (#126): the answers the action body holds, once its body is entered
-    held: Option<std::rc::Rc<indexmap::IndexSet<String>>>,
+    held: Option<std::rc::Rc<HashSet<*const Expr>>>,
 }
 fn reactive() -> Ctx {
     Ctx::default()
@@ -1449,8 +1449,8 @@ impl<'p> Gen<'p> {
                 }
                 if ctx.imp {
                     let mut y = self.expr(x, env, &sub)?;
-                    if let (ExprKind::Id(n), Some(h)) = (&x.k, &ctx.held) {
-                        if ctx.gen && h.contains(n) {
+                    if let (ExprKind::Id(_), Some(h)) = (&x.k, &ctx.held) {
+                        if ctx.gen && h.contains(&std::ptr::from_ref(x.as_ref())) {
                             y = call(dot(id("__h"), "take"), vec![y]);
                         }
                     }
@@ -1696,7 +1696,7 @@ impl<'p> Gen<'p> {
             match &s.k {
                 StmtKind::Let { name, e, .. } => {
                     let mut x = self.expr(e, env, &sub)?;
-                    if ctx.held.as_ref().is_some_and(|h| h.contains(name)) {
+                    if ctx.held.as_ref().is_some_and(|h| h.contains(&std::ptr::from_ref(e))) {
                         x = call(dot(id("__h"), "own"), vec![x]);
                     }
                     out.push(S::Let(mg(name), Some(x)));
