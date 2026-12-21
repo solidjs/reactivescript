@@ -1,0 +1,6 @@
+land fetchCards:doing
+down #3
+land fetchCards:done
+land moveCard:3,doing,1
+select #3
+right #3

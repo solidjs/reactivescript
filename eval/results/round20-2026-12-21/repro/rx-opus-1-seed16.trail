@@ -1,0 +1,7 @@
+fail fetchCards:doing
+land fetchCards:todo
+up #2
+land moveCard:2,todo,0
+retry-doing
+right #2
+land fetchCards:doing
