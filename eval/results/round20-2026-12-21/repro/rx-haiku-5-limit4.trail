@@ -1,0 +1,43 @@
+fail fetchCards:todo
+retry-todo
+tab archive
+land fetchCards:todo
+tab board
+tab archive
+tab board
+land fetchCards:todo
+select #1
+select #2
+fail fetchArchived:
+land fetchChecklist:1
+rename Bravo
+up #2
+select #2
+down #2
+up #2
+land fetchCards:done
+select #1
+add Alpha 1
+down #1
+land moveCard:1,todo,2
+up #1
+other: #2 into Doing
+select #5
+down #2
+down #1
+rename Delta
+land fetchCards:todo
+land moveCard:1,todo,1
+land fetchCards:todo
+land fetchCards:doing
+land moveCard:2,todo,1
+fail fetchCards:done
+fail renameCard:1,Delta
+land fetchCards:done
+land addCard:todo,Alpha 1
+land fetchCards:todo
+land renameCard:2,Bravo
+land fetchCards:done
+land fetchChecklist:2
+land moveCard:2,todo,0
+land fetchChecklist:5

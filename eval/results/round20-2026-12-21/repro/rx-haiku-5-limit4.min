@@ -1,0 +1,9 @@
+land fetchCards:todo
+select #1
+up #2
+land fetchCards:done
+add Alpha 1
+down #1
+land moveCard:1,todo,2
+up #1
+select #5
