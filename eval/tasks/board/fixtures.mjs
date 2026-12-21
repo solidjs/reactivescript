@@ -42,7 +42,9 @@ export async function archive(app, list = ARCHIVED) { await app.click("tab-archi
 // after any write, accepted or declined. After a decline, the tests answer each re-ask that decline started with what
 // the server last said for it (a decline changes nothing there). Between the decline and those answers the screen must
 // stay as it was before the decline or already be settled. A test's own later answer to a key already answered is
-// skipped. Accepted writes' re-asks are answered by the tests themselves (`reloads`).
+// skipped. Accepted writes' re-asks are answered by the tests themselves (`reloads`). Once a write has been accepted,
+// what the server last said may be out of date, so a re-ask asked after it (an app may put off re-asking while another
+// of its writes is out) is left for the test's own answer until the test answers that key again (2026-12-21).
 const FETCH = /^(fetchCards|fetchChecklist|fetchArchived):/;
 /** the whole board as text, to compare two moments */
 export async function snap(app) {
@@ -54,25 +56,27 @@ export async function snap(app) {
 function server(app) {
   const last = new Map([["fetchCards:todo", TODO], ["fetchCards:doing", DOING], ["fetchCards:done", DONE]]);
   const answered = new Set();
+  const outdated = new Set();   // keys whose last answer predates an accepted write
   const land = app.land.bind(app), fail = app.fail.bind(app);
   const s = Object.create(app);
   s.land = async (key, value) => {
+    if (!FETCH.test(key)) for (const k of last.keys()) outdated.add(k);
     if (FETCH.test(key)) {
-      last.set(key, value);
+      last.set(key, value); outdated.delete(key);
       const skip = answered.has(key) && !(await app.pending()).includes(key);
       answered.delete(key);
       if (skip) return;
     }
     return land(key, value);
   };
-  s.landIfAsked = async (key, value) => { if ((await app.pending()).includes(key)) return s.land(key, value); if (FETCH.test(key)) { last.set(key, value); answered.delete(key); } };
+  s.landIfAsked = async (key, value) => { if ((await app.pending()).includes(key)) return s.land(key, value); if (FETCH.test(key)) { last.set(key, value); outdated.delete(key); answered.delete(key); } };
   s.landOnly = async (fn, value) => s.land(await app.only(fn), value);
   s.lastAnswer = key => last.get(key);   // what the server last said for a fetch (to answer a re-ask a test leaves unnamed)
   s.fail = async (key, message) => {
     const before = new Set((await app.pending()).filter(k => FETCH.test(k)));
     const held = await snap(app);
     await fail(key, message);
-    const reasks = (await app.pending()).filter(k => FETCH.test(k) && !before.has(k) && last.has(k));
+    const reasks = (await app.pending()).filter(k => FETCH.test(k) && !before.has(k) && last.has(k) && !outdated.has(k));
     if (!reasks.length) return;
     const waiting = await snap(app);
     for (let i = 0; i < 3; i++) for (const k of reasks) if ((await app.pending()).includes(k)) { await land(k, last.get(k)); answered.add(k); }
