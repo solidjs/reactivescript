@@ -19,7 +19,7 @@ import { $PROXY } from "@solidjs/signals";
 const readWhole = (v: unknown) => { if (v !== null && typeof v === "object") Reflect.ownKeys(v); return v; };
 /** `latest x` (R-12) of a store is its whole value, read inside `latest` and handed out as a snapshot: a later read of a
  *  field outside `latest` would be a tracked read of the store (found by desk9-rx-7: `len(latest rows)` held a `loading on`). */
-const latestWhole = (v: unknown) => v !== null && typeof v === "object" && (v as any)[$PROXY] !== undefined ? deep(v) : v;
+const latestWhole = (v: unknown) => v !== null && typeof v === "object" && (v as any)[$PROXY] === v ? deep(v) : v;
 export type Acc = () => unknown;
 export type Writer = { set: (v: unknown) => void; path: (keys: (string | number)[], v: unknown) => void; guess: (v: unknown, keys?: (string | number)[]) => void };
 export type Entry = { get?: Acc; w?: Writer; value?: unknown };

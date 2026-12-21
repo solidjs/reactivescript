@@ -11,7 +11,7 @@ import {
   Show, For, Loading, Errored, createComponent,
   flush, untrack, latest, isPending, action, refresh, affects, until, onSettled, onFlush, NotReadyError, getOwner, runWithOwner, sharedConfig, omit,
 } from "solid-js";
-import { getContext, setContext, $PROXY, snapshot } from "@solidjs/signals";
+import { getContext, setContext, $PROXY } from "@solidjs/signals";
 import { hydrate, render } from "@solidjs/web";
 
 // 05 H-9 / Solid D-23: `isPending(fn)` judges the reads fn makes, never its return value, so `pending? x` over a structured
@@ -22,7 +22,7 @@ const readWhole = (v: unknown) => { if (v !== null && typeof v === "object") Ref
 /** A store's whole value, copied by reading through the store (so a guess still in flight shows, as R-12 asks of
  *  `latest`); Solid's `deep(v)` serves the landed frame and would drop the guess (found by desk9-rx-7). */
 const readCopy = (v: unknown): unknown => v === null || typeof v !== "object" ? v : Array.isArray(v) ? v.map(readCopy) : Object.fromEntries(Object.keys(v).map(k => [k, readCopy((v as any)[k])]));
-const latestWhole = (v: unknown) => v !== null && typeof v === "object" && (v as any)[$PROXY] !== undefined ? readCopy(v) : v;
+const latestWhole = (v: unknown) => v !== null && typeof v === "object" && (v as any)[$PROXY] === v ? readCopy(v) : v;
 /** EF-2: effect inputs compare as values: arrays and plain objects (a store's snapshot) by their contents. */
 const sameInput = (a: unknown, b: unknown): boolean => {
   if (Object.is(a, b)) return true;
@@ -40,21 +40,8 @@ export type Entry = { get?: Acc; w?: Writer; value?: unknown };
 // ---------------------------------------------------------------- values
 export const ERR = { toString: () => "#error" }; export const PENDING_MARK = { toString: () => "#pending" };
 export const fmt = (v: unknown): string => v === ERR ? "#error" : v === PENDING_MARK ? "#pending" : v === undefined ? "undefined" : typeof v === "string" ? v : JSON.stringify(v);
-/** ST-2 / #129: identity through a store. A store proxy answers $PROXY. Solid 2.0.6 has no public way to reach the record
- *  a proxy wraps (solidjs/solid#5512): `snapshot(p)` is that record while it is unchanged, a copy once a field of it is
- *  written. A plain store wraps a record as one proxy everywhere, so the proxy a plain store gives the record is that
- *  proxy too, edited or not; a projection's or an optimistic store's own proxy is only matched by its snapshot (DV-24). */
-const isStore = (x: any) => x !== null && typeof x === "object" && x[$PROXY] !== undefined;
-const proxyOfs = new WeakMap<object, unknown>();
-const proxyOf = (o: object) => { if (!proxyOfs.has(o)) proxyOfs.set(o, untrack(() => (createStore([o] as any)[0] as any)[0])); return proxyOfs.get(o); };
-const same = (a: any, b: any): boolean => {
-  if (a === b) return true;
-  const sa = isStore(a), sb = isStore(b);
-  if (sa && sb) return snapshot(a) === snapshot(b);
-  if (!sa && !sb) return false;
-  const [p, o] = sa ? [a, b] : [b, a];
-  return o !== null && typeof o === "object" && (snapshot(p) === o || proxyOf(o) === p);
-};
+/** ST-2d / #129: `==` through a store compares proxies, which are stable across edits (solidjs/solid#5512). */
+const same = (a: unknown, b: unknown): boolean => a === b;
 /** A view: a DOM node, a function (a hole, a control-flow accessor), or an array of views — which compiled JSX mixes with
  *  its static strings. An array of strings alone is a value. */
 const isNode = (v: unknown): boolean => typeof v === "function" || (typeof v === "object" && v !== null && "nodeType" in (v as object));
