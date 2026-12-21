@@ -743,7 +743,7 @@ pub(crate) fn free_names(e: &Expr, bound: &HashSet<String>, out: &mut IndexSet<S
         ExprKind::StyleMap { .. } | ExprKind::ServerFn { .. } => {}
     }
 }
-fn free_names_stmts(ss: &[Stmt], bound0: &HashSet<String>, out: &mut IndexSet<String>) {
+pub(crate) fn free_names_stmts(ss: &[Stmt], bound0: &HashSet<String>, out: &mut IndexSet<String>) {
     let mut bound = bound0.clone();
     for s in ss {
         match &s.k {

@@ -117,7 +117,7 @@ type Binding = Node | { constant: unknown } | CtxBinding | { fn: FnDecl; home: R
 /** An imperative run that may suspend at a statement-level `await` (AC-1). An action run holds its change until it returns. */
 /** A block being executed: a plain block, a `try` body (with its handlers), a catch handler, or a finally. */
 type Frame = { stmts: Stmt[]; i: number; kind: "block" | "try" | "catch" | "finally"; catchName?: string; catchClasses?: unknown[]; handler?: Stmt[]; fin?: Stmt[] };
-type Run = { frames: Frame[]; region: Region; env: Map<string, unknown>; change: number | null; flight: Flight | null; action: boolean; bind: string | null; caught?: Extract<Expr, { k: "catch" }> | null; result?: unknown; returned?: boolean; closure?: boolean; settle?: { flight: Flight; name: string }; holds?: { names: Set<string>; own: Set<Flight>; taken: Set<Flight> } };   // holds: the answers an action body holds (AC-1i, #126)   // settle: a server function's body — its end settles the call (12 SF-7b)
+type Run = { frames: Frame[]; region: Region; env: Map<string, unknown>; change: number | null; flight: Flight | null; action: boolean; bind: string | null; caught?: Extract<Expr, { k: "catch" }> | null; result?: unknown; returned?: boolean; closure?: boolean; settle?: { flight: Flight; name: string }; holds?: { sites: Set<Expr>; own: Set<Flight>; taken: Set<Flight> } };   // holds: the answers an action body holds (AC-1i, #126)   // settle: a server function's body — its end settles the call (12 SF-7b)
 export class Region {
   nodes = new Set<Node>(); effects: EffectRec[] = []; children = new Set<Region>();
   scope = new Map<string, Binding>();
@@ -1070,7 +1070,7 @@ export class Runtime {
   /** Start an imperative run (a handler, an apply block, or an action body — AC-1); it may suspend at `await`. */
   private startRun(stmts: Stmt[], region: Region, env: Map<string, unknown>, action: boolean, closure = false): unknown {
     const run: Run = { frames: [{ stmts, i: 0, kind: "block" }], region, env, change: null, flight: null, action, bind: null, closure };
-    if (action) { const names = heldAnswers(stmts); if (names.size) run.holds = { names, own: new Set(), taken: new Set() }; }
+    if (action) { const sites = heldAnswers(stmts); if (sites.size) run.holds = { sites, own: new Set(), taken: new Set() }; }
     if (action) { this.openActions.add(run); this.started.push(run); }
     return this.resume(run);
   }
@@ -1115,12 +1115,12 @@ export class Runtime {
             if (awaited) {                                                 // statement-level await (AC-1), with its catch: suspend the run on a pending flight
               const bind = s.k === "let" ? s.name : null;
               let v: unknown;
-              try { v = this.ev(awaited.e, region, env); if (v instanceof Flight && awaited.e.k === "id" && run.holds?.names.has(awaited.e.name)) run.holds.taken.add(v); } catch (err) { if (err instanceof RuleError) throw err; if (!land(bind, caught, false, err)) return undefined; continue; }
+              try { v = this.ev(awaited.e, region, env); if (v instanceof Flight && awaited.e.k === "id" && run.holds?.sites.has(awaited.e)) run.holds.taken.add(v); } catch (err) { if (err instanceof RuleError) throw err; if (!land(bind, caught, false, err)) return undefined; continue; }
               if (v instanceof Flight && v.state === "pending") { run.flight = v; run.bind = bind; run.caught = caught; this.suspended.push(run); return undefined; }
               if (!land(bind, caught, !(v instanceof Flight && v.state === "rejected"), v instanceof Flight ? v.value : v)) return undefined;
               continue;
             }
-            if (s.k === "let") { const v = this.ev(s.e, region, env); env.set(s.name, v); if (v instanceof Flight && run.holds?.names.has(s.name)) run.holds.own.add(v); }
+            if (s.k === "let") { const v = this.ev(s.e, region, env); env.set(s.name, v); if (v instanceof Flight && run.holds?.sites.has(s.e)) run.holds.own.add(v); }
             else if (s.k === "expr") run.result = this.ev(s.e, region, env);
             else if (s.k === "return") { run.result = s.e ? this.ev(s.e, region, env) : undefined; run.returned = true; run.frames.length = 0; break; }
             else if (s.k === "sif") run.frames.push({ stmts: this.ev(s.c, region, env) ? s.t : s.f, i: 0, kind: "block" });
