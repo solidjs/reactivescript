@@ -100,3 +100,22 @@ export default component App() {
 The functional write counts right, but `n` was read from the committed
 `seq`, so the second click still mints `1` again: a functional write
 beside a plain read of its source in a held change is the same error.
+
+```rx
+-- reject: STALE_NEXT_READ
+export default component App() {
+  source issued := 0
+  source cards := "a"
+  action add(id: number) {
+    issued := id
+    let r = await fetch("add" + str(id)) catch (e) => ""
+    cards := v => v + "/" + str(id)
+  }
+  <button onClick={() => add(issued + 1)}>{issued}:{cards}</button>
+}
+```
+
+The same write, moved into the action: the handler computes the argument from `issued`, and `add` writes it back to
+`issued` in the change the handler joined, so it is held. A second click before the first answer reads the committed
+`issued` and asks for `add1` again (#116). Read `latest issued` where the argument is computed, or count in the
+action with a functional write.

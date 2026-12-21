@@ -90,6 +90,7 @@ named.
 | `PRE_OF_NON_REACTIVE`             | S   | C-2   | S-check-1 |
 | `UNBOUND`                         | S   | lexical scope (a component sees its declaration site, RG-7a; `props` of a component that declares none, RG-4b) | S-check-1 |
 | `ARGUMENT_COUNT` (new)            | S   | AC-1f: a call of a declared action with another number of arguments than its parameters | S-check-1 |
+| `ACTION_IN_SETTER` (new)          | S   | W-6: an action called inside a functional write's function | S-check-1 |
 | `MUTATING_METHOD` (new)           | S   | W-1a: `push`, `splice`, `sort`, … on a value reached from a source, an equation, props or a context; W-6: a functional write whose expression body is such a call on its draft (`xs := v => v.push(x)`) | S-check-1 |
 | `UNKNOWN_COMPONENT`, `COMPONENT_AS_VALUE` | S | RG-4a | S-check-1, S-region-5 |
 | `INSTANTIATION_NOT_BOUND`         | S   | E-9 / RG-6 | S-region-6 |
@@ -103,6 +104,7 @@ named.
 | `DRAFT_WRITE_OUTSIDE_DRAFT`       | S   | ST-3a | S-store-2 |
 | `ASYNC_STORE_SETTER`              | S   | ST-3b | S-check-1 |
 | `GUESS_OUTSIDE_HOLD`         | S   | AC-3 (an `effect`'s apply block: never an action, AC-1b) | S-check-1, S-infer-1 |
+| `HELD_TRANSIENT_READ`             | S   | AC-1j | S-held-transient |
 | `HELD_WRITE`                      | S   | AC-1c | S-infer-2 |
 | `STALE_OWN_READ`                  | S   | AC-1d | S-infer-5 |
 | `STALE_WRITE_BACK`                | S   | AC-1e | S-infer-6 |
@@ -110,7 +112,7 @@ named.
 | `STALE_NEXT_READ`                 | S   | AC-1h | S-infer-8 |
 | `GUESS_NO_QUESTION`          | —   | retired 2026-11-20: any source takes a guess (AC-3, ST-5c; 07 decision 21) | S-guess-writable-1, -2 |
 | `GUESS_ON_DEFERRED`          | S   | AC-3 / ST-5c (a deferred equation lags its truth, V-16) | S-guess-equation |
-| `GUESS_WHILE_LOADING`        | S   | AC-3a (Solid's `OPTIMISTIC_WRITE_WHILE_LOADING`, at compile time) | S-guess-equation, check.rs unit test |
+| `GUESS_WHILE_LOADING`        | S   | AC-3a (Solid's `OPTIMISTIC_WRITE_WHILE_LOADING` and, for a value with no first paint, `OPTIMISTIC_WRITE_BEFORE_LOAD`, at compile time) | S-guess-equation, check.rs unit tests |
 | `INVALID_REFRESH_TARGET`, `INVALID_AFFECTS_TARGET` | S | AC-4, AC-5 | S-check-1 |
 | `REGION_ESCAPE`                   | S   | O-3, O-3a, O-3b | S-check-1 (seven shapes), S-module-1 |
 | `UNSTABLE_LIST_IDENTITY`          | S   | ST-4b (narrow form: `map` into fresh records, unkeyed) | S-store-3 |

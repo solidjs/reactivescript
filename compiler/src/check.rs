@@ -8,7 +8,7 @@
 
 use crate::ast::*;
 use crate::content::{misnested, misnested_inside, Shape, P_CLOSERS, P_SCOPE};
-use crate::infer::{action_waits, inferred_action, run_findings, scalar_type, trigger_text, Code, RunOpts};
+use crate::infer::{action_waits, stmt_await, inferred_action, run_findings, scalar_type, trigger_text, Code, RunOpts};
 use crate::model::{ModelBuilder, ModelSymbol};
 use crate::modules::ModuleSet;
 use crate::parse::{js_trim, JsDecl, Part, Shape as FShape};
@@ -57,6 +57,41 @@ fn returns_closure(f: &Expr) -> bool {
         ExprKind::Fn { stmts: Some(ss), .. } => in_stmts(ss) || matches!(ss.last().map(|s| &s.k), Some(StmtKind::Expr(Expr { k: ExprKind::Fn { .. }, .. }))),
         _ => false,
     }
+}
+
+// AC-1j. Look for both writes in one statement list. An early exit can
+// commit the first write, so only follow straight-line work and caught waits.
+fn held_pair(body: &[Stmt], first: &Stmt, last: &Stmt) -> bool {
+    fn plain(e: &Expr) -> bool {
+        if matches!(e.k, ExprKind::Await { .. } | ExprKind::Throw(_) | ExprKind::Draft { .. } | ExprKind::ServerFn { .. } | ExprKind::Fn { stmts: Some(_), .. }) {
+            return false;
+        }
+        if matches!(&e.k, ExprKind::Call { f, .. } if matches!(&f.k, ExprKind::Id(n) if n == "fail")) {
+            return false;
+        }
+        children(Node::E(e), false).into_iter().all(|n| matches!(n, Node::E(child) if plain(child)))
+    }
+    fn falls_through(s: &Stmt) -> bool {
+        match &s.k {
+            StmtKind::Sif { c, t, f } => plain(c) && t.iter().chain(f).all(falls_through),
+            StmtKind::Write { target, e } | StmtKind::Optimistic { target, e } => target.path.is_empty() && plain(e),
+            StmtKind::Let { e, .. } | StmtKind::Expr(e) => {
+                if let ExprKind::Catch { e: inner, classes: None, alt, .. } = &e.k {
+                    if let ExprKind::Await { e: value, .. } = &inner.k {
+                        return plain(value) && plain(alt);
+                    }
+                }
+                plain(e)
+            }
+            _ => false,
+        }
+    }
+    let Some(i) = body.iter().position(|s| std::ptr::eq(s, first)) else {
+        return body.iter().any(|s| matches!(&s.k, StmtKind::Sif { t, f, .. } if held_pair(t, first, last) || held_pair(f, first, last)));
+    };
+    let rest = &body[i + 1..];
+    let Some(j) = rest.iter().position(|s| std::ptr::eq(s, last)) else { return false };
+    rest[..j].iter().any(stmt_await) && rest[..j].iter().all(falls_through)
 }
 
 fn is_handler(attr: &str) -> bool {
@@ -238,6 +273,8 @@ struct Sym<'a> {
     io_via: Option<String>,
     server_rejects: Option<ServerRejects<'a>>,
     fn_decl: Option<&'a Decl>,
+    /// #116: an action declared here (a run that calls it walks its body), with `decl_env`
+    action_decl: Option<&'a Decl>,
     decl_env: Option<EId>,
     /// MO-10: a declared JS primitive (a fn) or an instance of one, or a part of it (an equation): what its result is
     foreign: Option<FShape>,
@@ -281,6 +318,7 @@ impl<'a> Sym<'a> {
             io_via: None,
             server_rejects: None,
             fn_decl: None,
+            action_decl: None,
             decl_env: None,
             foreign: None,
             reader: false,
@@ -1050,6 +1088,7 @@ pub struct Checker<'a> {
     envs: Vec<Env>,
     awaited_calls: HashSet<*const Expr>,
     server_exprs: HashMap<*const Expr, SId>,
+    literal_writes: HashMap<SId, (&'a Lit, Vec<&'a Stmt>)>,
     stmt_awaits: HashSet<*const Expr>,
     shapes: HashMap<SId, Option<Shape>>,
     // the application tree (resolve_tree), kept for the signature's component summaries
@@ -1129,6 +1168,7 @@ impl<'a> Checker<'a> {
             envs: vec![],
             awaited_calls: HashSet::new(),
             server_exprs: HashMap::new(),
+            literal_writes: HashMap::new(),
             stmt_awaits: HashSet::new(),
             shapes: HashMap::new(),
             occ: vec![],
@@ -1194,6 +1234,33 @@ impl<'a> Checker<'a> {
             "W-6",
             format!("{name} := {ps} => {} writes what {m} returns, not the changed {root}: a function that returns a value replaces the slot. Change the draft in a block, `{name} := {ps} => {{ {}.{m}(…) }}`, which returns nothing and writes the changed draft", show(body), show(o)),
         );
+    }
+    /// W-6 (#113): a functional write's function computes a value or changes its draft; an action called in it is refused
+    /// (ACTION_IN_SETTER), once per action, in the order the reference's walk over every value meets the calls.
+    fn action_in_setter(&mut self, shown: &str, e: &Expr, env: EId) {
+        let ExprKind::Fn { body, stmts, .. } = &e.k else { return };
+        let mut found: Vec<String> = vec![];
+        let mut stack: Vec<Node> = match stmts {
+            Some(ss) => ss.iter().rev().map(Node::S).collect(),
+            None => vec![Node::E(body)],
+        };
+        while let Some(n) = stack.pop() {
+            if let Node::E(x) = n {
+                if let ExprKind::Call { f, .. } = &x.k {
+                    if let ExprKind::Id(name) = &f.k {
+                        if self.lookup(env, name).is_some_and(|s| self.syms[s].kind == SymKind::Action) && !found.contains(name) {
+                            found.push(name.clone());
+                        }
+                    }
+                }
+            }
+            let mut cs = children(n, true);
+            cs.reverse();
+            stack.extend(cs);
+        }
+        for n in found {
+            self.err("ACTION_IN_SETTER", "W-6", format!("{n}(…) is called inside the function written to {shown}: a functional write computes the new value or changes its draft (W-6), and an action called there starts in the middle of the write, so what it holds and what lands with it is unclear — call {n} from the handler or action around the write (`let v = …; {shown} := v; {n}(v)`)"));
+        }
     }
     fn err(&mut self, code: &str, rule: &str, msg: String) {
         let line = self.line;
@@ -1292,6 +1359,7 @@ impl<'a> Checker<'a> {
         self.resolve_tree();
         self.loading_on_outside();
         self.snapshot_guards();
+        self.held_transient_reads();
         self.guess_while_loading();
     }
     fn run_later(&mut self, job: Later<'a>) {
@@ -1434,6 +1502,8 @@ impl<'a> Checker<'a> {
                     sym.io = true; // R-io-2: an action is io
                     sym.arity = Some(params.len()); // AC-1f: its parameters
                     sym.waits = Some(action_waits(body)); // AC-1h
+                    sym.action_decl = Some(d); // #116
+                    sym.decl_env = Some(env);
                 }
                 Decl::Fn { params, decls: fdecls, .. } => {
                     sym.params = Some(params.iter().map(|p| SigParam { name: p.name.clone(), r#ref: p.r#ref, ty: p.ty.clone() }).collect());
@@ -1480,6 +1550,11 @@ impl<'a> Checker<'a> {
         for d in decls {
             if let Decl::Source { name, init, question: false, .. } = d {
                 let s = self.envs[env].vars[name.as_str()];
+                if self.regions[region].is_component_root {
+                    if let ExprKind::Lit(seed) = &init.k {
+                        self.literal_writes.insert(s, (seed, vec![]));
+                    }
+                }
                 self.syms[s].fails_t = Some(FailsT::Expr { e: init, env, cache: None, busy: false });
             }
         }
@@ -2050,7 +2125,7 @@ impl<'a> Checker<'a> {
                         let inner = c.env(Some(env), region);
                         c.stmts(body, inner, Ctx::imperative());
                     });
-                    c.run_checks(body, false, &[], false);
+                    c.run_checks(body, false, &[], false, Some(env));
                 });
                 self.own_source_writes(inputs, body, env);
             }
@@ -2063,7 +2138,7 @@ impl<'a> Checker<'a> {
                 self.comp("action", env, Some(name.clone()), None, |c| c.stmts(body, inner, Ctx { in_action: true, ..Ctx::imperative() }));
                 self.actions.push(ActionRec { name: name.clone(), body, env: inner, line: *line as i64 });
                 let ptypes: Vec<Option<String>> = ptypes.iter().map(|t| t.as_ref().map(|t| if self.scalar_aliases.contains(t.trim()) { "string".to_string() } else { t.clone() })).collect();
-                self.run_checks_with(body, true, params, false, ptypes, Some(inner), None);
+                self.run_checks_with(body, true, params, false, ptypes, Some(inner), None, Some(inner));
             }
             Decl::Server { name, params, body, line, .. } => {
                 let region = self.reg(env);
@@ -2579,11 +2654,16 @@ impl<'a> Checker<'a> {
                         self.actions.push(ActionRec { name: format!("inferred here (AC-1b: {})", trigger_text(w)), body: ss, env: inner, line: self.line });
                     }
                     if !ctx.server {
-                        self.run_checks_with(ss, why.is_some(), params, why.is_some(), vec![], None, Some(inner));
+                        self.run_checks_with(ss, why.is_some(), params, why.is_some(), vec![], None, Some(inner), Some(inner));
                     }
                     return;
                 }
                 self.expr(body, inner, Ctx { imperative: ctx.imperative, in_fn: ctx.in_fn, server: ctx.server, in_action: false }, None);
+                if ctx.imperative && !ctx.server {
+                    // #116: `() => add(n + 1)` is a run too
+                    let run = [Stmt { k: StmtKind::Expr((**body).clone()), span: body.span }];
+                    self.run_checks_with(&run, false, params, false, vec![], None, Some(inner), Some(inner));
+                }
             }
             ExprKind::Draft { seed, body } => {
                 self.expr(seed, env, ctx, None);
@@ -2618,16 +2698,25 @@ impl<'a> Checker<'a> {
 
     // ---- imperative scope (SC-2) ----
     /// AC-1c, AC-1d, AC-1e over one imperative run (`crate::infer`).
-    fn run_checks(&mut self, stmts: &[Stmt], action: bool, bound: &[String], inferred: bool) {
-        self.run_checks_with(stmts, action, bound, inferred, vec![], None, None);
+    fn run_checks(&mut self, stmts: &[Stmt], action: bool, bound: &[String], inferred: bool, callees_in: Option<EId>) {
+        self.run_checks_with(stmts, action, bound, inferred, vec![], None, None, callees_in);
     }
     /// `answers_in`: a declared action's scope, where AC-1g asks which names are sources with a question.
     /// `actions_in`: an arrow's scope, where AC-1h asks which names are actions whose change can outlast the call.
-    fn run_checks_with(&mut self, stmts: &[Stmt], action: bool, bound: &[String], inferred: bool, ptypes: Vec<Option<String>>, answers_in: Option<EId>, actions_in: Option<EId>) {
+    /// `callees_in`: the run's scope, where #116 resolves the actions it calls by name.
+    #[allow(clippy::too_many_arguments)]
+    fn run_checks_with(&mut self, stmts: &[Stmt], action: bool, bound: &[String], inferred: bool, ptypes: Vec<Option<String>>, answers_in: Option<EId>, actions_in: Option<EId>, callees_in: Option<EId>) {
         let answered = |n: &str| answers_in.and_then(|env| self.lookup(env, n)).map_or(false, |t| self.syms[t].kind == SymKind::Source && self.syms[t].question);
         let stateful = |n: &str| answers_in.and_then(|env| self.lookup(env, n)).map_or(false, |t| self.syms[t].kind == SymKind::Source || self.syms[t].kind == SymKind::Eq);
         let is_action = |n: &str| actions_in.and_then(|env| self.lookup(env, n)).map_or(false, |t| self.syms[t].kind == SymKind::Action && self.syms[t].waits != Some(false));
-        let found = run_findings(stmts, action, bound, inferred, &RunOpts { ptypes, answered: if answers_in.is_some() { Some(&answered) } else { None }, stateful: if answers_in.is_some() { Some(&stateful) } else { None }, is_action: if actions_in.is_some() { Some(&is_action) } else { None } });
+        let callee = |scope: Option<usize>, n: &str| -> Option<(&[String], &[Stmt], usize)> {
+            let t = self.lookup(scope.or(callees_in)?, n)?;
+            match (self.syms[t].action_decl, self.syms[t].decl_env) {
+                (Some(Decl::Action { params, body, .. }), Some(denv)) if self.syms[t].kind == SymKind::Action => Some((&params[..], &body[..], denv)),
+                _ => None,
+            }
+        };
+        let found = run_findings(stmts, action, bound, inferred, &RunOpts { ptypes, answered: if answers_in.is_some() { Some(&answered) } else { None }, stateful: if answers_in.is_some() { Some(&stateful) } else { None }, is_action: if actions_in.is_some() { Some(&is_action) } else { None }, callee: if callees_in.is_some() { Some(&callee) } else { None } });
         for f in found {
             let n = &f.name;
             match f.code {
@@ -2636,6 +2725,16 @@ impl<'a> Checker<'a> {
                     self.err("STALE_CAPTURE", "AC-1g", format!("{n} := … after an `await` writes {v}, which is not the server's: {n} is the server's answer, and after the `await` it takes only what the server answered, plain arguments (an id, a title, an index) and its own value at the write (`{n} := rs => …`, finding rows there by id). A row passed in, or read from a source before the `await` or after it, is what the screen showed, and may be stale by now (a rename accepted, a reload, an earlier write declined, a write another action holds) — when the answer alone doesn't say where a row is now, re-ask the answers it left and joined (`refresh`)"))
                 }
                 Code::HeldWrite => self.err("HELD_WRITE", "AC-1c", format!("{n} := … comes before an `await` in a body that is an action because it writes and awaits (AC-1b), so it is held until the body ends (AC-1): for state that shows while the work runs, `guess {n} := …` (a source with a question, ST-5c); for a reset that lands now, `onFlush(() => {{ {n} := … }})` (EF-8); to hold it on purpose, declare the action (`action name() {{ … }}`); or write it after the `await`")),
+                Code::StaleOwnRead if f.call.is_some() => {
+                    let c = f.call.clone().unwrap_or_default();
+                    let (what, sees) = if f.via.as_deref() == Some("latest") { (format!("latest {n}"), "the writes other changes hold, not this one's (AC-1h)") } else { (n.clone(), "the committed value, not the write (W-4)") };
+                    self.err("STALE_OWN_READ", "AC-1d", format!("{c}(…) reads {what} after this change wrote {n}: {c} runs in the same change (AC-1), so its read sees {sees} — pass the value you wrote as an argument (`let v = …; {n} := v; {c}(v)`) and read that"))
+                }
+                Code::StaleNextRead if f.call.is_some() => {
+                    let c = f.call.clone().unwrap_or_default();
+                    self.err("STALE_NEXT_READ", "AC-1h", format!("{c} writes {n} from an argument this run computed from {n}, and the write is held: this run calls {c}, so its writes join that action's change until the change settles (AC-1). Until then the next run reads the committed {n}, not this write, and passes the same value again (a counter mints one id twice). Read it with `latest {n}` (R-9) where the argument is computed, or have {c} write it functionally (`{n} := v => …`, W-6)"))
+                }
+                Code::StaleOwnRead if f.via.as_deref() == Some("latest") => self.err("STALE_OWN_READ", "AC-1d", format!("latest {n} is read after this change wrote {n}: latest shows the writes other changes hold, not this one's (AC-1h), so it misses the write — keep the value you wrote in a local (`let v = …; {n} := v`) and read that")),
                 Code::StaleOwnRead => self.err("STALE_OWN_READ", "AC-1d", format!("{n} is read after this change wrote it: the read sees the committed value, not the write (W-4) — keep the value you wrote in a local (`let v = …; {n} := v`) and read that, or write functionally (`{n} := v => …`, W-6)")),
                 Code::StaleNextRead => {
                     let held = match &f.via {
@@ -2699,6 +2798,7 @@ impl<'a> Checker<'a> {
                     }
                     let shown = target.name.clone() + &target.path.iter().map(|p| match p { PathSeg::Name(k) => format!(".{k}"), PathSeg::Expr(_) => "[…]".to_string() }).collect::<String>();
                     self.draft_return(&shown, e); // W-6
+                    self.action_in_setter(&shown, e, env);
                     let mut tsym = None;
                     if target.is_ctx() {
                         if let Some(c) = self.ctx_of(&target.name, env) {
@@ -2713,6 +2813,9 @@ impl<'a> Checker<'a> {
                         tsym = self.resolve(&target.name, env, ctx);
                         self.model.write(tsym, op, !target.path.is_empty());
                         if let Some(t) = tsym {
+                            if let Some((_, writes)) = self.literal_writes.get_mut(&t) {
+                                writes.push(s);
+                            }
                             let k = self.syms[t].kind;
                             // AC-3: a guess may sit over an equation (Solid's createOptimistic(fn)); it is not a write of the truth
                             let guessable = op == "optimistic" && k == SymKind::Eq && self.syms[t].eq_decl.is_some() && !self.syms[t].param && self.syms[t].imported.is_none();
@@ -2788,7 +2891,7 @@ impl<'a> Checker<'a> {
                     }
                     self.comp("action", env, Some("(inline)".into()), None, |c| c.stmts(body, env, Ctx { in_action: true, ..Ctx::imperative() }));
                     self.actions.push(ActionRec { name: "(inline)".into(), body, env, line: self.line });
-                    self.run_checks(body, true, &[], false);
+                    self.run_checks(body, true, &[], false, Some(env));
                 }
                 StmtKind::Sif { c, t, f } => {
                     self.expr(c, env, ctx, None);
@@ -3571,6 +3674,51 @@ impl<'a> Checker<'a> {
         false
     }
 
+    // AC-1j. Check the consumer, after all writers (including guesses) have resolved.
+    fn held_transient_reads(&mut self) {
+        let mut hidden = HashSet::new();
+        for (&sym, (seed, writes)) in &self.literal_writes {
+            let &[a, b] = writes.as_slice() else { continue };
+            let StmtKind::Write { target: x, e: Expr { k: ExprKind::Lit(v), .. } } = &a.k else { continue };
+            let StmtKind::Write { target: y, e: Expr { k: ExprKind::Lit(w), .. } } = &b.k else { continue };
+            if !x.path.is_empty() || !y.path.is_empty() || v == *seed || w != *seed {
+                continue;
+            }
+            if self.actions.iter().any(|act| held_pair(act.body, a, b)) {
+                hidden.insert(sym);
+            }
+        }
+        if hidden.is_empty() {
+            return;
+        }
+        let mut found = vec![];
+        for rd in &self.readers {
+            let mut stack = vec![(Node::E(rd.e), Vec::<&str>::new())];
+            while let Some((n, bound)) = stack.pop() {
+                let Node::E(e) = n else { continue };
+                match &e.k {
+                    ExprKind::Latest(_) | ExprKind::Pending(_) | ExprKind::Peek(_) | ExprKind::Fn { .. } | ExprKind::ServerFn { .. } | ExprKind::Draft { .. } => {}
+                    ExprKind::Catch { e, name: Some(name), alt, .. } => {
+                        let mut inner = bound.clone();
+                        inner.push(name);
+                        stack.push((Node::E(alt), inner));
+                        stack.push((Node::E(e), bound));
+                    }
+                    ExprKind::Id(name) if !bound.contains(&name.as_str()) => {
+                        if self.lookup(rd.env, name).is_some_and(|s| hidden.contains(&s)) {
+                            found.push((rd.line, name));
+                        }
+                    }
+                    _ => stack.extend(children(n, false).into_iter().rev().map(|child| (child, bound.clone()))),
+                }
+            }
+        }
+        for (line, name) in found {
+            self.line = line;
+            self.err("HELD_TRANSIENT_READ", "AC-1j", format!("This read of `{name}` sees its committed value. The action holds the change across an await and restores the initial value before it lands. To show the held value, read `latest {name}`. For a busy indicator, use `pending? {name}`."));
+        }
+    }
+
     // ---- AC-3a: a guess a click can make while its target loads a new question ----
     /// AC-3a (D-34, Solid's `OPTIMISTIC_WRITE_WHILE_LOADING`): a handler starts a guess (in its own body, an inferred
     /// or inline action, or a named action it calls) on an equation or source that awaits, whose question reads what
@@ -3590,29 +3738,61 @@ impl<'a> Checker<'a> {
             if what == "<form> onSubmit" {
                 submit_buttons(kids, &mut submits);
             }
-            // the bodies the click runs: the handler, and the actions it calls by name
-            let mut bodies: Vec<(Node<'a>, EId, Option<String>)> = vec![(Node::E(h), env, None)];
-            let mut stack = vec![Node::E(h)];
-            while let Some(n) = stack.pop() {
+            // the bodies the click runs: the handler, the actions it calls by name, and (MO: through components) what a
+            // site binds to a callback prop it calls, `props.f(…)`, with the actions that calls (`site`: that app)
+            let mut bodies: Vec<(Node<'a>, EId, Option<String>, Option<usize>)> = vec![(Node::E(h), env, None, None)];
+            let mut work: Vec<(Node<'a>, EId, Option<usize>)> = vec![(Node::E(h), env, None)];
+            let mut followed: HashSet<*const Expr> = HashSet::new();
+            while let Some((n, nenv, site)) = work.pop() {
                 if let Node::E(Expr { k: ExprKind::Call { f, .. }, .. }) = n {
                     if let ExprKind::Id(name) = &f.k {
-                        if let Some(a) = self.lookup(env, name) {
+                        if let Some(a) = self.lookup(nenv, name) {
                             if self.syms[a].kind == SymKind::Action {
                                 let l = self.syms[a].line;
                                 for (an, al, body, aenv) in &acts {
                                     if an == name && *al == l {
-                                        bodies.extend(body.iter().map(|st| (Node::S(st), *aenv, Some(name.clone()))));
+                                        bodies.extend(body.iter().map(|st| (Node::S(st), *aenv, Some(name.clone()), site)));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if let ExprKind::Member { o, p: pf, .. } = &f.k {
+                        if let ExprKind::Id(root) = &o.k {
+                            if let Some(ps) = self.lookup(nenv, root) {
+                                if self.syms[ps].kind == SymKind::Props && site.is_none() {
+                                    let g = self.syms[ps].region;
+                                    for (i, ap) in self.apps.iter().enumerate() {
+                                        if ap.comp != g {
+                                            continue;
+                                        }
+                                        for (an, ae, aenv) in &ap.passed {
+                                            if an == pf && followed.insert(*ae as *const Expr) {
+                                                // an action passed by name runs its body; anything else (an arrow) runs as written
+                                                let named = if let ExprKind::Id(nm) = &ae.k { self.lookup(*aenv, nm).filter(|&a| self.syms[a].kind == SymKind::Action).map(|a| (nm.clone(), self.syms[a].line)) } else { None };
+                                                if let Some((nm, l)) = named {
+                                                    for (an2, al, body, benv) in &acts {
+                                                        if *an2 == nm && *al == l {
+                                                            bodies.extend(body.iter().map(|st| (Node::S(st), *benv, Some(format!("{root}.{pf}` = `{nm}")), Some(i))));
+                                                        }
+                                                    }
+                                                } else {
+                                                    bodies.push((Node::E(ae), *aenv, Some(format!("{root}.{pf}")), Some(i)));
+                                                    work.push((Node::E(ae), *aenv, Some(i)));
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
-                stack.extend(children(n, false));
+                work.extend(children(n, false).into_iter().map(|c| (c, nenv, site)));
             }
             // what the click is about: the names those bodies read, outside their own writes and guesses
             let mut inputs: Vec<SId> = vec![];
-            for (root, benv, _) in &bodies {
+            for (root, benv, _, _) in &bodies {
                 let mut st = vec![*root];
                 while let Some(n) = st.pop() {
                     match n {
@@ -3632,26 +3812,33 @@ impl<'a> Checker<'a> {
                 }
             }
             let mut seen: HashSet<SId> = HashSet::new();
-            for (root, benv, via) in bodies {
+            for (root, benv, via, site) in bodies {
                 let mut st = vec![root];
                 while let Some(n) = st.pop() {
                     if let Node::S(x) = n {
                         if let StmtKind::Optimistic { target, .. } = &x.k {
                             if let Some(t) = self.lookup(benv, &target.name) {
-                                if seen.insert(t)
+                                if !seen.contains(&t)
                                     && self.awaits(t, &mut HashSet::new())
-                                    && self.asks_about(t, &inputs)
+                                    && (self.asks_about(t, &inputs) || self.unpainted(t))
                                     && !attrs.iter().any(|a| a.name == "disabled" && self.depends(&a.e, env, t, &mut HashSet::new()))
                                     && !(!submits.is_empty() && submits.iter().all(|b| b.iter().any(|a| a.name == "disabled" && self.depends(&a.e, env, t, &mut HashSet::new()))))
                                     && !self.region_reads(region, t, |r| r.provides.contains(HOLD))
+                                    && !site.is_some_and(|i| self.site_covers(i, t, attrs, region))
                                 {
+                                    seen.insert(t);
                                     let n = &target.name;
+                                    let why = if self.asks_about(t, &inputs) {
+                                        format!("while {n} is loading a new question (its question reads what the click reads): the guess composes on the previous answer, and the new answer replaces it, so the change disappears while it is out (D-34)")
+                                    } else {
+                                        format!("before {n}'s first answer (its question awaits with no first paint): there is no value to guess over yet, and Solid's dev build throws OPTIMISTIC_WRITE_BEFORE_LOAD")
+                                    };
                                     self.line = line;
                                     self.err(
                                         "GUESS_WHILE_LOADING",
                                         "AC-3a",
                                         format!(
-                                            "{what} {} `guess {n}` while {n} is loading a new question (its question reads what the click reads): the guess composes on the previous answer, and the new answer replaces it, so the change disappears while it is out (D-34) — put the element inside the `loading` region whose content reads {n}, or give it `disabled={{pending? {n}}}`, or keep the pending change in a source of its own until it lands",
+                                            "{what} {} `guess {n}` {why} — put the element inside the `loading` region whose content reads {n}, or give it `disabled={{pending? {n}}}`, or keep the pending change in a source of its own until it lands",
                                             match &via { Some(a) => format!("starts `{a}`, which can run"), None => "can run".into() }
                                         ),
                                     );
@@ -3683,6 +3870,69 @@ impl<'a> Checker<'a> {
                             }
                         }
                         continue;
+                    }
+                    _ => {}
+                }
+            }
+            stack.extend(children(n, false));
+        }
+        false
+    }
+    /// AC-3a through a callback prop: the click runs what app `i` binds to the prop, and the element in the child is
+    /// covered for `t` when the app sits inside a `loading` region whose content reads `t`, or the element's `disabled`
+    /// (or a `loading` region around it in the child) reads a prop this app binds to a value that reads `t`.
+    fn site_covers(&self, i: usize, t: SId, attrs: &[Attr], region: RId) -> bool {
+        let ap = &self.apps[i];
+        if self.region_reads(ap.site, t, |r| r.provides.contains(HOLD)) {
+            return true;
+        }
+        // the app itself sits in a `loading` region and hands the child a value that reads `t`: the child is shown
+        // only once `t` has answered
+        let mut cur = Some(ap.site);
+        while let Some(c) = cur {
+            if self.regions[c].provides.contains(HOLD) && ap.args.iter().any(|(_, ge, genv)| self.depends(ge, *genv, t, &mut HashSet::new())) {
+                return true;
+            }
+            if self.regions[c].is_component_root {
+                break;
+            }
+            cur = self.regions[c].parent;
+        }
+        let Some(ps) = (0..self.syms.len()).find(|&p| self.syms[p].kind == SymKind::Props && self.syms[p].region == ap.comp) else { return true };
+        let root = self.syms[ps].name.clone();
+        let args = ap.args.clone();
+        args.iter().any(|(gf, ge, genv)| {
+            self.depends(ge, *genv, t, &mut HashSet::new())
+                && (attrs.iter().any(|a| a.name == "disabled" && reads_member(&a.e, &root, gf)) || {
+                    let mut cur = Some(region);
+                    let mut hit = false;
+                    while let Some(c) = cur {
+                        if self.regions[c].provides.contains(HOLD) && self.readers.iter().any(|rd| self.inside(rd.region, c) && reads_member(rd.e, &root, gf)) {
+                            hit = true;
+                            break;
+                        }
+                        if self.regions[c].is_component_root {
+                            break;
+                        }
+                        cur = self.regions[c].parent;
+                    }
+                    hit
+                })
+        })
+    }
+    /// AC-3a: `t`'s own question awaits with no first paint (`-> v`): before its first answer it has no value to guess
+    /// over (Solid's dev build throws `OPTIMISTIC_WRITE_BEFORE_LOAD`), whatever the click reads.
+    fn unpainted(&self, t: SId) -> bool {
+        let Some((e, _)) = self.syms[t].expr else { return false };
+        let mut stack = vec![Node::E(e)];
+        while let Some(n) = stack.pop() {
+            if let Node::E(x) = n {
+                match &x.k {
+                    ExprKind::Fn { .. } | ExprKind::ServerFn { .. } | ExprKind::Peek(_) => continue,
+                    ExprKind::Await { init, .. } => {
+                        if init.is_none() {
+                            return true;
+                        }
                     }
                     _ => {}
                 }
@@ -4815,6 +5065,56 @@ mod tests {
         check_modules(&set, spa).diags.iter().map(|d| (d.line, d.code.clone())).collect()
     }
 
+    #[test]
+    fn transient_value_is_diagnosed_at_ordinary_readers_only() {
+        let src = r#"export default component App() {
+  source busy := false
+  action save() {
+    if (latest busy == false) {
+      busy := true
+      let r = await fetch("save") catch (e) => ""
+      busy := false
+    }
+  }
+  <div>
+    <p>{busy ? "saving" : "idle"}</p>
+    <input disabled={busy} />
+    <p>{latest busy ? "saving" : "idle"}</p>
+    <button onClick={() => { save() }} disabled={pending? busy}>save</button>
+  </div>
+}"#;
+        let hits = |s: &str| codes(s, false).into_iter().filter_map(|(l, c)| (c == "HELD_TRANSIENT_READ").then_some(l)).collect::<Vec<_>>();
+        assert_eq!(hits(src), vec![11, 12]);
+        let shadow = src.replacen("busy ? \"saving\" : \"idle\"", "await fetch(\"msg\") catch (busy) => str(busy)", 1);
+        assert_eq!(hits(&shadow), vec![12]);
+        for other in [
+            src.replace("busy := true", "guess busy := true"),
+            src.replace("      busy := false", "      fail(\"panic\"); busy := false"),
+            src.replace("busy := true", "onFlush(() => { busy := true })"),
+            src.replace("      busy := false", "      if (r == \"ok\") { busy := false }"),
+            src.replace("      busy := false", "      if (r == \"ok\") { return }; busy := false"),
+            src.replace(" catch (e) => \"\"", ""),
+            src.replace(" catch (e) => \"\"", " catch (e: Offline) => \"\"").replace("  source busy", "  error Offline()\n  source busy"),
+            src.replace("  <div>", "  <div><button onClick={() => { busy := true }}>lock</button>"),
+            src.replace("  <div>", "  <div><button onClick={() => { guess busy := true }}>lock</button>"),
+            src.replace("  <div>", "  <div><button onClick={() => { busy := v => v }}>lock</button>"),
+        ] {
+            assert!(hits(&other).is_empty(), "{other}");
+        }
+        // Clearing a previous error can land with the answer. Whether to clear
+        // it earlier is a UI choice that the checker cannot infer.
+        let clear = r#"export default component App() {
+  source message := ""
+  action save() {
+    message := ""
+    let r = await fetch("save") catch (e) => "failed"
+    message := r
+  }
+  <button onClick={() => { save() }}>{message}</button>
+}"#;
+        assert!(codes(clear, false).is_empty());
+    }
+
     /// 04 R-8 (ruled 2026-11-13): an `errored` region covers a handler's read of a failing value only when its content
     /// reads the value; `pending? x` takes no failure (the desk9 reference's fuzz seed 11).
     #[test]
@@ -4907,7 +5207,7 @@ export default component App() {
   source sel := 1
   source filter := "open"
   source detail = await fetch("issue:" + sel)
-  source rows = await fetch("rows:" + filter)
+  source rows = await fetch("rows:" + filter) -> []
   source note := ""
   action rename(t: string) {
     try {
@@ -4941,8 +5241,45 @@ export default component App() {
 "#;
         let got: Vec<i64> = codes(src, false).iter().filter(|(_, c)| c == "GUESS_WHILE_LOADING").map(|(l, _)| *l).collect();
         // `out` and the second form: `detail` asks about `sel`, which `rename` reads; `rows` asks about `filter`,
-        // which the click never reads; `in` sits in detail's region, `off` and the first form are disabled on it
+        // which the click never reads (and has a first paint); `in` sits in detail's region, `off` and the first form
+        // are disabled on it
         assert_eq!(got, vec![27, 32], "{:?}", codes(src, false));
+    }
+
+    /// 06 AC-3a, first load: a guess on a value whose own `await` has no first paint, from an element not covered,
+    /// whatever the click reads (Solid's dev build throws OPTIMISTIC_WRITE_BEFORE_LOAD); through a callback prop too.
+    #[test]
+    fn guess_before_first_answer() {
+        let src = r#"component Row(props: { cards: string[]; onAdd: (t: string) => void }) {
+  loading fallback { <p>loading</p> } {
+    <p>{props.cards.length}</p>
+    <button onClick={() => { props.onAdd("in") }}>in</button>
+  }
+  <button onClick={() => { props.onAdd("out") }}>out</button>
+}
+export default component App() {
+  cards = await fetch("cards")
+  painted = await fetch("cards") -> []
+  action add(t: string) {
+    guess cards := cs => [...cs, t]
+    await fetch("add:" + t)
+    refresh cards
+  }
+  action addPainted(t: string) {
+    guess painted := cs => [...cs, t]
+    await fetch("add:" + t)
+    refresh painted
+  }
+  <button onClick={() => { add("a") }}>a</button>
+  <button disabled={pending? cards} onClick={() => { add("b") }}>b</button>
+  <button onClick={() => { addPainted("c") }}>c</button>
+  <Row cards={cards} onAdd={add} />
+}
+"#;
+        let got: Vec<i64> = codes(src, false).iter().filter(|(_, c)| c == "GUESS_WHILE_LOADING").map(|(l, _)| *l).collect();
+        // `a` (uncovered) and Row's `out` (outside the child's `loading` that reads props.cards); `b` is disabled on
+        // `cards`, `c` guesses a value with a first paint, Row's `in` sits in a `loading` reading the prop bound to `cards`
+        assert_eq!(got, vec![6, 21], "{:?}", codes(src, false));
     }
 
     /// 08 CN-3d: in a client-only build, a reader the first load surely waits on needs a `loading` above it.

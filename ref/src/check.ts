@@ -8,7 +8,7 @@ import type { ModuleSet } from "./modules.ts";
 import type { JsDecl, Shape } from "./parse.ts";
 import { misnested, misnestedInside, P_CLOSERS, P_SCOPE, EMPTY_SHAPE, type Shape } from "./content.ts";
 import { ModelBuilder, type Model, type RegionKind, type CompKind } from "./model.ts";
-import { actionWaits, inferredAction, runFindings, scalarType, triggerText, type RunOpts } from "./infer.ts";
+import { stmtAwait, actionWaits, inferredAction, runFindings, scalarType, triggerText, type Callee, type RunOpts } from "./infer.ts";
 
 const BUILTINS = new Set(["len", "str", "map", "filter", "sum", "fail", "fetch", "every", "indexOf"]);   // the scenario prelude; all pure
 const isHandler = (attr: string) => /^on[A-Z:]/.test(attr);                                   // SC-4
@@ -102,7 +102,8 @@ type Sym = {
   foreign?: Shape;                     // MO-10: a declared JS primitive (a fn) or an instance of one (an equation): what its result is
   reader?: boolean;                    // MO-10d: bound from a foreign accessor — it may hold, as a question's reader does
   noProps?: string;                    // RG-4b: the props of `component C()`, which declares none — C's name: reading them is UNBOUND
-  fnDecl?: Extract<Decl, { k: "fn" }>; declEnv?: Env;   // a fn's declaration and the scope it names from (SF-3: what it reaches)   // a context (RG-7): its identity, whether it carries a source, and its declared rows (null: inferred from its provisions)
+  fnDecl?: Extract<Decl, { k: "fn" }>; declEnv?: Env;
+  actionDecl?: Extract<Decl, { k: "action" }>;   // an action declared here: a run that calls it walks its body (#116)   // a fn's declaration and the scope it names from (SF-3: what it reaches)   // a context (RG-7): its identity, whether it carries a source, and its declared rows (null: inferred from its provisions)
 };
 const reactiveKinds = new Set<SymKind>(["source", "eq", "props"]);
 
@@ -180,6 +181,29 @@ function subExprs(e: Expr): Expr[] {
   }
   return out;
 }
+// AC-1j. Both writes must be in the same statement list. An early exit can
+// commit the first write, so only follow straight-line work and caught waits.
+function heldPair(body: Stmt[], first: Stmt, last: Stmt): boolean {
+  const i = body.indexOf(first);
+  if (i < 0) return body.some(s => s.k === "sif" && (heldPair(s.t, first, last) || heldPair(s.f, first, last)));
+  const j = body.indexOf(last, i + 1);
+  if (j < 0) return false;
+  const plain = (e: Expr): boolean => {
+    if (e.k === "await" || e.k === "throw" || e.k === "draft" || e.k === "serverfn" || (e.k === "fn" && e.stmts)) return false;
+    if (e.k === "call" && e.f.k === "id" && e.f.name === "fail") return false;
+    return subExprs(e).every(plain);
+  };
+  const fallsThrough = (s: Stmt): boolean => {
+    if (s.k === "sif") return plain(s.c) && s.t.every(fallsThrough) && s.f.every(fallsThrough);
+    if (s.k === "write" || s.k === "optimistic") return !s.target.path.length && plain(s.e);
+    if (s.k !== "expr" && s.k !== "let") return false;
+    const e = s.e;
+    return e.k === "catch" && !e.classes && e.e.k === "await" ? plain(e.e.e) && plain(e.alt) : plain(e);
+  };
+  const middle = body.slice(i + 1, j);
+  return middle.some(stmtAwait) && middle.every(fallsThrough);
+}
+
 const mapsIntoRecords = (e: Expr): boolean => {                         // `map(xs, x => ({…}))` / `xs.map(x => ({…}))`
   if (e.k !== "call") return false;
   const fnArg = e.f.k === "id" && e.f.name === "map" ? e.args[1] : e.f.k === "member" && e.f.p === "map" ? e.args[0] : undefined;
@@ -235,6 +259,7 @@ class Checker {
   private loadOns: { region: Region; e: Expr; env: Env; line: number }[] = [];
   private effectIns: { region: Region; e: Expr; env: Env; line: number }[] = [];
   private apps: { comp: Region; site: Region; line: number; tag: string; args: { field: string; e: Expr; env: Env }[]; passed: { field: string; e: Expr; env: Env }[] }[] = [];   // passed: every attribute, handlers too (O-3)
+  private literalWrites = new Map<Sym, { seed: unknown; writes: Stmt[] }>();
   private actions: { name: string; body: Stmt[]; env: Env; line: number }[] = [];
   private scalarAliases = new Set<string>();
   private handlers: { attrs: { name: string; e: Expr }[]; kids: Markup[]; h: Expr; env: Env; region: Region; line: number; what: string }[] = [];   // AC-3a: element handlers, by where they are
@@ -265,7 +290,43 @@ class Checker {
     this.retained();
     this.resolveTree();
     this.loadingOnOutside();
+    this.heldTransientReads();
     this.guessWhileLoading();
+  }
+
+  // AC-1j. Check the consumer, after all writers (including guesses) have resolved.
+  private heldTransientReads() {
+    const hidden = new Set<Sym>();
+    for (const [sym, { seed, writes }] of this.literalWrites) {
+      if (writes.length !== 2) continue;
+      const [a, b] = writes;
+      if (a.k !== "write" || b.k !== "write" || a.target.path.length || b.target.path.length) continue;
+      if (a.e.k !== "lit" || b.e.k !== "lit" || a.e.v === seed || b.e.v !== seed) continue;
+      if (this.actions.some(act => heldPair(act.body, a, b))) hidden.add(sym);
+    }
+    if (!hidden.size) return;
+    for (const rd of this.readers) {
+      const bound: string[] = [];
+      const visit = (e: Expr): void => {
+        if (e.k === "latest" || e.k === "pending" || e.k === "peek" || e.k === "fn" || e.k === "serverfn" || e.k === "draft") return;
+        if (e.k === "catch" && e.name) {
+          visit(e.e);
+          bound.push(e.name);
+          visit(e.alt);
+          bound.pop();
+          return;
+        }
+        if (e.k === "id") {
+          if (bound.includes(e.name)) return;
+          const sym = rd.env.lookup(e.name);
+          if (sym && hidden.has(sym)) {
+            this.line = rd.line;
+            this.err("HELD_TRANSIENT_READ", "AC-1j", `This read of \`${e.name}\` sees its committed value. The action holds the change across an await and restores the initial value before it lands. To show the held value, read \`latest ${e.name}\`. For a busy indicator, use \`pending? ${e.name}\`.`);
+          }
+        } else subExprs(e).forEach(visit);
+      };
+      visit(rd.e);
+    }
   }
 
   // ---- AC-3a: a guess a click can make while its value loads a new question ----
@@ -300,6 +361,17 @@ class Checker {
         if (x.k === "fn" || x.k === "serverfn" || x.k === "peek") return false;
         if (x.k === "await") return true;
         if (x.k === "id") { const u = env.lookup(x.name); return !!u && u !== t && (u.kind === "eq" || u.kind === "source") && awaits(u, busy); }
+        return subExprs(x).some(go);
+      };
+      return go(t.expr);
+    };
+    // its own question awaits with no first paint: before the first answer it has no value to guess over (Solid's dev
+    // build throws OPTIMISTIC_WRITE_BEFORE_LOAD), whatever the click reads
+    const unpainted = (t: Sym) => {
+      if (!t.expr) return false;
+      const go = (x: Expr): boolean => {
+        if (x.k === "fn" || x.k === "serverfn" || x.k === "peek") return false;
+        if (x.k === "await" && !x.init) return true;
         return subExprs(x).some(go);
       };
       return go(t.expr);
@@ -359,12 +431,13 @@ class Checker {
             const tn = (n as Extract<Stmt, { k: "optimistic" }>).target.name;
             const t = b.env.lookup(tn);
             if (t && !seen.has(t) && (seen.add(t), true)
-              && awaits(t, new Set()) && asksAbout(t, inputs)
+              && awaits(t, new Set()) && (asksAbout(t, inputs) || unpainted(t))
               && !disabledOn(hr.attrs, hr.env, t)
               && !(submits.length > 0 && submits.every(at => disabledOn(at, hr.env, t)))
               && !heldBy(hr.region, t)) {
               this.line = hr.line;
-              this.err("GUESS_WHILE_LOADING", "AC-3a", `${hr.what} ${b.via ? `starts \`${b.via}\`, which can run` : "can run"} \`guess ${tn}\` while ${tn} is loading a new question (its question reads what the click reads): the guess composes on the previous answer, and the new answer replaces it, so the change disappears while it is out (D-34) — put the element inside the \`loading\` region whose content reads ${tn}, or give it \`disabled={pending? ${tn}}\`, or keep the pending change in a source of its own until it lands`);
+              const first = !asksAbout(t, inputs);
+              this.err("GUESS_WHILE_LOADING", "AC-3a", `${hr.what} ${b.via ? `starts \`${b.via}\`, which can run` : "can run"} \`guess ${tn}\` ${first ? `before ${tn}'s first answer (its question awaits with no first paint): there is no value to guess over yet, and Solid's dev build throws OPTIMISTIC_WRITE_BEFORE_LOAD` : `while ${tn} is loading a new question (its question reads what the click reads): the guess composes on the previous answer, and the new answer replaces it, so the change disappears while it is out (D-34)`} — put the element inside the \`loading\` region whose content reads ${tn}, or give it \`disabled={pending? ${tn}}\`, or keep the pending change in a source of its own until it lands`);
             }
           }
           st.push(...kidsOf(n));
@@ -492,8 +565,9 @@ class Checker {
       if (shadowed && this.importSyms.has(shadowed)) this.err("SHADOWED_IMPORT", "MO-1d", `${d.name} shadows the imported ${d.name}: rename one (\`import { ${d.name} as … }\`)`);
       const sym: Sym = { kind: d.k === "fn" ? "fn" : d.k === "component" ? "comp" : d.k === "action" ? "action" : d.k === "server" ? "server" : d.k === "source" ? "source" : d.k === "error" ? "errclass" : "eq", name: d.name, region: env.region, line: d.line };
       if (d.k === "server") sym.params = d.params.map(name => ({ name, ref: false }));
+      if (d.k === "source" && !d.question && d.init.k === "lit" && env.region.isComponentRoot) this.literalWrites.set(sym, { seed: d.init.v, writes: [] });
       if (d.k === "source") sym.question = !!d.question;
-      if (d.k === "action") { sym.io = true; sym.arity = d.params.length; sym.waits = actionWaits(d.body); }                 // R-io-2: an action is io; AC-1f: its parameters
+      if (d.k === "action") { sym.io = true; sym.arity = d.params.length; sym.waits = actionWaits(d.body); sym.actionDecl = d; sym.declEnv = env; }                 // R-io-2: an action is io; AC-1f: its parameters
       if (d.k === "fn") { sym.params = d.params; sym.instantiating = d.params.some(p => p.ref) || d.decls.length > 0; sym.fnDecl = d; sym.declEnv = env; }
       if (d.k === "component") { sym.comp = d; sym.compRegion = this.region(env.region, "component", { component: true, name: d.name }); this.compSyms.set(sym.compRegion, sym); }
       if (d.k === "eq") sym.eqDecl = d;
@@ -691,6 +765,21 @@ class Checker {
     const p = e.params.join(", "), m = e.body.f.p;
     this.err("MUTATING_METHOD", "W-6", `${name} := ${e.params.length === 1 ? p : `(${p})`} => ${show(e.body)} writes what ${m} returns, not the changed ${r.name}: a function that returns a value replaces the slot. Change the draft in a block, \`${name} := ${e.params.length === 1 ? p : `(${p})`} => { ${show(e.body.f.o)}.${m}(…) }\`, which returns nothing and writes the changed draft`);
   }
+  /** W-6 (#113): a functional write's function computes a value or changes its draft; an action called in it is refused
+   *  (ACTION_IN_SETTER), once per action, in the order a walk over every value meets the calls. */
+  private actionInSetter(shown: string, e: Expr, env: Env) {
+    if (e.k !== "fn") return;
+    const found: string[] = [];
+    const go = (x: unknown): void => {
+      if (!x || typeof x !== "object") return;
+      if (Array.isArray(x)) { x.forEach(go); return; }
+      const o = x as { k?: string; f?: Expr };
+      if (o.k === "call" && o.f?.k === "id" && env.lookup(o.f.name)?.kind === "action" && !found.includes(o.f.name)) found.push(o.f.name);
+      for (const v of Object.values(o)) go(v);
+    };
+    go(e.stmts ?? e.body);
+    for (const n of found) this.err("ACTION_IN_SETTER", "W-6", `${n}(…) is called inside the function written to ${shown}: a functional write computes the new value or changes its draft (W-6), and an action called there starts in the middle of the write, so what it holds and what lands with it is unclear — call ${n} from the handler or action around the write (\`let v = …; ${shown} := v; ${n}(v)\`)`);
+  }
   private clientCall(e: Expr, env: Env): boolean { const f = e.k === "catch" ? e.e : e; return f.k === "call" && f.f.k === "id" && env.lookup(f.f.name)?.side === "client"; }
   private awaitedCalls = new WeakSet<Expr>();
   private serverExprs = new WeakMap<Expr, Sym>();
@@ -732,7 +821,7 @@ class Checker {
         this.comp("effect", env, {}, () => {
           for (const i of d.inputs) this.expr(i, env, reactive);                             // EF-1: the compute half is reactive scope
           this.comp("apply", env, {}, () => this.stmts(d.body, new Env(env, env.region), { scope: "imperative" }));
-          this.runChecks(d.body, false, []);
+          this.runChecks(d.body, false, [], false, {}, env);
         });
         this.ownSourceWrites(d, env);
         return;
@@ -742,7 +831,7 @@ class Checker {
         for (const p of d.params) inner.vars.set(p, { kind: "value", name: p, region: env.region, line: d.line });
         this.comp("action", env, { name: d.name }, () => this.stmts(d.body, inner, { scope: "imperative", inAction: true }));
         this.actions.push({ name: d.name, body: d.body, env: inner, line: d.line });
-        this.runChecks(d.body, true, d.params, false, { ptypes: (d.ptypes ?? d.params.map(() => undefined)).map(t => t && this.scalarAliases.has(t.trim()) ? "string" : t), answered: n => { const t = inner.lookup(n); return !!t && t.kind === "source" && !!t.question; }, stateful: n => { const t = inner.lookup(n); return !!t && (t.kind === "source" || t.kind === "eq"); } });
+        this.runChecks(d.body, true, d.params, false, { ptypes: (d.ptypes ?? d.params.map(() => undefined)).map(t => t && this.scalarAliases.has(t.trim()) ? "string" : t), answered: n => { const t = inner.lookup(n); return !!t && t.kind === "source" && !!t.question; }, stateful: n => { const t = inner.lookup(n); return !!t && (t.kind === "source" || t.kind === "eq"); } }, inner);
         return;
       }
       case "server": {                                                                       // 12 SF-1/SF-3/SF-4: a statement block that runs on the server
@@ -945,10 +1034,12 @@ class Checker {
           const why = ctx.server ? null : inferredAction(e.stmts);                          // AC-1b: an arrow that guesses, or writes and awaits, is an action
           this.stmts(e.stmts, inner, { scope: "imperative", server: ctx.server, inAction: !!why });
           if (why) this.actions.push({ name: `inferred here (AC-1b: ${triggerText(why)})`, body: e.stmts, env: inner, line: this.line });
-          if (!ctx.server) this.runChecks(e.stmts, !!why, e.params, !!why, { isAction: n => { const t = inner.lookup(n); return t?.kind === "action" && t.waits !== false; } });
+          if (!ctx.server) this.runChecks(e.stmts, !!why, e.params, !!why, { isAction: n => { const t = inner.lookup(n); return t?.kind === "action" && t.waits !== false; } }, inner);
           return;
         }
-        this.expr(e.body, inner, { scope: ctx.scope, inFn: ctx.inFn, server: ctx.server }); return;
+        this.expr(e.body, inner, { scope: ctx.scope, inFn: ctx.inFn, server: ctx.server });
+        if (!ctx.server && ctx.scope !== "reactive") this.runChecks([{ k: "expr", e: e.body }], false, e.params, false, { isAction: n => { const t = inner.lookup(n); return t?.kind === "action" && t.waits !== false; } }, inner);   // #116: `() => add(n + 1)` is a run too
+        return;
       }
       case "draft": {
         go(e.seed);
@@ -965,12 +1056,20 @@ class Checker {
   }
 
   /** AC-1c, AC-1d, AC-1e over one imperative run (ref/src/infer.ts). */
-  private runChecks(stmts: Stmt[], action: boolean, bound: string[], inferred = false, opts: RunOpts = {}) {
+  /** #116: the actions declared in reach of `env` that a run calls by name, with their bodies. */
+  private callees(env: Env): (n: string) => Callee | undefined {
+    return n => { const t = env.lookup(n); const d = t?.kind === "action" ? t.actionDecl : undefined; return d && t!.declEnv ? { params: d.params, body: d.body, callee: this.callees(t!.declEnv) } : undefined; };
+  }
+  private runChecks(stmts: Stmt[], action: boolean, bound: string[], inferred = false, opts: RunOpts = {}, env?: Env) {
+    if (env) opts = { ...opts, callee: this.callees(env) };
     for (const f of runFindings(stmts, action, bound, inferred, opts)) {
       if (f.code === "STALE_CAPTURE") { this.err("STALE_CAPTURE", "AC-1g", `${f.name} := … after an \`await\` writes ${f.via}, which is not the server's: ${f.name} is the server's answer, and after the \`await\` it takes only what the server answered, plain arguments (an id, a title, an index) and its own value at the write (\`${f.name} := rs => …\`, finding rows there by id). A row passed in, or read from a source before the \`await\` or after it, is what the screen showed, and may be stale by now (a rename accepted, a reload, an earlier write declined, a write another action holds) — when the answer alone doesn't say where a row is now, re-ask the answers it left and joined (\`refresh\`)`); continue; }
       if (f.code === "HELD_WRITE") this.err("HELD_WRITE", "AC-1c", `${f.name} := … comes before an \`await\` in a body that is an action because it writes and awaits (AC-1b), so it is held until the body ends (AC-1): for state that shows while the work runs, \`guess ${f.name} := …\` (a source with a question, ST-5c); for a reset that lands now, \`onFlush(() => { ${f.name} := … })\` (EF-8); to hold it on purpose, declare the action (\`action name() { … }\`); or write it after the \`await\``);
+      else if (f.code === "STALE_NEXT_READ" && f.call) this.err("STALE_NEXT_READ", "AC-1h", `${f.call} writes ${f.name} from an argument this run computed from ${f.name}, and the write is held: this run calls ${f.call}, so its writes join that action's change until the change settles (AC-1). Until then the next run reads the committed ${f.name}, not this write, and passes the same value again (a counter mints one id twice). Read it with \`latest ${f.name}\` (R-9) where the argument is computed, or have ${f.call} write it functionally (\`${f.name} := v => …\`, W-6)`);
       else if (f.code === "STALE_NEXT_READ") this.err("STALE_NEXT_READ", "AC-1h", `${f.name} := … is computed from ${f.name}, and it is held: ${f.via ? `this run calls ${f.via}, so its writes join that action's change` : "an action holds its writes"} until the change settles (AC-1). Until then the next run reads the committed ${f.name}, not this write, and computes the same value again (a counter mints one id twice). For the next run to build on the held value while the screen waits, read it with \`latest ${f.name}\` (R-9), or write functionally (\`${f.name} := v => …\`, W-6) when this run doesn't need the value; for the write to show now, give it its own instant, \`onFlush(() => { ${f.name} := … })\` (EF-8)`);
       else if (f.code === "STALE_WRITE_BACK") this.err("STALE_WRITE_BACK", "AC-1e", `${f.name} := … after an \`await\` is computed from ${f.name} as it was read before that \`await\`: whatever changed ${f.name} in between (another action, a reload) is overwritten — write functionally (\`${f.name} := v => …\`, W-6), which applies to ${f.name} as it stands at the write, or guess it (\`guess\`, AC-3) and let the answer replace the guess`);
+      else if (f.code === "STALE_OWN_READ" && f.call) this.err("STALE_OWN_READ", "AC-1d", `${f.call}(…) reads ${f.via === "latest" ? `latest ${f.name}` : f.name} after this change wrote ${f.name}: ${f.call} runs in the same change (AC-1), so its read sees ${f.via === "latest" ? "the writes other changes hold, not this one's (AC-1h)" : "the committed value, not the write (W-4)"} — pass the value you wrote as an argument (\`let v = …; ${f.name} := v; ${f.call}(v)\`) and read that`);
+      else if (f.via === "latest") this.err("STALE_OWN_READ", "AC-1d", `latest ${f.name} is read after this change wrote ${f.name}: latest shows the writes other changes hold, not this one's (AC-1h), so it misses the write — keep the value you wrote in a local (\`let v = …; ${f.name} := v\`) and read that`);
       else this.err("STALE_OWN_READ", "AC-1d", `${f.name} is read after this change wrote it: the read sees the committed value, not the write (W-4) — keep the value you wrote in a local (\`let v = …; ${f.name} := v\`) and read that, or write functionally (\`${f.name} := v => …\`, W-6)`);
     }
   }
@@ -995,7 +1094,7 @@ class Checker {
             this.err("SERVER_WRITE", "SF-4", `a server function writes ${s.target.ctx ? "use " : ""}${s.target.name}: return the value, and write it in the action that awaited the call (\`let r = await f(…); ${s.target.name} := r\`)`);
             s.target.path.forEach(p => typeof p !== "string" && this.expr(p, env, ctx)); this.expr(s.e, env, ctx); break;
           }
-          this.draftReturn(s.target.name + s.target.path.map(p => typeof p === "string" ? `.${p}` : "[…]").join(""), s.e);   // W-6
+          { const shown = s.target.name + s.target.path.map(p => typeof p === "string" ? `.${p}` : "[…]").join(""); this.draftReturn(shown, s.e); this.actionInSetter(shown, s.e, env); }   // W-6
           let target: Sym | undefined;
           if (s.target.ctx) {
             const c = this.ctxOf(s.target.name, env);
@@ -1003,6 +1102,7 @@ class Checker {
           }
           else {
             target = this.resolve(s.target.name, env, ctx); this.model.write(target, s.k, s.target.path.length > 0);
+            if (target) this.literalWrites.get(target)?.writes.push(s);
             const guessable = s.k === "optimistic" && target?.kind === "eq" && !!target.eqDecl && !target.param && !target.imported;   // AC-3: a guess may sit over an equation (Solid's createOptimistic(fn)); it is not a write of the truth
             if (guessable && target!.eqDecl!.deferred) this.err("GUESS_ON_DEFERRED", "AC-3", `${s.target.name} is deferred: its value is a lagging copy (V-16), so nothing would confirm a guess on it — guess the equation it lags`);
             else if (guessable) {}
@@ -1018,7 +1118,7 @@ class Checker {
           break;
         }
         case "refresh": case "affects": case "action": if (ctx.server) { this.err("SERVER_CAPTURE", "SF-3", `\`${s.k}${s.k === "action" ? " { … }" : ` ${(s as { name: string }).name}`}\` in a server function's body: it is the client's (do it in the action that awaited the call)`); break; }
-          if (s.k === "action") { this.comp("action", env, { name: "(inline)" }, () => this.stmts(s.body, env, { scope: "imperative", inAction: true })); this.actions.push({ name: "(inline)", body: s.body, env, line: this.line }); this.runChecks(s.body, true, []); break; }
+          if (s.k === "action") { this.comp("action", env, { name: "(inline)" }, () => this.stmts(s.body, env, { scope: "imperative", inAction: true })); this.actions.push({ name: "(inline)", body: s.body, env, line: this.line }); this.runChecks(s.body, true, [], false, {}, env); break; }
           if (s.k === "affects") { const t = this.resolve(s.name, env, ctx); this.model.write(t, "affects"); if (t && !reactiveKinds.has(t.kind)) this.err("INVALID_AFFECTS_TARGET", "AC-5", `${s.name} is not reactive`); break; }
           { const t = this.resolve(s.name, env, ctx); this.model.write(t, "refresh"); if (t && !(t.kind === "eq" || (t.kind === "source" && t.question))) this.err("INVALID_REFRESH_TARGET", "AC-4", `${s.name} has no question to re-ask`); break; }
         case "sif": this.expr(s.c, env, ctx); this.stmts(s.t, env, ctx); this.stmts(s.f, env, ctx); break;

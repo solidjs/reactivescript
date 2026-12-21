@@ -39,6 +39,12 @@ npm run types                  # TSX projection checked by TypeScript
 `ref/README.md` describes each runner. Please run the suite before opening a
 pull request and note any scenario whose result changed.
 
+A pull request that changes what the packages ship (the compiler, the runtime,
+the language server or the VS Code extension) carries a changeset: run
+`npx changeset` at the repository root (after `npm install` there), pick a bump
+and write the CHANGELOG entry, then commit the file it makes in `.changeset/`.
+`.changeset/README.md` has the details.
+
 ## Issues
 
 Bug reports and questions are welcome as GitHub issues. For a semantics

@@ -87,6 +87,8 @@ struct Ctx {
     self_: Option<String>,
     effect: bool,
     dynamic: bool,
+    /// AC-1i (#126): the answers the action body holds, once its body is entered
+    held: Option<std::rc::Rc<indexmap::IndexSet<String>>>,
 }
 fn reactive() -> Ctx {
     Ctx::default()
@@ -533,7 +535,8 @@ impl<'p> Gen<'p> {
             }
         }
         let penv = self.params(env, params);
-        let body = self.stmts(body, penv, &Ctx { imp: true, gen: true, ..Ctx::default() }, false)?;
+        // a server function is no action: it holds no answers (AC-1i)
+        let body = self.stmts(body, penv, &Ctx { imp: true, gen: true, held: Some(Default::default()), ..Ctx::default() }, false)?;
         let mut fbody = vec![konst("__rt", dot(id("globalThis"), "__rx_app")), konst("__B", dot(id("__rt"), "B"))];
         fbody.extend(pre);
         fbody.push(S::Return(Some(rtc(
@@ -1445,7 +1448,12 @@ impl<'p> Gen<'p> {
                     return Ok(call(id(v.clone()), vec![]));
                 }
                 if ctx.imp {
-                    let y = self.expr(x, env, &sub)?;
+                    let mut y = self.expr(x, env, &sub)?;
+                    if let (ExprKind::Id(n), Some(h)) = (&x.k, &ctx.held) {
+                        if ctx.gen && h.contains(n) {
+                            y = call(dot(id("__h"), "take"), vec![y]);
+                        }
+                    }
                     return Ok(if ctx.gen {
                         E::Yield(Box::new(rtc("awaited", vec![y])))
                     } else if ctx.is_async {
@@ -1638,6 +1646,16 @@ impl<'p> Gen<'p> {
 
     // ---- imperative scope
     fn stmts(&mut self, ss: &[Stmt], env0: Env, ctx: &Ctx, return_last: bool) -> R<Vec<S>> {
+        if ctx.gen && ctx.held.is_none() {
+            // AC-1i (#126): an action body owns the answers it holds
+            let held = std::rc::Rc::new(crate::awaits::held_answers(ss));
+            let empty = held.is_empty();
+            let inner = self.stmts(ss, env0, &Ctx { held: Some(held), ..ctx.clone() }, return_last)?;
+            if empty {
+                return Ok(inner);
+            }
+            return Ok(vec![konst("__h", rtc("holds", vec![])), S::Try { block: inner, param: None, handler: None, fin: Some(vec![sexpr(call(dot(id("__h"), "end"), vec![]))]) }]);
+        }
         let env = self.new_env(Some(env0));
         let sub = Ctx { tail: false, ..ctx.clone() };
         let mut out = vec![];
@@ -1677,7 +1695,10 @@ impl<'p> Gen<'p> {
             }
             match &s.k {
                 StmtKind::Let { name, e, .. } => {
-                    let x = self.expr(e, env, &sub)?;
+                    let mut x = self.expr(e, env, &sub)?;
+                    if ctx.held.as_ref().is_some_and(|h| h.contains(name)) {
+                        x = call(dot(id("__h"), "own"), vec![x]);
+                    }
                     out.push(S::Let(mg(name), Some(x)));
                     self.set(env, name, val(mg(name)));
                 }

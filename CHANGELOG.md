@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
+
+Built and tested against Solid 2.0.6 (the runtime's peer range, `^2.0.0-rc.23`, is unchanged).
 
 **Changed**
 
@@ -21,6 +23,12 @@
 
 **Fixed**
 
+- `latest x` read after the same run wrote `x` was accepted, but it misses that write (it shows the writes other
+  changes hold, not this run's, AC-1h). It is now `STALE_OWN_READ` (AC-1d), with a message that names `latest`.
+  Reading `latest x` before the write stays valid (#112).
+- An action called inside a functional write (`seq := v => { add(v + 1); return v + 1 }`) was accepted. It is now the
+  compile error `ACTION_IN_SETTER` (W-6), which names the call: compute the value, write it, then call the action
+  (#113).
 - App builds (`app()`, the Vite front end) registered every binding in the conformance harness's registry
   (`__rt.reg`), which nothing pruned, so each mount kept its accessors alive. They register nothing now; an equation's
   hoisted flights are tied to it directly for `refresh` (CP-4c, #80).

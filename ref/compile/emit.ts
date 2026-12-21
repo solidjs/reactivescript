@@ -5,7 +5,7 @@
 // oracle's (ref/oracle/lower.ts); this file only makes them at compile time.
 import type { Decl, Expr, Markup, Program, Stmt } from "../src/ast.ts";
 import { singleModule, type ModuleSet } from "../src/modules.ts";
-import { innerCatches, nonTailAwaits, viewReaders } from "../src/awaits.ts";
+import { heldAnswers, innerCatches, nonTailAwaits, viewReaders } from "../src/awaits.ts";
 import { inferredAction } from "../src/infer.ts";
 import { transform } from "@solidjs/compiler";
 import { unwrapServer } from "../src/check.ts";
@@ -24,7 +24,7 @@ class Env {
   /** The declaring frame of `n` (for companion `pre` memos). */
   frame(n: string): Env | undefined { return this.vars.has(n) ? this : this.parent?.frame(n); }
 }
-type Ctx = { imp: boolean; gen?: boolean; async?: boolean; tail?: boolean; self?: string; effect?: boolean; dyn?: boolean };
+type Ctx = { imp: boolean; gen?: boolean; async?: boolean; tail?: boolean; self?: string; effect?: boolean; dyn?: boolean; held?: Set<string> };   // held: the answers the action body holds (AC-1i), once its body is entered
 
 const BUILTINS = new Set(["len", "str", "map", "filter", "sum", "fail", "fetch", "every", "indexOf"]);
 const isHandler = (a: string) => /^on[A-Z:]/.test(a);
@@ -151,7 +151,7 @@ class Gen {
       if (x.k === "fn" && !x.params.some(p => p.ref) && !x.decls.length) env.vars.set(x.name, { kind: "fn", js: mg(x.name), fn: x });   // a value fn (SF-3: it reads nothing reactive)
     }
     for (const x of this.modDecls) if (x.k === "fn" && env.vars.get(x.name)?.fn === x) pre.push(this.fn(x, env, 0));   // declared again inside: the body is extracted with it (found by S-app-notes)
-    const body = this.stmts(d.body, this.params(env, d.params), { imp: true, gen: true }, 2);
+    const body = this.stmts(d.body, this.params(env, d.params), { imp: true, gen: true, held: new Set() }, 2);   // a server function is no action: it holds no answers (AC-1i)
     const fn = `async function ${f}(...__a) {\n  "use server";\n  const __rt = globalThis.__rx_app; const __B = __rt.B;\n  ${pre.join("\n  ")}\n  return __rt.serverCall(${J(d.name)}, function* (${d.params.map(mg).join(", ")}) {\n${body}\n  }, __a);\n}`;
     if (expression) return fn;
     this.top.push(fn);
@@ -463,7 +463,7 @@ class Gen {
       case "peek": return `__rt.untrack(() => ${go(e.e)})`;
       case "await": {
         if (this.hoisted.has(e)) return `${this.hoisted.get(e)}()`;
-        if (ctx.imp) return ctx.gen ? `(yield __rt.awaited(${go(e.e)}))` : ctx.async ? `(await __rt.awaited(${go(e.e)}))` : go(e.e);
+        if (ctx.imp) return ctx.gen ? `(yield __rt.awaited(${e.e.k === "id" && ctx.held?.has(e.e.name) ? `__h.take(${go(e.e)})` : go(e.e)}))` : ctx.async ? `(await __rt.awaited(${go(e.e)}))` : go(e.e);
         if (!ctx.tail) throw new CompileError("`await` outside an equation's result position is not lowered yet");
         return e.stream ? go(e.e) : `__rt.awaited(${go(e.e)})`;                                      // the memo returns the flight (R-1): a stream for `await*`, else its one answer
       }
@@ -526,6 +526,11 @@ class Gen {
 
   // ---- imperative scope ----
   stmts(ss: Stmt[], env0: Env, ctx: Ctx, ind: number, returnLast = false): string {
+    if (ctx.gen && !ctx.held) {                                                                  // AC-1i (#126): an action body owns the answers it holds
+      const held = heldAnswers(ss); const pad = " ".repeat(ind * 2);
+      if (!held.size) return this.stmts(ss, env0, { ...ctx, held }, ind, returnLast);
+      return `${pad}const __h = __rt.holds();\n${pad}try {\n${this.stmts(ss, env0, { ...ctx, held }, ind + 1, returnLast)}\n${pad}} finally {\n${pad}  __h.end();\n${pad}}`;
+    }
     const env = new Env(env0); const pad = " ".repeat(ind * 2);
     const out: string[] = [];
     ss.forEach((s, i) => {
@@ -540,7 +545,7 @@ class Gen {
         return;
       }
       switch (s.k) {
-        case "let": out.push(`${pad}let ${mg(s.name)} = ${e(s.e)};`); env.vars.set(s.name, { kind: "val", js: mg(s.name) }); break;
+        case "let": out.push(`${pad}let ${mg(s.name)} = ${ctx.held?.has(s.name) ? `__h.own(${e(s.e)})` : e(s.e)};`); env.vars.set(s.name, { kind: "val", js: mg(s.name) }); break;
         case "expr": out.push(`${pad}${returnLast && i === ss.length - 1 ? "return " : ""}${e(s.e)};`); break;
         case "return": out.push(`${pad}return${s.e ? " " + e(s.e) : ""};`); break;
         case "throw": out.push(`${pad}throw ${e(s.e)};`); break;

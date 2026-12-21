@@ -192,7 +192,10 @@ export default component App() {
 ### STALE_OWN_READ
 
 All the writes of one run land together when the run ends, so after `count := count + 1` the run still reads the old
-`count` (W-3, W-4). Keep the value you wrote in a local and read that.
+`count` (W-3, W-4). Keep the value you wrote in a local and read that. `latest count` misses the write too: it shows
+the writes other changes hold, not this run's (AC-1h). Reading `latest count` before the write is fine. An action
+the run calls by name is in the same change, so moving the read into it changes nothing: pass the value you wrote as
+an argument.
 
 ```rx before
 export default component App() {
@@ -444,6 +447,42 @@ export default component App() {
 ```
 
 ## Actions, guesses and holds
+
+### HELD_TRANSIENT_READ
+
+An action can set a value, wait and restore it before the view sees any
+change (AC-1j). The guard below works because the next click reads
+`latest busy`. The label keeps reading the committed value, so it stays
+idle. Read `latest busy` to show the held value, or use `pending? busy`
+when the question is whether the change is still outstanding.
+
+```rx before
+export default component App() {
+  source busy := false
+  action save() {
+    if (latest busy == false) {
+      busy := true
+      let r = await fetch("save") catch (e) => ""
+      busy := false
+    }
+  }
+  <button onClick={() => { save() }}>{busy ? "saving" : "idle"}</button>
+}
+```
+
+```rx after
+export default component App() {
+  source busy := false
+  action save() {
+    if (latest busy == false) {
+      busy := true
+      let r = await fetch("save") catch (e) => ""
+      busy := false
+    }
+  }
+  <button onClick={() => { save() }}>{latest busy ? "saving" : "idle"}</button>
+}
+```
 
 ### HELD_WRITE
 
@@ -747,6 +786,29 @@ export default component App() {
 }
 ```
 
+### ACTION_IN_SETTER
+
+A functional write (`x := v => …`, W-6) computes the new value or changes its draft. An action called inside it starts
+in the middle of the write, so what it holds and what lands with the write is unclear. Compute the value first, write
+it, then call the action from the handler or action around the write. Read `latest seq` there, so the next click builds
+on the held write (AC-1h).
+
+```rx before
+export default component App() {
+  source seq := 0
+  action add(n: number) { try { await fetch(`add:${n}`) } catch (e) {} }
+  <button onClick={() => { seq := v => { let n = v + 1; add(n); return n } }}>{seq}</button>
+}
+```
+
+```rx after
+export default component App() {
+  source seq := 0
+  action add(n: number) { try { await fetch(`add:${n}`) } catch (e) {} }
+  <button onClick={() => { let n = latest seq + 1; seq := n; add(n) }}>{seq}</button>
+}
+```
+
 ### IO_IN_FN
 
 A `fn` is pure by definition (R-io-2). Code that calls io is an `action`, or the io call moves into the handler.
@@ -943,12 +1005,17 @@ user's change disappears while its action is out. Put the element inside the val
 `disabled={pending? x}`, or keep the pending change in a source of its own until it lands. Solid warns
 `OPTIMISTIC_WRITE_WHILE_LOADING` at run time for the same case.
 
-Neither cover holds when the selection changes while a guess on `x` is out. That change joins the guess's hold
-(H-11), so a `loading on(sel)` region keeps its content (H-6), and `pending? x` read in that region's markup is
-`false` on Solid today although the rule says `true` (05 DV-22): the control stays enabled and a second click guesses
-on the old answer. The check accepts it, since the element is covered. Test the verdict in the handler too, where it
-reads `true` (R-12): `onClick={() => { if (!(pending? x)) { flip(it.id) } }}`, or keep the pending change in a source
-of its own.
+The check also fires before a value's first answer, whatever the click reads, when the value's own `await` has no first
+paint (`cards = await fetchCards()`, not `await fetchCards() -> null`): there is nothing to guess over yet, and Solid's
+dev build throws `OPTIMISTIC_WRITE_BEFORE_LOAD` at the guess, but only if something clicks while it loads. It follows a
+callback prop too: a child's `onClick={() => { props.onMove(…) }}` runs what each parent binds to `onMove`. Cover the
+element the same ways: inside a `loading` region whose content reads the value (in the child: one that reads the prop
+the parent binds to it), `disabled` reading it, or give the await a first paint and disable the control until the value
+is there.
+
+When the selection changes while a guess on `x` is out, that change joins the guess's hold (H-11), so a `loading
+on(sel)` region keeps its content (H-6). `pending? x` read in that region's markup is `true` there (05 DV-22, built in
+Solid 2.0.6), so `disabled={pending? x}` keeps the control disabled until the hold commits.
 
 ```rx before
 export default component App() {

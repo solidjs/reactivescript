@@ -229,7 +229,11 @@ Function application `f(e…)` covers both language functions and FFI imports;
   `xs.push(x)` is not a write (W-1a). An expression body that is an
   in-place method call on the draft (`xs := v => v.push(x)`) writes what
   the method returns (a length), so it is `MUTATING_METHOD` too, with the
-  block form as its fix (S-store-10). (Found by S-region-7: two fields registering with their
+  block form as its fix (S-store-10). [taken by default 2026-12-20] The
+  function only computes: an action called in it is `ACTION_IN_SETTER`
+  (static) — it would start in the middle of the write, and what it holds
+  and what lands with it would be unclear. Call it from the handler or
+  action around the write (#113). (Found by S-region-7: two fields registering with their
   form in the same instant each read σ and the second value write erased
   the first.)
 
@@ -341,8 +345,12 @@ Function application `f(e…)` covers both language functions and FFI imports;
   called in imperative scope, schedules `B` to run once, as an imperative
   run of its own, right after the instant the calling run opens and the
   instants its apply blocks' writes go on to open (EF-3). It never waits
-  on a hold: the callback runs even while that instant is held. Every `onFlush` callback registered in one step
-  runs in call order as one instant. Its use is keeping a write out of
+  on a hold: the callback runs even while that instant is held. The `onFlush` callbacks registered in one step
+  run in call order, each as a run of its own and an instant of its own,
+  as Solid flushes them (solidjs/solid#4764; changed 2026-12-20, #121):
+  two callbacks are two changes, so one can join a hold while the next
+  shows now (S-flush-2), and writes that must land together go in one
+  callback. Its use is keeping a write out of
   another write's hold: `B`'s writes are a new change, which commits on its
   own unless it joins a hold the way any later change does (H-2, D-8; a
   write to a held slot, or an equation over both, read or not — a view

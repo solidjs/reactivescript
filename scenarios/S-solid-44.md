@@ -37,10 +37,5 @@ of solidjs/solid#4695). Instant 5: the post's body settles; its `refresh`
 re-asks issue 1, so nothing commits yet. Instant 6: one frame. Any `1 …`
 frame before instant 6 is a tear.
 
-## Divergences (DV-22)
-
-- oracle "Frames" instant 3: `3 9 9 false`
-
-Solid's S-44 `pending?` verdict is ruled, not built (#4695): on rc.22 `pending? comments` still reads `false` under the
-new question (DV-22). `latest comments` keeps the displayed guess there now (DV-19, fixed in rc.22). The screen is
-the ruled one on every runner.
+Solid's S-44 `pending?` verdict was ruled before it was built (#4695); since solidjs/solid#5478 (2.0.6)
+`pending? comments` reads `true` under the new question on every runner, and DV-22 is retired.

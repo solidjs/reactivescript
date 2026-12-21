@@ -198,6 +198,20 @@ export default component App() {
 An equation that sorts its input in place changes `xs` with no write (W-1a): `xs.toSorted()` is the copy.
 
 ```rx
+-- reject: ACTION_IN_SETTER
+export default component App() {
+  source seq := 0
+  action add(n: number) { try { await fetch(`add:${n}`) } catch (e) {} }
+  <button onClick={() => { seq := v => { let n = v + 1; add(n); return n } }}>{seq}</button>
+}
+```
+
+A functional write computes the new value or changes its draft (W-6). An action called inside it starts in the middle
+of the write, so it is unclear what it holds and what lands with it: the counter showed `1` before the add landed, and
+the add's guess was missing (#113). Call the action from the handler, after the write:
+`let n = latest seq + 1; seq := n; add(n)`.
+
+```rx
 -- reject: UNKNOWN_COMPONENT
 export default component App() {
   <Nope />
