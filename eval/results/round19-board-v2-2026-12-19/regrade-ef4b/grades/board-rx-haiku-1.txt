@@ -1,0 +1,16 @@
+== hidden
+45/45 passed
+== overlap
+✗ a move into a column that is still loading shows once it loads, or waits for it
+25/26 passed
+== fuzz
+board-rx-haiku-1: 0/20 seeds found a hole
+== limit
+3/3 passed
+== fuzz limit
+board-rx-haiku-1: 2/20 seeds found a hole
+  (the server's Doing limit declined 6 move(s))
+  seed 13 step 40: page error: declined
+    fail fetchCards:todo ; other: #1 into Doing ; tab archive ; tab board ; add Bravo 1 ; land fetchCards:todo ; land fetchCards:doing ; fail fetchCards:done ; add Delta 2 ; land fetchArchived: ; land addCard:todo,Bravo 1 ; land addCard:todo,Delta 2 ; land fetchCards:todo ; down #3 ; select #11 ; fail moveCard:3,doing,1 ; add-item docs 3 ; add-item docs 4 ; add-item docs 5 ; rename Alpha ; land fe
+  seed 19 step 39: heading: head-doing counts 2, the column shows 0 cards
+    other: #1 into Doing ; tab archive ; tab board ; add Bravo 1 ; fail fetchCards:done ; tab archive ; land fetchCards:todo ; land fetchCards:doing ; tab board ; land addCard:todo,Bravo 1 ; land fetchCards:todo ; right #2 ; select #10 ; add-item docs 2 ; land fetchChecklist:10 ; select #10 ; land fetchCards:doing ; select #10 ; rename Alpha ; right #10 ; land fetchArchived: ; add-item ship 3 ; re

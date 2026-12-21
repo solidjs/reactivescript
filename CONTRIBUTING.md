@@ -23,7 +23,7 @@ spec diverges from Solid, the divergence is recorded as a `DV-n` in
 
 ## Running the suite
 
-Solid is built from its `next` branch at the pinned commit (needs pnpm and a
+Solid is built from its `main` branch at the pinned commit (needs pnpm and a
 Rust toolchain):
 
 ```sh
@@ -38,6 +38,12 @@ npm run types                  # TSX projection checked by TypeScript
 
 `ref/README.md` describes each runner. Please run the suite before opening a
 pull request and note any scenario whose result changed.
+
+A pull request that changes what the packages ship (the compiler, the runtime,
+the language server or the VS Code extension) carries a changeset: run
+`npx changeset` at the repository root (after `npm install` there), pick a bump
+and write the CHANGELOG entry, then commit the file it makes in `.changeset/`.
+`.changeset/README.md` has the details.
 
 ## Issues
 

@@ -988,7 +988,7 @@ dependencies = [
 
 [[package]]
 name = "reactivescript"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "indexmap",
  "napi",
@@ -996,6 +996,7 @@ dependencies = [
  "napi-derive",
  "oxc_allocator",
  "oxc_ast",
+ "oxc_codegen",
  "oxc_sourcemap",
  "oxc_span",
  "oxc_syntax",

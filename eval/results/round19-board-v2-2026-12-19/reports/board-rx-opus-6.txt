@@ -1,0 +1,6 @@
+I built the sprint board in `src/main.rx`, `src/Board.rx`, `src/Column.rx` and `src/ArchivePage.rx`, and all 26 visible tests pass after 4 of the 15 allowed check/test runs. Each column, the checklist and the archive are their own server answers, and every write (move, add, rename, archive, toggle, add item, restore) shows its change straight away, goes back if the server declines, and then asks the server again for every list it touched. The decline messages land as plain error lines.
+
+I'm unsure about three things:
+- **Retry:** each column's `retry` button bumps a counter so the column shows `loading` again; the language guide advises against counters like this.
+- **Wait during re-asks:** changing the selection while a checklist write is still out waits for that write to finish.
+- **A failed neighbouring column:** while one column has failed, the move buttons into it stay disabled and the detail shows a "can't be shown" fallback.

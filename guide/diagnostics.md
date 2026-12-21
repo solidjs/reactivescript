@@ -192,7 +192,10 @@ export default component App() {
 ### STALE_OWN_READ
 
 All the writes of one run land together when the run ends, so after `count := count + 1` the run still reads the old
-`count` (W-3, W-4). Keep the value you wrote in a local and read that.
+`count` (W-3, W-4). Keep the value you wrote in a local and read that. `latest count` misses the write too: it shows
+the writes other changes hold, not this run's (AC-1h). Reading `latest count` before the write is fine. An action
+the run calls by name is in the same change, so moving the read into it changes nothing: pass the value you wrote as
+an argument.
 
 ```rx before
 export default component App() {
@@ -236,6 +239,75 @@ export default component App() {
     log := v => v + x
   }
   <button onClick={() => { add("a") }}>log: {log}</button>
+}
+```
+
+
+### STALE_NEXT_READ
+
+A handler that calls an action joins that action's change, and an action holds its writes until it settles, so a
+write computed from its own source (`seq := seq + 1`, or through a local) is held with it. Until then the next click
+reads the old value and computes the same one again: a counter that mints ids gives one id twice. Read it with
+`latest`, which sees a write still waiting, so the screen waits with the action and the next click builds on it (or
+write functionally, `seq := v => v + 1`, when the run doesn't need the value). If the write should show now, give it
+its own instant with `onFlush` instead.
+
+```rx before
+export default component App() {
+  source seq := 0
+  source cards := ""
+  action add(id: number) {
+    let r = await fetch("add") catch (e) => ""
+    cards := v => v + "/" + str(id)
+  }
+  <button onClick={() => { let n = seq + 1; seq := n; add(n) }}>{cards}</button>
+}
+```
+
+```rx after
+export default component App() {
+  source seq := 0
+  source cards := ""
+  action add(id: number) {
+    let r = await fetch("add") catch (e) => ""
+    cards := v => v + "/" + str(id)
+  }
+  <button onClick={() => { let n = latest seq + 1; seq := n; add(n) }}>{cards}</button>
+}
+```
+
+
+### STALE_CAPTURE
+
+After an `await`, a write into a source with a question (the server's answer) takes only what the server answered,
+what the user gave (an id, a title typed in, an index) and the answer's own value at the write (`x := rs => …`, finding
+rows there by id). A row the action was given, or read from a source before the `await` or after it, is what the screen
+showed: by then it may have changed (a rename accepted), be somewhere else (an earlier move declined) or carry a write
+another action still holds, so the screen loses the edit or shows the row twice. The same goes for a row's fields
+passed one by one (its title, its count): the check can't see where those came from, so read them from the answer at
+the write, or re-ask. When the answer doesn't say where a row is now
+(a move answers only where it went), re-ask the answers it left and joined with `refresh`.
+
+```rx before
+type Card = { id: number; title: string }
+export default component App() {
+  source done = await fetch("done") -> "" catch (e) => ""
+  action finish(card: Card) {
+    let r = await fetch("move") catch (e) => ""
+    done := v => v + card.title
+  }
+  <button onClick={() => { finish({ id: 1, title: "a" }) }}>{done}</button>
+}
+```
+
+```rx after
+export default component App() {
+  source done = await fetch("done") -> "" catch (e) => ""
+  action finish(id: number) {
+    await fetch("move") catch (e) => ""
+    refresh done
+  }
+  <button onClick={() => { finish(1) }}>{done}</button>
 }
 ```
 
@@ -460,28 +532,6 @@ export default component App() {
 }
 ```
 
-### GUESS_NO_QUESTION
-
-A guess is confirmed or replaced by the answer to a question, so `guess` writes an equation or a source declared
-with `=` (a source with a question, ST-5c). A source seeded with `:=` has no question; write it plainly, or with
-`onFlush` if it is a reset that should land now (EF-8).
-
-```rx before
-export default component App() {
-  source shown := "Ann"
-  action fix() { guess shown := "Zed"; await fetch("x") catch (e) => null }
-  <button onClick={() => { fix() }}>{shown}</button>
-}
-```
-
-```rx after
-export default component App() {
-  source shown = await fetch("name") catch (e) => "Ann"
-  action fix() { guess shown := "Zed"; await fetch("x") catch (e) => null }
-  <button onClick={() => { fix() }}>{shown}</button>
-}
-```
-
 ### GUESS_ON_DEFERRED
 
 A `deferred` equation is a lagging copy of another value (V-16), so nothing would confirm a guess on it. Guess the
@@ -656,6 +706,73 @@ export default component App() {
 }
 ```
 
+### ARGUMENT_COUNT
+
+A call of an action passes one argument per parameter (AC-1f). A missing argument is `undefined` in the body and an
+extra one is dropped, both silently, so the count is checked where the action is declared in the module.
+
+```rx before
+export default component App() {
+  source n := 0
+  action go(by: number) { n := n + by }
+  <button onClick={() => { go(1, 2) }}>{n}</button>
+}
+```
+
+```rx after
+export default component App() {
+  source n := 0
+  action go(by: number) { n := n + by }
+  <button onClick={() => { go(1) }}>{n}</button>
+}
+```
+
+### MUTATING_METHOD
+
+Only `:=` and `guess` write a source (W-1a). `push`, `pop`, `shift`, `unshift`, `splice`, `sort`, `reverse`, `fill`
+and `copyWithin` change an array in place, where no reader sees the change; a store drops it (Solid warns only in a dev
+build), so the click does nothing. Write it explicitly: a functional write gets a draft, as Solid's store setter does,
+and a block that changes it and returns nothing writes the changed draft (W-6). Mind the braces: `us => us.push(2)`
+returns push's result (a length), which would replace the list, so it is refused too. In an equation, compute a changed
+copy (`xs.toSorted()`, `xs.toSpliced(…)`, `[...xs, x]`).
+
+```rx before
+export default component App() {
+  source store := { users: [1] }
+  <button onClick={() => { store.users.push(2) }}>{len(store.users)}</button>
+}
+```
+
+```rx after
+export default component App() {
+  source store := { users: [1] }
+  <button onClick={() => { store.users := us => { us.push(2) } }}>{len(store.users)}</button>
+}
+```
+
+### ACTION_IN_SETTER
+
+A functional write (`x := v => …`, W-6) computes the new value or changes its draft. An action called inside it starts
+in the middle of the write, so what it holds and what lands with the write is unclear. Compute the value first, write
+it, then call the action from the handler or action around the write. Read `latest seq` there, so the next click builds
+on the held write (AC-1h).
+
+```rx before
+export default component App() {
+  source seq := 0
+  action add(n: number) { try { await fetch(`add:${n}`) } catch (e) {} }
+  <button onClick={() => { seq := v => { let n = v + 1; add(n); return n } }}>{seq}</button>
+}
+```
+
+```rx after
+export default component App() {
+  source seq := 0
+  action add(n: number) { try { await fetch(`add:${n}`) } catch (e) {} }
+  <button onClick={() => { let n = latest seq + 1; seq := n; add(n) }}>{seq}</button>
+}
+```
+
 ### IO_IN_FN
 
 A `fn` is pure by definition (R-io-2). Code that calls io is an `action`, or the io call moves into the handler.
@@ -717,8 +834,8 @@ export default component App() {
 
 ### UNHANDLED_FAILURE
 
-A value that can fail is read where nothing handles the failure (R-f-5). Wrap the reader in an `errored` region, or
-catch the failure where it is read, `e catch (err) => alt`.
+A value that can fail is read where nothing handles the failure (R-f-5). Wrap the reader in an `errored` region where
+it is read. To make a rejection an answer instead, catch it at the `await`: `await f(x) catch (err) => alt`.
 
 ```rx before
 export default component App() {
@@ -733,6 +850,28 @@ export default component App() {
   source id := 1
   user = await fetch("u:" + id)
   {errored fallback(e) { <p>failed: {e.message}</p> } { <p>{user}</p> }}
+}
+```
+
+### CATCH_NOT_ON_AWAIT
+
+A `catch` follows something other than an `await` (R-f-4). A value that failed is shown where it is read, by an
+`errored` region around its readers; a `catch` belongs on the `await`, where it makes the rejection the answer. A rule
+the user breaks is a value (`""` or a message), not a failure.
+
+```rx before
+export default component App() {
+  source id := 1
+  user = await fetch("u:" + id)
+  <p>{user catch (e) => "unknown"}</p>
+}
+```
+
+```rx after
+export default component App() {
+  source id := 1
+  user = await fetch("u:" + id)
+  {errored fallback(e) { <p>unknown</p> } { <p>{user}</p> }}
 }
 ```
 
@@ -801,9 +940,13 @@ export default component App() {
 
 A handler reads a value as a snapshot when it can have no value yet (a first load) or can fail, so the click sees no
 value or throws (R-8). Put the element inside the `loading` / `errored` regions whose content reads the value, with
-`disabled={pending? x}` while a new question is out; or catch the failure in the handler. The region must read the
+`disabled={pending? x}` while a new question is out; or read it in the handler inside `try { … } catch (e) { … }`. The region must read the
 value itself, not only `pending? x`: a probe takes no failure, so a region that reads `x` only through `pending?` stays
 on its content when `x` fails, and the click throws.
+
+The same holds through components. A callback prop (`onMove={(c, i) => { … }}`) runs on the child's click, and a child's
+handler that reads `props.f` reads whatever each parent binds to `f`. A handler reads what its region shows: pass the
+child the value it shows, and have the click read that, not another list the child never shows.
 
 ```rx
 export default component App() {
@@ -826,6 +969,13 @@ user's change disappears while its action is out. Put the element inside the val
 `disabled={pending? x}`, or keep the pending change in a source of its own until it lands. Solid warns
 `OPTIMISTIC_WRITE_WHILE_LOADING` at run time for the same case.
 
+Neither cover holds when the selection changes while a guess on `x` is out. That change joins the guess's hold
+(H-11), so a `loading on(sel)` region keeps its content (H-6), and `pending? x` read in that region's markup is
+`false` on Solid today although the rule says `true` (05 DV-22): the control stays enabled and a second click guesses
+on the old answer. The check accepts it, since the element is covered. Test the verdict in the handler too, where it
+reads `true` (R-12): `onClick={() => { if (!(pending? x)) { flip(it.id) } }}`, or keep the pending change in a source
+of its own.
+
 ```rx before
 export default component App() {
   source sel := 1
@@ -834,10 +984,10 @@ export default component App() {
     try {
       guess detail := d => d == null ? d : { ...d, title: t }
       await fetch("rename:" + sel + "," + t)
-      refresh detail
     } catch (e) {
       log(e)
     }
+    refresh detail
   }
   errored fallback(e) { <p>failed</p> } {
     loading on(sel) fallback { <p>loading…</p> } {
@@ -857,10 +1007,10 @@ export default component App() {
     try {
       guess detail := d => d == null ? d : { ...d, title: t }
       await fetch("rename:" + sel + "," + t)
-      refresh detail
     } catch (e) {
       log(e)
     }
+    refresh detail
   }
   errored fallback(e) { <p>failed</p> } {
     loading on(sel) fallback { <p>loading…</p> } {
@@ -920,6 +1070,23 @@ component List(props) {
 }
 export default component App() {
   <List />
+}
+```
+
+`props` is a name only in a component that declares it: `component Lane()` has none (RG-4b), and a read of
+`props.col` there would be `undefined`. Declare what it takes.
+
+```rx before
+component Lane() { <h3>{props.col}</h3> }
+export default component App() {
+  <Lane col="todo" />
+}
+```
+
+```rx after
+component Lane(props: { col: string }) { <h3>{props.col}</h3> }
+export default component App() {
+  <Lane col="todo" />
 }
 ```
 

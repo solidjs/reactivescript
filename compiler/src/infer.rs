@@ -7,7 +7,7 @@
 
 use crate::ast::{Expr, ExprKind, Field, Lit, PathSeg, Stmt, StmtKind, TplPart};
 use indexmap::{IndexMap, IndexSet};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Trigger {
@@ -137,16 +137,68 @@ pub enum Code {
     HeldWrite,
     StaleOwnRead,
     StaleWriteBack,
+    StaleCapture,
+    StaleNextRead,
 }
 pub struct Finding {
     pub code: Code,
     pub name: String,
+    /// AC-1g: the local or parameter the write takes
+    pub via: Option<String>,
+    /// #116: the action called by name whose body reads (or writes) it
+    pub call: Option<String>,
+}
+/// #116: an action a run calls by name — its parameters, its body, and the scope names in that body resolve in (an
+/// opaque token handed back to `RunOpts::callee`).
+pub type CalleeFn<'o> = dyn Fn(Option<usize>, &str) -> Option<(&'o [String], &'o [Stmt], usize)> + 'o;
+
+/// AC-1g: a parameter type that names a plain value (an id, a title, a position), not a row: `number`, `string`,
+/// `boolean`, literals, `null` (`scalarType` in `ref/src/infer.ts`).
+pub fn scalar_type(t: &str) -> bool {
+    t.split('|').all(|m| {
+        let m = m.trim();
+        let quoted = m.len() >= 2 && ((m.starts_with('"') && m.ends_with('"') && !m[1..m.len() - 1].contains('"')) || (m.starts_with('\'') && m.ends_with('\'') && !m[1..m.len() - 1].contains('\'')));
+        let num = {
+            let d = m.strip_prefix('-').unwrap_or(m);
+            let mut parts = d.splitn(2, '.');
+            let a = parts.next().unwrap_or("");
+            let b = parts.next();
+            !a.is_empty() && a.chars().all(|c| c.is_ascii_digit()) && b.map_or(true, |b| !b.is_empty() && b.chars().all(|c| c.is_ascii_digit()))
+        };
+        matches!(m, "number" | "string" | "boolean" | "null" | "undefined") || quoted || num
+    })
+}
+/// AC-1g's inputs: a declared action's parameter types, and which names are sources with a question (answers).
+#[derive(Default)]
+pub struct RunOpts<'o> {
+    pub ptypes: Vec<Option<String>>,
+    pub answered: Option<&'o dyn Fn(&str) -> bool>,
+    /// names of sources and equations in scope
+    pub stateful: Option<&'o dyn Fn(&str) -> bool>,
+    /// AC-1h: names of actions in scope whose change can outlast the call
+    pub is_action: Option<&'o dyn Fn(&str) -> bool>,
+    /// #116: the action a name resolves to, in the run's scope (`None`) or a called action's
+    pub callee: Option<&'o CalleeFn<'o>>,
+}
+
+/// AC-1h: whether an action's change can outlast its call — its body (not a closure's) awaits, re-asks, or declares `affects`.
+pub fn action_waits(ss: &[Stmt]) -> bool {
+    ss.iter().any(|s| {
+        stmt_await(s)
+            || matches!(s.k, StmtKind::Refresh(_) | StmtKind::Affects(_))
+            || match &s.k {
+                StmtKind::Sif { t, f, .. } => action_waits(t) || action_waits(f),
+                StmtKind::Try { body, handler, fin, .. } => action_waits(body) || handler.as_deref().is_some_and(action_waits) || fin.as_deref().is_some_and(action_waits),
+                _ => false,
+            }
+    })
 }
 
 /// keys from the source; "*" a computed key
 type Path = Vec<String>;
 /// a read of a source: its key, the path read, and how many `await`s the run had passed when it read (AC-1e)
-type Dep = (String, Path, u32);
+/// and whether it reached a called action through its argument (#116)
+type Dep = (String, Path, u32, bool);
 #[derive(Clone)]
 struct State {
     written: IndexMap<String, Vec<Path>>,
@@ -197,16 +249,80 @@ fn lit_key(e: &Expr) -> String {
     }
 }
 
-struct Walker {
+struct Walker<'o> {
     out: Vec<Finding>,
     said: HashSet<(Code, String)>,
     action: bool,
     inferred: bool,
+    answered: Option<&'o dyn Fn(&str) -> bool>,
+    stateful: Option<&'o dyn Fn(&str) -> bool>,
+    is_action: Option<&'o dyn Fn(&str) -> bool>,
+    /// AC-1h: plain writes computed from their own source in this change, and the action a plain run's stretch calls
+    next: Vec<String>,
+    joins: Option<String>,
+    local_actions: HashSet<String>,
+    /// AC-1h: sources this change read plainly (a functional write beside one still leaves that read stale)
+    seen: HashSet<String>,
+    /// #116: an action this run calls by name runs in the same change (AC-1), so its body is walked here too, with what the
+    /// run wrote so far as `entry`: a read there of a source the run wrote is STALE_OWN_READ, and a write there (before its
+    /// first `await`) computed from an argument the run computed from the same source joins AC-1h. The called body's own
+    /// findings are its own (checked where it is declared); its writes and awaits do not change the run's state.
+    callee: Option<&'o CalleeFn<'o>>,
+    entry: Option<IndexMap<String, Vec<Path>>>,
+    in_call: Option<String>,
+    cscope: Option<usize>,
+    visiting: Vec<*const Stmt>,
+    next_call: HashMap<String, String>,
+    callee_awaited: bool,
 }
-impl Walker {
+impl<'o> Walker<'o> {
+    fn call_in(&mut self, params: &'o [String], body: &'o [Stmt], scope: usize, name: &str, args: &[Expr], st: &State, sh: &IndexSet<String>) {
+        let mut taint: IndexMap<String, Vec<Dep>> = IndexMap::new();
+        for (i, p) in params.iter().enumerate() {
+            if let Some(a) = args.get(i) {
+                let mut d = vec![];
+                self.deps(a, st, sh, &mut d);
+                taint.insert(p.clone(), d.into_iter().map(|(k, p, e, _)| (k, p, e, true)).collect());
+            }
+        }
+        let saved = (self.entry.clone(), self.in_call.clone(), self.cscope, std::mem::take(&mut self.seen), self.callee_awaited);
+        if self.entry.is_none() {
+            self.entry = Some(st.written.clone());
+        }
+        if self.in_call.is_none() {
+            self.in_call = Some(name.to_string());
+        }
+        self.cscope = Some(scope);
+        self.callee_awaited = false;
+        self.visiting.push(body.as_ptr());
+        let inner: IndexSet<String> = params.iter().cloned().collect();
+        self.walk(body, State { written: st.written.clone(), held: IndexSet::new(), dead: false, taint, epoch: st.epoch }, &inner, &IndexMap::new(), &[]);
+        self.visiting.pop();
+        (self.entry, self.in_call, self.cscope, self.seen, self.callee_awaited) = saved;
+    }
+    /// AC-1h: a declared action's body before an `await`, or a plain run's stretch that calls an action by name, is held;
+    /// an inferred action's are HELD_WRITE already.
+    fn flush_next(&mut self, held: bool) {
+        let next = std::mem::take(&mut self.next);
+        let via = self.joins.take();
+        self.seen.clear();
+        if held && !self.inferred {
+            for n in next {
+                let call = self.next_call.get(&n).cloned();
+                self.report_call(Code::StaleNextRead, n, via.clone(), call);
+            }
+        }
+        self.next_call.clear();
+    }
     fn report(&mut self, code: Code, name: String) {
+        self.report_via(code, name, None);
+    }
+    fn report_via(&mut self, code: Code, name: String, via: Option<String>) {
+        self.report_call(code, name, via, None);
+    }
+    fn report_call(&mut self, code: Code, name: String, via: Option<String>, call: Option<String>) {
         if self.said.insert((code, name.clone())) {
-            self.out.push(Finding { code, name });
+            self.out.push(Finding { code, name, via, call });
         }
     }
     fn read<'a>(&mut self, e: &'a Expr, st: &mut State, sh: &IndexSet<String>, local: &Closures<'a>, depth: &[*const Expr]) {
@@ -232,9 +348,10 @@ impl Walker {
             _ => None,
         };
         if let Some(k) = root {
-            if st.written.get(&k).is_some_and(|ws| ws.iter().any(|w| overlaps(w, &path))) {
-                self.report(Code::StaleOwnRead, k);
+            if self.entry.as_ref().unwrap_or(&st.written).get(&k).is_some_and(|ws| ws.iter().any(|w| overlaps(w, &path))) {
+                self.report_call(Code::StaleOwnRead, k.clone(), None, self.in_call.clone());
             }
+            self.seen.insert(k);
             return;
         }
         if !std::ptr::eq(x, e) {
@@ -242,9 +359,45 @@ impl Walker {
             return;
         }
         match &x.k {
-            ExprKind::Fn { .. } | ExprKind::ServerFn { .. } | ExprKind::Draft { .. } | ExprKind::Pending(_) | ExprKind::Latest(_) | ExprKind::Lit(_) | ExprKind::Pre { .. } | ExprKind::Peek(_) | ExprKind::StyleMap { .. } => {}
+            // AC-1d (#112): `latest x` sees writes other changes hold, not this change's own
+            ExprKind::Latest(y0) => {
+                let mut lp: Path = vec![];
+                let mut y: &Expr = y0;
+                loop {
+                    match &y.k {
+                        ExprKind::Member { o, p, .. } => {
+                            lp.insert(0, p.clone());
+                            y = o;
+                        }
+                        ExprKind::Index { o, i, .. } => {
+                            lp.insert(0, lit_key(i));
+                            self.read(i, st, sh, local, depth);
+                            y = o;
+                        }
+                        _ => break,
+                    }
+                }
+                let root = match &y.k {
+                    ExprKind::Id(n) if !sh.contains(n) => Some(key(n, false)),
+                    ExprKind::Use(n) => Some(key(n, true)),
+                    _ => None,
+                };
+                if let Some(k) = root {
+                    if self.entry.as_ref().unwrap_or(&st.written).get(&k).is_some_and(|ws| ws.iter().any(|w| overlaps(w, &lp))) {
+                        self.report_call(Code::StaleOwnRead, k, Some("latest".into()), self.in_call.clone());
+                    }
+                }
+            }
+            ExprKind::Fn { .. } | ExprKind::ServerFn { .. } | ExprKind::Draft { .. } | ExprKind::Pending(_) | ExprKind::Lit(_) | ExprKind::Pre { .. } | ExprKind::Peek(_) | ExprKind::StyleMap { .. } => {}
             ExprKind::Call { f, args } => {
                 let c = called_closure(x, local);
+                if !self.action && self.entry.is_none() && c.is_none() && self.joins.is_none() {
+                    if let ExprKind::Id(n) = &f.k {
+                        if (!sh.contains(n) && self.is_action.is_some_and(|a| a(n))) || self.local_actions.contains(n) {
+                            self.joins = Some(n.clone());
+                        }
+                    }
+                }
                 for a in args {
                     self.read(a, st, sh, local, depth);
                 }
@@ -263,6 +416,15 @@ impl Walker {
                         st.epoch = after.epoch;
                     }
                     return;
+                }
+                if let (ExprKind::Id(n), Some(cf)) = (&f.k, self.callee) {
+                    if !sh.contains(n) {
+                        if let Some((params, body, scope)) = cf(self.cscope, n) {
+                            if !self.visiting.contains(&body.as_ptr()) {
+                                self.call_in(params, body, scope, n, args, st, sh);
+                            }
+                        }
+                    }
                 }
                 self.read(f, st, sh, local, depth);
             }
@@ -336,11 +498,11 @@ impl Walker {
                 return;
             }
             ExprKind::Id(n) => {
-                out.push((key(n, false), path, st.epoch));
+                out.push((key(n, false), path, st.epoch, false));
                 return;
             }
             ExprKind::Use(n) => {
-                out.push((key(n, true), path, st.epoch));
+                out.push((key(n, true), path, st.epoch, false));
                 return;
             }
             _ => {}
@@ -408,19 +570,32 @@ impl Walker {
                     if !stmt_await(s) {
                         self.deps(e, &st, &sh, &mut d);
                     }
-                    if stmt_await(s) {
+                    if stmt_await(s) && self.entry.is_some() {
+                        self.callee_awaited = true;
+                    } else if stmt_await(s) {
                         st.epoch += 1;
                         if self.action {
                             for h in std::mem::take(&mut st.held) {
                                 self.report(Code::HeldWrite, h);
                             }
+                            self.flush_next(true);
                         } else {
                             st.written.clear();
+                            let held = self.joins.is_some();
+                            self.flush_next(held);
                         }
                     }
                     if let StmtKind::Let { name, .. } = &s.k {
                         sh.insert(name.clone());
                         st.taint.insert(name.clone(), d);
+                        match &e.k {
+                            ExprKind::Fn { stmts: Some(ss), .. } if inferred_action(ss).is_some() => {
+                                self.local_actions.insert(name.clone());
+                            }
+                            _ => {
+                                self.local_actions.remove(name);
+                            }
+                        }
                         match closure_of(s) {
                             Some(c) => {
                                 local.insert(name.clone(), c);
@@ -442,11 +617,42 @@ impl Walker {
                     }
                     let k = key(&target.name, target.is_ctx());
                     let path: Path = target.path.iter().map(|p| match p { PathSeg::Name(n) => n.clone(), PathSeg::Expr(e) => lit_key(e) }).collect();
+                    let mut back = false;
+                    if self.entry.is_some() {
+                        // #116: only a write from the run's own read, through an argument, before the called body's first `await`
+                        if matches!(s.k, StmtKind::Write { .. }) && !matches!(e.k, ExprKind::Fn { .. }) && !self.callee_awaited {
+                            let mut d = vec![];
+                            self.deps(e, &st, &sh, &mut d);
+                            if d.iter().any(|(dk, dp, _, c)| *c && *dk == k && overlaps(dp, &path)) {
+                                self.next.push(k.clone());
+                                self.next_call.insert(k.clone(), self.in_call.clone().unwrap_or_default());
+                            }
+                        }
+                        st.written.entry(k.clone()).or_default().push(path);
+                        continue;
+                    }
                     if matches!(s.k, StmtKind::Write { .. }) && !matches!(e.k, ExprKind::Fn { .. }) {
                         let mut d = vec![];
                         self.deps(e, &st, &sh, &mut d);
-                        if d.iter().any(|(dk, dp, ep)| *dk == k && *ep < st.epoch && overlaps(dp, &path)) {
+                        if d.iter().any(|(dk, dp, ep, _)| *dk == k && *ep < st.epoch && overlaps(dp, &path)) {
                             self.report(Code::StaleWriteBack, k.clone());
+                            back = true;
+                        } else if d.iter().any(|(dk, dp, ep, _)| *dk == k && (self.action || *ep == st.epoch) && overlaps(dp, &path)) {
+                            self.next.push(k.clone());
+                        }
+                    } else if matches!(s.k, StmtKind::Write { .. }) && self.seen.contains(&k) {
+                        self.next.push(k.clone()); // AC-1h: a functional write beside a plain read of its source
+                    }
+                    // AC-1g: the answer takes the server's answer, plain arguments and its own value at the write (the closure's
+                    // argument): a row parameter, a local read from any source (before the `await` or after it), or a source
+                    // read here, closures included, is not the server's
+                    if !back && matches!(s.k, StmtKind::Write { .. }) && st.epoch > 0 && !target.is_ctx() && self.answered.map_or(false, |a| a(&target.name)) {
+                        let mut ns = IndexSet::new();
+                        crate::check::free_names(e, &HashSet::new(), &mut ns);
+                        let local = ns.iter().find(|n| sh.contains(*n) && st.taint.get(*n).map_or(false, |t| !t.is_empty()));
+                        let hit = local.or_else(|| ns.iter().find(|n| !sh.contains(*n) && self.stateful.map_or(false, |f| f(n))));
+                        if let Some(n) = hit {
+                            self.report_via(Code::StaleCapture, k.clone(), Some(n.clone()));
                         }
                     }
                     st.written.entry(k.clone()).or_default().push(path);
@@ -500,12 +706,24 @@ impl Walker {
     }
 }
 
-/// AC-1c, AC-1d and AC-1e over one imperative run (`runFindings` in `ref/src/infer.ts`). `action`: the body is one change across
+/// AC-1c…AC-1e and AC-1g over one imperative run (`runFindings` in `ref/src/infer.ts`). `action`: the body is one change across
 /// its awaits (AC-1); a plain run's change ends at each `await`. `inferred`: an action by AC-1b, the only kind HELD_WRITE
 /// applies to. `bound`: the run's parameters. Each finding once per name, in source order.
-pub fn run_findings(stmts: &[Stmt], action: bool, bound: &[String], inferred: bool) -> Vec<Finding> {
-    let mut w = Walker { out: vec![], said: HashSet::new(), action, inferred };
+pub fn run_findings(stmts: &[Stmt], action: bool, bound: &[String], inferred: bool, opts: &RunOpts) -> Vec<Finding> {
+    let mut w = Walker { out: vec![], said: HashSet::new(), action, inferred, answered: opts.answered, stateful: opts.stateful, is_action: opts.is_action, next: vec![], joins: None, local_actions: HashSet::new(), seen: HashSet::new(), callee: opts.callee, entry: None, in_call: None, cscope: None, visiting: vec![], next_call: HashMap::new(), callee_awaited: false };
     let sh: IndexSet<String> = bound.iter().cloned().collect();
-    w.walk(stmts, State { written: IndexMap::new(), held: IndexSet::new(), dead: false, taint: IndexMap::new(), epoch: 0 }, &sh, &IndexMap::new(), &[]);
+    let mut taint: IndexMap<String, Vec<Dep>> = IndexMap::new();
+    for (i, p) in bound.iter().enumerate() {
+        if let Some(Some(t)) = opts.ptypes.get(i) {
+            if !scalar_type(t) {
+                taint.insert(p.clone(), vec![(format!("param {}", p), vec![], 0, false)]);
+            }
+        }
+    }
+    w.walk(stmts, State { written: IndexMap::new(), held: IndexSet::new(), dead: false, taint, epoch: 0 }, &sh, &IndexMap::new(), &[]);
+    let held = !action && w.joins.is_some(); // a declared action's writes after its last `await` land as it ends
+    w.flush_next(held);
+    let held_writes: HashSet<String> = w.out.iter().filter(|f| f.code == Code::HeldWrite).map(|f| f.name.clone()).collect();
+    w.out.retain(|f| f.code != Code::StaleNextRead || !held_writes.contains(&f.name));
     w.out
 }

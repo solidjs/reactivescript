@@ -1,0 +1,9 @@
+I built the sprint board in React 19 with XState v5, and all 26 visible tests pass (6 of the 15 allowed `./check`/`./test` runs used). There is one parallel machine for the board (one region per column that loads on its own, plus a detail region that loads the selected card's checklist), a machine for the archive and a small one for the tabs. Every edit to the server runs as its own spawned `fromPromise` actor, and what's on screen is always the last server data plus the pending edits replayed in the order they were made, so one edit failing doesn't undo another and answers arriving out of order are handled.
+
+I wasn't sure about four things:
+- **No reload after saves:** the app never fetches the board again after an edit, so other people's changes only show when the page reloads. The brief allows refetching but doesn't require it.
+- **Card checklist counts:** when a checklist is fetched again, the card's count on the board is adjusted by the change.
+- **Rename box:** `title-input` keeps its text after a rename, because the brief only says to empty the other two inputs.
+- **Errors after switching cards:** a failed rename or checklist change only shows its error if that card is still selected.
+
+The code is in `/tmp/claude-0/runs/r19/board-xstate-opus-1/src/`: `App.tsx`, `BoardPage.tsx`, `ArchivePage.tsx`, `boardMachine.ts`, `archiveMachine.ts` and `model.ts`.

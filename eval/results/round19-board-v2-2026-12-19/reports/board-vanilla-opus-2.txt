@@ -1,0 +1,6 @@
+I built the sprint board in vanilla TypeScript in `/tmp/claude-0/runs/r19/board-vanilla-opus-2/src/main.ts`, which default-exports `mount(el)`. All 26 visible tests pass and `./check` reports ok, after 8 of the 15 allowed runs. Each piece of state (columns, checklist, archive) is the server's last answer with the unanswered writes laid on top, so a declined write undoes only its own change. Answers that arrive after you leave the page or pick another card are ignored.
+
+What I was unsure about:
+- **Unfilled prompt:** the `.prompt` file still had its placeholders (`{{LANG_RULE}}`, `{{CHECKER}}`, `{{API_TYPES}}`). I took the language (TypeScript) and the entry point (`src/main.ts`, default export `mount`) from the build error.
+- **Re-asking after a decline:** when the server declines a move, add or archive, the app asks for the affected columns again and keeps the current cards on screen until the answer comes. The brief and the fixtures allow this but don't require it.
+- **Cards still being added:** move positions don't count them, and a card above one has no `down` button. The brief doesn't cover this case.

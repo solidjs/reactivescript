@@ -41,7 +41,7 @@ Expr      ::= lit | x | op(Expr*) | f(Expr*)  -- pure
             | fn (x*) => Expr                 -- pure function value
             | { Decl* ; Expr }                -- reactive block: local declarations, then value
             | throw Expr                      -- R-f-3: the value is the error (E-12)
-            | Expr catch (x [: C|…]) => Expr  -- R-f-4: a failure of those classes becomes a value
+            | await Expr catch (x [: C|…]) => Expr  -- R-f-4: a rejection of those classes becomes the answer
 
 Markup    ::= Element | Control                  -- at block level, control forms are bare
 Element   ::= <tag attr={Expr}*> (Element | text | {Expr} | {Control})* </tag>
@@ -94,9 +94,16 @@ Function application `f(e…)` covers both language functions and FFI imports;
 - **E-2 (Lifting).** Every expression in reactive scope denotes an equation. A
   constant is an equation with no inputs. `op(e₁…eₙ)` and `f(e₁…eₙ)` for pure
   `f` are equations whose inputs are the union of their arguments' inputs.
-- **E-3 (Demand).** An equation's body is evaluated only when a reader, an
-  effect's compute half, or another demanded equation reaches it in the current
-  instant. Unreached equations have no observable cost or effect.
+- **E-3 (Eager).** [ruled 2026-12-19, Ryan: Solid's default] An equation is
+  evaluated eagerly, as Solid's `createMemo` is: when it is declared and
+  whenever an input changes, whether or not anything reads it. An equation
+  nothing reads still takes part in holds: a value derived from a held change
+  joins that change (H-3), so a write it also depends on waits with it (#76).
+  An arm that isn't taken is still not evaluated (E-11). (Until 2026-12-19
+  this rule said an unreached equation has no observable cost or effect,
+  which described lazy evaluation the lowering never did. E-5's `peek`
+  note, E-8, P-6 and the interpreter in `ref/src/runtime.ts` still describe
+  that demand model; they follow in a change of their own.)
 - **E-4 (Initializer is an assignment).** A source is declared with `:=`:
   `source x := e` assigns `x` the value of `e` once, in the instant the
   declaration is reached, and `e`'s inputs do not become inputs of `x`. The
@@ -155,8 +162,8 @@ Function application `f(e…)` covers both language functions and FFI imports;
 - **E-12 (Errors are values).** An equation whose evaluation throws has an
   *error value* in the frame. An equation or reader reaching an errored input
   is errored. There is no `try` statement in reactive scope: an error becomes
-  a value through `e catch (x: C) => alt`, or fallback content at an
-  `errored` boundary (03 RG-5, 05); which classes may reach a reader is its
+  fallback content at an `errored` boundary (03 RG-5, 05), and a rejection
+  becomes an answer through `await e catch (x: C) => alt` (04 R-f-4); which classes may reach a reader is its
   `fails` row, and every one must be discharged (04 R-f). (Solid F-12.) An
   error in an apply block is imperative and ordinary.
 - **E-10 (Snapshot arguments).** At an instantiation, a value parameter
@@ -175,6 +182,19 @@ Function application `f(e…)` covers both language functions and FFI imports;
   declaration (`source x := e`) it is the initializer (E-4). An equation, a `peek`, a function
   parameter, or an imperative local written with `:=` is a plain local, not a
   source.
+- **W-1a (No in-place mutation).** [taken by default 2026-12-19] A method
+  that changes an array in place (`push`, `pop`, `shift`, `unshift`,
+  `splice`, `sort`, `reverse`, `fill`, `copyWithin`) is not called on a
+  value reached from a source, an equation, props or a context: only `:=`
+  and `guess` write a source (07 decision 20), and an in-place change tells
+  no reader — a store drops it outright (Solid's
+  `STORE_WRITE_OUTSIDE_SETTER`, a dev-only warning). In imperative scope
+  write it explicitly, changing the draft in a block (`xs := v => { v.push(x)
+  }`, W-6); elsewhere compute a changed copy (`xs.toSorted()`). `MUTATING_METHOD` (static). A `Map`'s
+  or `Set`'s methods (`set`, `add`, `delete`, `clear`) are not checked:
+  without types they are as often a record of actions (S-region-7). A plain
+  function that mutates the value it is passed is out of reach. (Found by
+  #97: `store.users.push(2)` compiled and the click did nothing.)
 - **W-2 (No writes in reactive scope).** Reactive scope has no statement
   position; a bare `x := e` there (without `source`) is a parse error, not a
   semantic one.
@@ -201,7 +221,19 @@ Function application `f(e…)` covers both language functions and FFI imports;
   than to σ. Writes to one slot from several imperative runs in one
   instant therefore compose in run order; value writes still replace. A
   path target applies `f` to the path's value. Solid: the setter's updater
-  form, `setX(f)`. (Found by S-region-7: two fields registering with their
+  form, `setX(f)`. [Ryan 2026-12-19: stores are mutable in setters] `f`'s
+  parameter is a **draft** of the slot, as in Solid's store setter: `f`
+  may change it in place, and when `f` returns nothing (a block body,
+  `xs := v => { v.push(x) }`) the changed draft is written; when it returns
+  a value, that value is written. The write stays explicit: a bare
+  `xs.push(x)` is not a write (W-1a). An expression body that is an
+  in-place method call on the draft (`xs := v => v.push(x)`) writes what
+  the method returns (a length), so it is `MUTATING_METHOD` too, with the
+  block form as its fix (S-store-10). [taken by default 2026-12-20] The
+  function only computes: an action called in it is `ACTION_IN_SETTER`
+  (static) — it would start in the middle of the write, and what it holds
+  and what lands with it would be unclear. Call it from the handler or
+  action around the write (#113). (Found by S-region-7: two fields registering with their
   form in the same instant each read σ and the second value write erased
   the first.)
 
@@ -273,6 +305,12 @@ Function application `f(e…)` covers both language functions and FFI imports;
   has settled (§4). An `eᵢ` that derives from a guess or a lane value
   (H-7, H-11) fires with the lane's reveal — now, not at the hold's commit —
   and again when the guess reverts (S-ai-feed instant 4; both runners).
+- **EF-2a (A failure doesn't fire).** [2026-11-19, from Ryan's rule that a failure
+  is shown where it's read] An instant in which some `eᵢ` is an error (E-12) does
+  not run `B`: the failure is shown by the region that reads it (R-f-5), and an
+  apply has nothing to show it with. The next instant in which every `eᵢ` has a
+  value runs `B`, even if the values equal the last ones it received. Lowered as
+  Solid's `createEffect` with an `error` arm that only forgets the last value.
 - **EF-3 (Once, completely).** `B` runs at most once per instant and is never
   interrupted by that instant's settling; its writes begin a new instant.
 - **EF-4 (No inputs).** `effect () B` runs once, in the instant the effect is
@@ -307,11 +345,17 @@ Function application `f(e…)` covers both language functions and FFI imports;
   called in imperative scope, schedules `B` to run once, as an imperative
   run of its own, right after the instant the calling run opens and the
   instants its apply blocks' writes go on to open (EF-3). It never waits
-  on a hold: the callback runs even while that instant is held. Every `onFlush` callback registered in one step
-  runs in call order as one instant. Its use is keeping a write out of
+  on a hold: the callback runs even while that instant is held. The `onFlush` callbacks registered in one step
+  run in call order, each as a run of its own and an instant of its own,
+  as Solid flushes them (solidjs/solid#4764; changed 2026-12-20, #121):
+  two callbacks are two changes, so one can join a hold while the next
+  shows now (S-flush-2), and writes that must land together go in one
+  callback. Its use is keeping a write out of
   another write's hold: `B`'s writes are a new change, which commits on its
   own unless it joins a hold the way any later change does (H-2, D-8; a
-  write to a held slot, or a reader of both). So `onFlush(() => { open :=
+  write to a held slot, or an equation over both, read or not — a view
+  expression that reads both directly is served the committed value and
+  does not join, H-3; #77). So `onFlush(() => { open :=
   false }); page := 2` closes a menu now while the page loads (S-flush-1),
   where `open := false; page := 2` is one instant and waits for it (W-3).
   A write in `B` lands after the run's own writes; writing one slot in
@@ -351,8 +395,7 @@ An instant proceeds in three phases and no phase overlaps another:
    unchanged (W-4). The run ends.
 2. **Settle.** Let `Δ` be the set of written sources. The instant's **cone** is
    every equation and reader reachable from `Δ` through the input relation.
-   Every demanded equation in the cone (E-3: demanded by a reader or an
-   effect's compute half) is re-evaluated against `σ' = σ[Δ ↦ v]`, in a
+   Every equation in the cone (E-3: eager, read or not) is re-evaluated against `σ' = σ[Δ ↦ v]`, in a
    topological order of the input relation (C-1 guarantees one exists). An
    equation whose re-evaluation yields an equal value is cut (E-6): its
    dependents are not in the cone through it.

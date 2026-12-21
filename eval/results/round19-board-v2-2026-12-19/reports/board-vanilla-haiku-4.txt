@@ -1,0 +1,11 @@
+The app is built in `/tmp/claude-0/runs/r19/board-vanilla-haiku-4` and passes all 26 visible tests (`./check` is clean). Runs used: about 6 of the 15 allowed `./check`/`./test` runs.
+
+- **Language and entry:** The prompt's `{{LANG_RULE}}`, `{{API_TYPES}}`, `{{CHECKER}}` and `{{DOCS_RULE}}` placeholders were never filled in. I took `arm` = `vanilla` as plain JavaScript with no framework, and wrote it in TypeScript because the harness bundles `src/main.ts`. The app is `src/main.ts`, with a default export `mount(root)`. The root `index.html` is only a small dev shell.
+- **Files:** `src/main.ts` holds all the logic and styles. `src/api.js` and `src/flights.js` are untouched.
+- **Judgment calls:**
+  - Titles and item text are trimmed before sending.
+  - Pending adds and moves count toward the Doing limit and the column counts.
+  - Up/down next to a pending card is shown but disabled.
+  - A declined write restores the card or row where it was.
+- **Not verified:** The hidden tests may check details the visible ones do not. Examples are whether progress shows while a checklist is still loading, and the exact handling of a move that overlaps a column reload.
+- **Console:** The visible run logged one 404 in a single test. I did not trace it; it is most likely the favicon.

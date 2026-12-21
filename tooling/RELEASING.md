@@ -1,6 +1,7 @@
 # Releasing the editor tools
 
-A release is a version bump merged to `main`. The `editor` workflow
+A release is a version bump merged to `main`, which the "Version packages" pull
+request of the `changesets` workflow makes (`.changeset/README.md`). The `editor` workflow
 (`.github/workflows/editor.yml`) builds and tests as on every change, then
 publishes each package whose version is new, from the `release` environment,
 and tags it:

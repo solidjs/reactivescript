@@ -1,0 +1,6 @@
+The sprint board is built in `/tmp/claude-0/runs/r19/board-contract-haiku-3/app.contract` (view, with tabs, columns, detail, checklist and archive) and `app.ts` (data module, with an overlay that shows unanswered writes optimistically over the fetched answers). All 26 visible tests pass; I used 12 of the 15 `./check` and `./test` runs. I did not change `src/api.js`, `src/flights.js`, `src/api.d.ts`, `BRIEF.md` or `tests/`, and I did not run `verify` or any native build.
+
+Unsure points:
+- Clicking a card's move button may also select that card, because selection is on the row and the click may bubble. The visible tests pass either way, and I could not confirm the bubbling behaviour from the docs.
+- The overlay uses negative provisional ids for pending adds and checklist items. These are shown as "(adding…)" and get real ids when the reply lands.
+- Hidden tests may probe behaviour beyond the visible set, such as errors across tab switches or conflicting server changes.

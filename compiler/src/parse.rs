@@ -1326,6 +1326,7 @@ fn parse_decl_at(c: &mut Cursor) -> R<Decl> {
         c.ws(true);
         // RG-4b: `component C({ a, b })` — each name a projection of props
         let sig = if c.peek() == '{' { Some(parse_pattern(c)?) } else { None };
+        let no_props = sig.is_none() && c.peek() == ')'; // `component C()`: no props (RG-4b)
         let props = if sig.is_some() || c.peek() == ')' { "props".to_string() } else { c.ident_or("props name")? };
         let props_type = opt_type(c, false)?;
         c.ws(true);
@@ -1339,7 +1340,7 @@ fn parse_decl_at(c: &mut Cursor) -> R<Decl> {
             let pre: Vec<Decl> = names.into_iter().map(|(name, e, line, span)| Decl::Eq { name, e, line, span, deferred: false, key: None, ty: None, exported: false }).collect();
             decls.splice(0..0, pre);
         }
-        return Ok(Decl::Component { name, props, decls, view, line, span: Span::NONE, props_type, exported: false, is_default: false });
+        return Ok(Decl::Component { name, props, decls, view, line, span: Span::NONE, props_type, no_props, exported: false, is_default: false });
     }
     let save = c.i;
     let name = c.ident();
@@ -1378,11 +1379,16 @@ pub fn parse_block(c: &mut Cursor) -> R<Vec<Stmt>> {
     c.ws(true);
     let mut out = vec![];
     while !c.starts_with("}") {
+        let at = c.i;
         out.push(parse_stmt(c)?);
         out.append(&mut c.pending);
         c.ws(true);
         c.eat(";");
         c.ws(true);
+        // an editor's parse reads a missing statement as an empty one, so at the end of input nothing moves
+        if c.i == at {
+            break;
+        }
     }
     c.expect("}")?;
     Ok(out)
@@ -1849,6 +1855,56 @@ fn parse_postfix(c: &mut Cursor) -> R<Expr> {
         }
     }
 }
+/// A quoted string or template's cooked escape (07 §3).
+fn string_escape(c: &mut Cursor, out: &mut String) -> R<()> {
+    fn hex(c: &mut Cursor, count: usize) -> R<u32> {
+        let Some(digits) = c.rest().get(..count).filter(|s| s.bytes().all(|b| b.is_ascii_hexdigit())) else {
+            return c.fail("expected hex digits in string escape");
+        };
+        c.i += count;
+        Ok(u32::from_str_radix(digits, 16).unwrap())
+    }
+    c.bump(); // backslash
+    if c.eof() { return c.fail("unterminated string escape"); }
+    let ch = c.peek();
+    c.bump();
+    out.push(match ch {
+        'n' => '\n',
+        'r' => '\r',
+        't' => '\t',
+        'b' => '\x08',
+        'f' => '\x0c',
+        'v' => '\x0b',
+        '\r' => { c.eat("\n"); return Ok(()); }
+        '\n' | '\u{2028}' | '\u{2029}' => return Ok(()),
+        'x' => char::from_u32(hex(c, 2)?).unwrap(),
+        'u' => {
+            let cp = if c.eat("{") {
+                let start = c.i;
+                while c.peek().is_ascii_hexdigit() { c.bump(); }
+                if c.i == start { return c.fail("expected hex digits in string escape"); }
+                let digits = &c.src[start..c.i];
+                c.expect("}")?;
+                let digits = digits.trim_start_matches('0');
+                if digits.is_empty() { 0 } else { u32::from_str_radix(digits, 16).unwrap_or(u32::MAX) }
+            } else {
+                let high = hex(c, 4)?;
+                if (0xd800..=0xdbff).contains(&high) && c.eat("\\u") {
+                    let low = hex(c, 4)?;
+                    if !(0xdc00..=0xdfff).contains(&low) { return c.fail("invalid Unicode scalar in string escape"); }
+                    0x10000 + ((high - 0xd800) << 10) + low - 0xdc00
+                } else { high }
+            };
+            let Some(scalar) = char::from_u32(cp) else { return c.fail("invalid Unicode scalar in string escape"); };
+            scalar
+        }
+        '0' if !c.peek().is_ascii_digit() => '\0',
+        '0'..='9' => return c.fail("legacy numeric string escape"),
+        _ => ch,
+    });
+    Ok(())
+}
+
 fn parse_primary(c: &mut Cursor) -> R<Expr> {
     c.ws(true);
     let start = c.i;
@@ -1896,12 +1952,14 @@ fn parse_primary(c: &mut Cursor) -> R<Expr> {
                 continue;
             }
             if c.peek() == '\\' {
+                string_escape(c, &mut s)?;
+            } else if c.eat("\r") {
+                c.eat("\n");
+                s.push('\n');
+            } else {
+                s.push(c.peek());
                 c.bump();
             }
-            if !c.eof() {
-                s.push(c.peek());
-            }
-            c.bump();
         }
         c.expect("`")?;
         if !s.is_empty() || parts.is_empty() {
@@ -1914,12 +1972,11 @@ fn parse_primary(c: &mut Cursor) -> R<Expr> {
         let mut s = String::new();
         while !c.eof() && c.peek() != ch {
             if c.peek() == '\\' {
+                string_escape(c, &mut s)?;
+            } else {
+                s.push(c.peek());
                 c.bump();
             }
-            if !c.eof() {
-                s.push(c.peek());
-            }
-            c.bump();
         }
         c.expect(&ch.to_string())?;
         return Ok(ex(start, ExprKind::Lit(Lit::Str(s)), c));
@@ -2416,6 +2473,13 @@ mod recovering {
         assert_eq!(names(&p), ["a", "b", "App"]);
         assert_eq!(errs.len(), 2);
         assert!(parse_program(src).is_err());
+    }
+
+    #[test]
+    fn an_unclosed_block_at_the_end_of_input_stops() {
+        let src = "export default component App() {\n  <button onClick={() => { c";
+        let (_, errs) = parse_program_recovering(src);
+        assert!(!errs.is_empty());
     }
 
     #[test]

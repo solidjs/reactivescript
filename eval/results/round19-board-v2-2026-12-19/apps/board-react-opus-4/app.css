@@ -1,0 +1,20 @@
+:root { font-family: system-ui, sans-serif; color: #1d1d1f; background: #f6f6f8; }
+body { margin: 0; }
+.app { max-width: 1100px; margin: 0 auto; padding: 16px; }
+.tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+.tabs button[aria-selected="true"] { font-weight: 600; border-bottom: 2px solid #3366cc; }
+.board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 700px) { .board { grid-template-columns: 1fr; } }
+.column { background: #fff; border-radius: 8px; padding: 12px; }
+.column h2 { font-size: 1rem; margin: 0 0 8px; }
+.cards, .items, .archived ul { list-style: none; margin: 0; padding: 0; }
+.card-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px; border-radius: 6px; }
+.card-row.selected { background: #e8efff; }
+.card { cursor: pointer; flex: 1 1 auto; }
+.card.pending { color: #888; cursor: default; }
+.moves button { font-size: 0.75rem; }
+.add-card, .row { display: flex; gap: 4px; margin-top: 8px; }
+.error { color: #b00020; }
+.status { color: #666; }
+.detail { margin-top: 16px; background: #fff; border-radius: 8px; padding: 12px; }
+.items li { display: flex; gap: 8px; align-items: center; }

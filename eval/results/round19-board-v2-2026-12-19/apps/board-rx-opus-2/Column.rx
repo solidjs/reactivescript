@@ -1,0 +1,70 @@
+import { Card } from "./api"
+
+export component Column(props: {
+  col: string;
+  label: string;
+  tries: number;
+  ready: boolean;
+  rows: Card[];
+  leftCol: string;
+  rightCol: string;
+  leftBlocked: boolean;
+  rightBlocked: boolean;
+  leftLen: number;
+  rightLen: number;
+  onRetry: () => void;
+  onSelect: (id: number) => void;
+  onMove: (id: number, from: string, to: string, index: number, title: string, d: number, t: number) => void
+}) {
+  <div class="column" data-testid={"col-" + props.col}>
+    {loading on(props.tries) fallback {
+      <h2 data-testid={"head-" + props.col}>{props.label}</h2>
+      <p>loading</p>
+    } {
+      {errored fallback(e) {
+        <h2 data-testid={"head-" + props.col}>{props.label}</h2>
+        <p>error: {e.message}</p>
+        <button data-testid={"retry-" + props.col} onClick={() => { props.onRetry() }}>retry</button>
+      } {
+        {if !props.ready {
+          <h2 data-testid={"head-" + props.col}>{props.label}</h2>
+          <p>loading</p>
+        } else {
+          <h2 data-testid={"head-" + props.col}>{props.label} ({props.rows.length})</h2>
+          <ul>
+            {for c in props.rows {
+              i = props.rows.findIndex(x => x.id == c.id)
+              <li>
+                {if c.id < 0 {
+                  <span data-testid="card">{c.title} (adding…)</span>
+                } else {
+                  <span data-testid="card" onClick={() => { props.onSelect(c.id) }}>#{c.id} {c.title} · {c.done}/{c.total}</span>{" "}
+                  {if props.leftCol != "" {
+                    {errored fallback { <button data-testid="left" disabled={true}>left</button> } {
+                      <button data-testid="left" disabled={props.leftBlocked}
+                        onClick={() => { props.onMove(c.id, props.col, props.leftCol, props.leftLen, c.title, c.done, c.total) }}>left</button>
+                    }}
+                  }}
+                  {if props.rightCol != "" {
+                    {errored fallback { <button data-testid="right" disabled={true}>right</button> } {
+                      <button data-testid="right" disabled={props.rightBlocked}
+                        onClick={() => { props.onMove(c.id, props.col, props.rightCol, props.rightLen, c.title, c.done, c.total) }}>right</button>
+                    }}
+                  }}
+                  {if i > 0 {
+                    <button data-testid="up"
+                      onClick={() => { props.onMove(c.id, props.col, props.col, i - 1, c.title, c.done, c.total) }}>up</button>
+                  }}
+                  {if i < props.rows.length - 1 {
+                    <button data-testid="down" disabled={props.rows[i + 1].id < 0}
+                      onClick={() => { props.onMove(c.id, props.col, props.col, i + 1, c.title, c.done, c.total) }}>down</button>
+                  }}
+                }}
+              </li>
+            }}
+          </ul>
+        }}
+      }}
+    }}
+  </div>
+}

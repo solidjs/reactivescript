@@ -1,0 +1,16 @@
+== hidden
+45/45 passed
+== overlap
+26/26 passed
+== fuzz
+board-xstate-opus-4: 0/20 seeds found a hole
+== limit
+✗ limit: another user filled Doing; our move in is refused as full, and the board shows why
+2/3 passed
+== fuzz limit
+board-xstate-opus-4: 2/20 seeds found a hole
+  (the server's Doing limit declined 4 move(s))
+  seed 6 step 30: full beside room: the screen says "move error: Doing is full" and Doing shows 2 card(s); the server's Doing holds 3
+    land fetchCards:doing ; land fetchCards:todo ; land fetchCards:done ; other: #1 into Doing ; add Bravo 1 ; select #5 ; land fetchChecklist:5 ; add-item qa 2 ; fail addItem:5,qa 2 ; land addCard:todo,Bravo 1 ; rename Delta ; rename Bravo ; toggle 0 ; fail renameCard:5,Bravo ; land renameCard:5,Delta ; land toggleItem:5,51,false ; add Alpha 3 ; select #10 ; land addCard:todo,Alpha 3 ; land fetch
+  seed 10 step 26: heading: head-doing counts 3, the column shows 4 cards
+    tab archive ; tab board ; land fetchCards:todo ; land fetchCards:done ; down #1 ; land fetchArchived: ; up #1 ; select #2 ; other: #1 into Doing ; land fetchCards:doing ; up #4 ; land moveCard:1,todo,0 ; add Alpha 1 ; add Alpha 2 ; add Delta 3 ; land fetchChecklist:2 ; fail moveCard:4,doing,0 ; add Alpha 4 ; toggle 2 ; other: #1 into Doing ; add-item docs 5 ; land toggleItem:2,23,true ; right 

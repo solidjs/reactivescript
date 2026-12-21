@@ -37,7 +37,7 @@ export declare function omit<T, K extends string>(v: T, ...keys: K[]): Omit<T, K
 export declare function caught<T, R>(v: T, alt: (e: any) => R): T | R;
 export declare function raise(e: unknown): never;
 /** W-1/W-6: a write checks its value (or its function of the slot) against the target — whose type alone decides it. */
-export declare function set<T>(target: T): (v: T | ((p: T) => T)) => void;
+export declare function set<T>(target: T): (v: T | ((p: T) => T | void)) => void;
 /** A source's type when none is written: its initializer's, widened — a source is written later (\`""\` is a string,
  *  \`null\` and \`[]\` say nothing yet). With a written type, \`src<T>\` is that type, not what the initializer narrows it to. */
 export type Widen<T> = 0 extends (1 & T) ? any : [T] extends [null | undefined] ? any : [T] extends [never[]] ? any[] : [T] extends [string] ? string : [T] extends [number] ? number : [T] extends [boolean] ? boolean : T;
@@ -53,6 +53,8 @@ export declare function wire<A extends unknown[], R>(f: (...a: A) => Promise<R>,
 /** 07 §6: a view (\`props.children: View\`); R-f-10: the class a panic is. */
 export type View = JSX.Element;
 export type Panic = Error;
+/** CP-4a: an entry's default export, a function of the app (\`createApp\`'s, either build) giving the view \`app.mount\` takes. */
+export type Main = (app: object) => () => View;
 export interface Ctx<T> { readonly __ctx: T }
 export declare function ctx<T>(d?: T): Ctx<T>;
 export declare function use<T>(c: Ctx<T>): T;
@@ -128,6 +130,8 @@ class Proj {
     const body = new W(); const saved = this.w; this.w = body;
     this.decls(p.decls, "", true);
     if (p.view.length) { this.w.emit(`export const __view = (`, p.view[0].line ?? 1); this.markup(p.view, "  "); this.w.emit(`);`, p.view[p.view.length - 1].line ?? 1); }
+    const main = p.decls.find(d => d.k === "component" && d.isDefault);
+    if (main) this.w.emit(`declare const __main: __.Main; export default __main;`, main.line);   // CP-4a: what JS imports from an entry
     this.w = saved;
     const prelude = [...this.used].filter(n => !this.declared.has(n));
     const types = ["View", "Panic"].filter(n => !this.declared.has(n));

@@ -1,0 +1,11 @@
+I built the sprint board in `/tmp/claude-0/runs/r19/board-react-opus-1/src`, in `App.tsx`, `BoardPage.tsx`, `Detail.tsx`, `ArchivePage.tsx`, `board.ts` and `model.ts`. `./check` passes and `./test` passes all 26 visible tests (2 of my 15 runs used). There was one console 404, which looks like a missing favicon rather than an app request.
+
+How it works: each page keeps what the server last said and lays unanswered changes on top of it. A change the server accepts is folded into that saved state, and a declined one is simply dropped. That way, when several changes are out at once, a decline only undoes its own change.
+
+Because other people edit the same board, the page asks the server for the columns, the open checklist and the archive list again once no change is still waiting for an answer. Any of those answers that arrives after a newer change has started is ignored.
+
+What I was unsure about:
+- **Move buttons:** `left`/`right` are disabled while the column they would move into hasn't loaded. Cards still being added never take part in `up`/`down` swaps.
+- **Inputs:** I chose to clear `title-input` after a rename; the brief doesn't say.
+- **Selection:** if someone else removes the selected card, the detail shows `select a card`.
+- **Counts:** the card's done/total count can be briefly off in rare overlaps of toggles with a checklist reload, until the next reload from the server corrects it.

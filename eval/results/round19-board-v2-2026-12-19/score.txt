@@ -1,0 +1,13 @@
+# defects per app (after-left excluded, valid holds excused)
+opus   rx        mean  1.00  apps 0 1 1 3 0 1
+opus   react     mean  3.00  apps 3 2 1 6 3 3
+opus   contract  mean  7.33  apps 6 8 6 7 6 11
+opus   xstate    mean  3.00  apps 3 3 4 3 2 3
+opus   foldkit   mean  2.83  apps 3 1 2 3 4 4
+opus   vanilla   mean  3.50  apps 3 2 3 6 3 4
+haiku  rx        mean  4.17  apps 3 6 2 5 4 5
+haiku  react     mean  6.00  apps 9 8 4 5 5 5
+haiku  contract  mean 15.50  apps 19 16 15 15 13 15
+haiku  xstate    mean  3.83  apps 3 3 4 3 3 7
+haiku  foldkit   mean  5.83  apps 12 4 6 4 5 4
+haiku  vanilla   mean  8.50  apps 7 10 9 14 5 6

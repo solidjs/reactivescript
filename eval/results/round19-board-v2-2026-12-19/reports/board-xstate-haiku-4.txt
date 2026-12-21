@@ -1,0 +1,7 @@
+I built the sprint board in `/tmp/claude-0/runs/r19/board-xstate-haiku-4/src` as XState v5 machines (app tabs, board, archive, one spawned actor per write). `./check` passes and all 26 visible tests pass on `./test`. I used 8 of the 15 runs.
+
+Things I was unsure about:
+- The board never re-fetches after writes, so changes by other people show up only when the page is reopened. I read the brief that way, since it says the archive reloads on open.
+- I disable moves into a column that is not loaded (and add-card while To do is loading), because the card would otherwise land in a hidden column. The brief does not say this.
+- A write that settles out of order can briefly reorder pending moves on screen.
+- The one 404 during the visible tests is unidentified; I suspect the favicon, but did not confirm.

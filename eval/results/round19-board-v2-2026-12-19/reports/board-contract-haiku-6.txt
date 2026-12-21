@@ -1,0 +1,5 @@
+The sprint board is built in `/tmp/claude-0/runs/r19/board-contract-haiku-6`: `app.contract` is the two-tab view (board and archive) and `app.ts` the data module, with optimistic writes shown through an `overlay`. `./check` passes and all 26 visible tests pass in `./test`. I used 12 of the 15 allowed runs.
+
+Unsure about:
+- The hidden tests are unseen. The overlay drops a write once its answer is in, with no `keep()`, so a server that is not read-after-write consistent could briefly show a card back in its old place.
+- The move, toggle and restore buttons are icon-only with `aria-label`s, and up and down share one icon. The title input keeps its text after a successful rename.

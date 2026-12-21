@@ -1,0 +1,14 @@
+== hidden
+45/45 passed
+== overlap
+✗ a later move declined after an earlier one was accepted puts the card where the earlier one put it
+25/26 passed
+== fuzz
+board-vanilla-opus-2: 0/20 seeds found a hole
+== limit
+3/3 passed
+== fuzz limit
+board-vanilla-opus-2: 1/20 seeds found a hole
+  (the server's Doing limit declined 2 move(s))
+  seed 6 step 32: full beside room: the screen says "move error: Doing is full" and Doing shows 2 card(s); the server's Doing holds 3
+    land fetchCards:doing ; land fetchCards:todo ; land fetchCards:done ; other: #1 into Doing ; add Bravo 1 ; select #5 ; land fetchChecklist:5 ; add-item qa 2 ; fail addItem:5,qa 2 ; land addCard:todo,Bravo 1 ; rename Delta ; rename Bravo ; toggle 0 ; fail renameCard:5,Bravo ; land renameCard:5,Delta ; land toggleItem:5,51,false ; add Alpha 3 ; select #10 ; land addCard:todo,Alpha 3 ; land fetch

@@ -122,6 +122,27 @@ and where they may not go.
     click throws. (Found by the desk9 reference's fuzz seed 11, eval/results/desk9-reference-2026-11-13:
     `add-label` sat in a region of its own reading only `pending? shown`.)
 
+  **Through components** [taken by default 2026-11-25]. A callback prop
+  (`<Column onMove={(c, i) => { … }} />`) is a handler: it runs on the
+  child's click. It is covered where it is written, as above, or when the
+  element hands the component the value by another prop that the component
+  reads in an `errored` region's content (or, for the absent half, a
+  `loading` region's, or a `disabled`), since that region goes when the
+  value fails. A handler inside a component that reads `props.f` is covered
+  when, at every site, the value bound to `f` is covered there, or the
+  component's region around the element (or the element's `disabled`) reads
+  a prop that site binds to the same value. A value that takes its failure
+  from another (`n = rows.length`) is covered wherever that one is. A
+  `disabled` or region read covers only if it is made: the right of `&&`,
+  `||`, `??` and the arms of `?:` count where the site's props decide them
+  (`props.col == "done" && props.full` reads `props.full` only at a site
+  that passes `col="done"`). A
+  component from another module is trusted to show what it is handed.
+  (Found by the r17 board apps 1 and 6, eval/results/rerun-2026-11-23: a
+  column's `onMove` written in the board read the other columns' lists, and
+  a lane's handler read `props.lens`, a memo over all three; with a column
+  failed, the click threw the failure out of the page.)
+
   Neither is `UNGUARDED_SNAPSHOT` (static). The check adds nothing at run
   time and Solid has no equivalent: `untrack` of a pending node throws there
   too, but nothing says so before it runs. A handler that needs "the value
@@ -230,13 +251,23 @@ tracked. Inspired by solid-yield's typed failure color; the checks are
     every class. At run time a failure of another class passes the boundary
     to the next one up — the boundary does not show its fallback for it, and
     re-decides when the failure it shows changes class (S-fail-1 instant 6).
-  - `e catch (x: A | B) => alt`, an expression: when `e` fails with `A` or
-    `B` its value is `alt`, with `x` the error; other failures and pending
-    pass through untouched. `catch (x) => alt` discharges every class. It
-    binds looser than every operator, `?:` included — `c ? a : b catch …`
-    catches the conditional; parenthesise to catch one arm. Over an
-    equation's `await`, a matching rejection is an answer:
-    `user = await fetchUser(id) catch (e: NotFound) => null` lands `null`.
+  - `await e catch (x: A | B) => alt`, at the `await` only: when the
+    promise rejects with `A` or `B` the answer is `alt`, with `x` the error;
+    other failures and pending pass through untouched. `catch (x) => alt`
+    discharges every class. It binds looser than every operator, `?:`
+    included. A matching rejection is an answer, so it never becomes an
+    errored value: `user = await fetchUser(id) catch (e: NotFound) => null`
+    lands `null`. In imperative scope it follows a statement-level `await`
+    (AC-1); `try`/`catch` (AC-7) takes any other failure there, a snapshot
+    read's included (R-f-7).
+    A `catch` after anything but an `await` is `CATCH_NOT_ON_AWAIT` (bin S;
+    ruled 2026-11-19, Ryan: "only for things with await"). Principle: a
+    failure belongs to its own section. A value that failed is shown by an
+    `errored` region where it is read, whose retry re-asks the question that
+    failed; a catch over a read turned one pane's failure into another's
+    value (S-fail-4) and gave handlers a quiet way to read another pane's
+    failed data (found by the eval board, r15prep: the board reference
+    needed no catch once handlers read only their own pane).
   - An effect: its apply receives the failure as a value (`$0…`, H-12), so
     its inputs are discharged.
   - `pending? e` is a verdict and never reads `e`'s failure; `latest e` and
@@ -346,8 +377,9 @@ tracked. Inspired by solid-yield's typed failure color; the checks are
 - `S-row-5`: `fn load(id) => await fetch(id)`; `x = load(id)` pending (R-3).
 - `S-fail-1` ✓: typed classes — a class caught into a value, a typed
   boundary taking its class, another class passing it to the root, recovery
-  through both (R-f-1..5, R-f-9); four rejected variants.
+  through both (R-f-1..5, R-f-9); five rejected variants incl.
+  `CATCH_NOT_ON_AWAIT`.
 - `S-fail-2` ✓: failures through components — children under the
-  component's boundary, a prop checked where it is read, a tail `await …
+  component's boundary, a prop checked where it is read, an `await …
   catch` (R-f-4, R-f-5); five rejected variants incl. R-f-6.
 - `S-action-1` ✓: a panic ends a body (DV-2); two R-f-6 rejections.

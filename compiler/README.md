@@ -88,13 +88,21 @@ What happens to a `.rx` module in Vite:
 The app mounts a program with `createApp` from `@reactivescript/runtime`
 (`../runtime`, CP-4a), as the examples do.
 
-Not yet: hot updates of `.rx` modules are untested; server rendering in Vite
-needs a request-scoped app for server functions to run in.
+Hot updates: with a Solid plugin that has the front end's `hotUpdate` hook,
+an edit inside a dependency's components (markup, logic, `<style>`) swaps
+them in place through `@reactivescript/runtime/hot`, keeping the module's
+sources and every other component's state. An edit to a module's top level,
+or to an entry, reloads the page.
+
+Not yet: server rendering in Vite needs a request-scoped app for server
+functions to run in.
 
 ### Releasing
 
-A release is a version bump merged to `main`: `npm version <patch|minor>
---no-git-tag-version` here, whose `version` script brings `npm/*` along. The
+A release is a version bump merged to `main`. Bumps come from Changesets
+(`../.changeset/README.md`): the "Version packages" pull request the
+`changesets` workflow keeps open moves every package to one version, with the
+crate, the locks and `CHANGELOG.md`. The
 `optionalDependencies` on the platform packages are written by the publish
 job, never committed: committed, they would put the platform packages in the
 lock once they are on npm, and the next version bump would leave the lock out

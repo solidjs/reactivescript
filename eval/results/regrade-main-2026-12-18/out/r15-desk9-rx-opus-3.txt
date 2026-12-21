@@ -1,0 +1,14 @@
+rxc /tmp/claude-0/-home-user/b0c1a8f0-5828-5b86-a816-75e9c36897f9/scratchpad/rxc-r15/release/rxc
+== hidden
+77/77 passed
+== overlap
+38/38 passed
+== fuzz
+r15-desk9-rx-opus-3: 0/20 seeds found a hole
+== probe results/round15-2026-11-16/trace/holds9.mjs
+✓ HOLD base: a declined assignment keeps a rename in flight on the same issue
+✓ HOLD base: a declined rename keeps an assignment in flight on the same issue
+✓ HOLD rows: a declined row close leaves a rename out on another issue
+== probe results/board-probe-2026-11-17/trace/holds9-reopen.mjs
+✓ HOLD reopened with a row close out: the open list
+✓ HOLD reopened from the closed list with an assign out: the open list

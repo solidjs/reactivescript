@@ -1,0 +1,9 @@
+The sprint board is built in `src/main.ts` (strict TypeScript, no framework, default export `mount(container)`), with `src/api.js` and `src/flights.js` untouched. `./check` passes and all 26 visible tests pass in `./test`, using 6 of the 15 runs.
+
+Unsure points:
+- The prompt file still had unfilled placeholders (`{{LANG_RULE}}`, `{{CHECKER}}`, `{{API_TYPES}}`, `{{DOCS_RULE}}`). I inferred TypeScript from `arm` (`vanilla`), the harness entry importing `src/main.ts`, and the `src/api.d.ts` typings. Use `./check` and `./test` as the checks.
+- Adding a checklist item is disabled until the checklist has loaded, and the add-card input is disabled until To do has loaded. The brief doesn't say what should happen in those windows.
+- The board does not re-fetch after writes, so other people's changes show only when the page is reopened. The brief's shared-board note may expect more than that.
+- The page logs one 404 on load, probably the favicon; I did not investigate.
+
+Files are in `/tmp/claude-0/runs/r19/board-vanilla-haiku-3/src/`: `main.ts` (the app) and `api.d.ts`, `api.js`, `flights.js` (given).

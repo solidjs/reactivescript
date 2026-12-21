@@ -1,0 +1,8 @@
+I built the sprint board in Exact at `/tmp/claude-0/runs/r19/board-contract-opus-4`. The views, tabs and per-column loading, error and retry are in `app.contract`. `app.ts` calls `src/api.js`, and an `overlay` there shows moves, renames, adds, archives, toggles, item adds and restores at once, then drops any write the server declines. All 26 visible tests pass. I also added 8 tests of my own for overlapping writes and how errors clear; they all passed, and I then put `tests/visible.mjs` back to its original contents.
+
+Things I was unsure about:
+- **Error messages:** Exact can hide one write's failure when a later write of the same kind finishes first. So `app.ts` also keeps a small log of declined writes. It's a workaround, and some of how it behaves I worked out by trial rather than from the docs.
+- **Rename input:** the brief says the card and item inputs empty after a click but doesn't say this for rename, so `title-input` keeps its text after a rename.
+- **Card counts while a toggle is pending:** if a column reloads before the server answers a toggle, its done count could be off by one. I keep it between 0 and the total, but it isn't exact.
+
+I used 13 of the 15 `./check`/`./test` runs.

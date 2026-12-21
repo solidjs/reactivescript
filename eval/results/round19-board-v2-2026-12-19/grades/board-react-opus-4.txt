@@ -1,0 +1,23 @@
+== hidden
+45/45 passed
+== overlap
+26/26 passed
+== fuzz
+board-react-opus-4: 4/20 seeds found a hole
+  seed 8 step 31: duplicate card: #3 shows in todo and doing
+    land fetchCards:doing ; up #4 ; select #3 ; fail moveCard:4,doing,0 ; up #4 ; rename Alpha ; land fetchCards:todo ; rename Delta ; land fetchCards:doing ; up #2 ; land moveCard:2,todo,0 ; add-item docs 1 ; rename Bravo ; fail moveCard:4,doing,0 ; land renameCard:3,Bravo ; select #1 ; add-item ship 2 ; select #3 ; right #1 ; land fetchChecklist:3 ; left #3 ; rename Delta ; add Alpha 3 ; down #2
+  seed 10 step 35: duplicate card: #1 shows in doing and doing
+    tab archive ; tab board ; add Alpha 1 ; land fetchCards:todo ; select #1 ; land fetchArchived: ; land fetchChecklist:1 ; land fetchCards:done ; add Alpha 2 ; land addCard:todo,Alpha 1 ; fail fetchCards:todo ; land fetchCards:doing ; land addCard:todo,Alpha 2 ; up #10 ; right #3 ; down #1 ; select #4 ; add Alpha 3 ; rename Bravo ; add Bravo 4 ; fail addCard:todo,Alpha 3 ; fail fetchCards:todo ;
+  seed 14 step 34: card count: card "#2 Fix login · 1/5", server 1/4 with 0 toggle(s) and 0 item add(s) of it in the air
+    add Bravo 1 ; land fetchCards:todo ; select #2 ; up #2 ; select #2 ; land addCard:todo,Bravo 1 ; fail moveCard:2,todo,0 ; down #2 ; add-item ship 2 ; land fetchCards:doing ; land fetchCards:done ; land fetchChecklist:2 ; toggle 2 ; right #3 ; select #2 ; toggle 0 ; select #4 ; land addItem:2,ship 2 ; land toggleItem:2,23,true ; land fetchCards:doing ; land toggleItem:2,21,false ; rename Alpha 
+  seed 16 step 30: count: card "#5 Kickoff · 3/4", progress "3/5 done"
+    add Delta 1 ; fail fetchCards:doing ; add Alpha 2 ; add Alpha 3 ; land addCard:todo,Delta 1 ; retry-doing ; tab archive ; land fetchCards:doing ; tab board ; add Delta 4 ; add Alpha 5 ; add Delta 6 ; tab archive ; tab board ; tab archive ; land addCard:todo,Delta 6 ; tab board ; land fetchCards:done ; select #5 ; land addCard:todo,Alpha 3 ; fail fetchCards:doing ; land fetchArchived: ; add-ite
+== limit
+3/3 passed
+== fuzz limit
+board-react-opus-4: 2/20 seeds found a hole
+  (the server's Doing limit declined 2 move(s))
+  seed 6 step 28: card count: card "#5 Alpha · 1/3", server 2/3 with 0 toggle(s) and 1 item add(s) of it in the air
+    land fetchCards:doing ; land fetchCards:todo ; land fetchCards:done ; other: #1 into Doing ; add Bravo 1 ; select #5 ; land fetchChecklist:5 ; add-item qa 2 ; fail addItem:5,qa 2 ; land fetchChecklist:5 ; toggle 1 ; rename Alpha ; right #3 ; select #2 ; land fetchCards:doing ; fail fetchCards:done ; select #4 ; land renameCard:5,Alpha ; land fetchCards:done ; rename Delta ; land fetchChecklist
+  seed 7 step 36: card count: card "#2 Bravo · 1/5", server 1/4 with 0 toggle(s) and 0 item add(s) of it in the air
+    other: #1 into Doing ; add Bravo 1 ; land fetchCards:done ; land addCard:todo,Bravo 1 ; land fetchCards:todo ; select #5 ; land fetchCards:doing ; select #5 ; rename Delta ; rename Alpha ; fail fetchChecklist:5 ; land renameCard:5,Delta ; rename Alpha ; land fetchCards:done ; land fetchCards:todo ; add Delta 2 ; select #4 ; add-item qa 3 ; add-item docs 4 ; land fetchChecklist:4 ; archive #4 ;

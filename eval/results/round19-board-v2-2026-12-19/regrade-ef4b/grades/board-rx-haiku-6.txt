@@ -1,0 +1,17 @@
+== hidden
+✗ the move error is cleared when the next move starts
+✗ the add error is cleared when the next add starts
+✗ the rename error is cleared when the next rename starts
+✗ the item error is cleared when the next item action starts
+41/45 passed
+== overlap
+26/26 passed
+== fuzz
+board-rx-haiku-6: 0/20 seeds found a hole
+== limit
+3/3 passed
+== fuzz limit
+board-rx-haiku-6: 1/20 seeds found a hole
+  (the server's Doing limit declined 2 move(s))
+  seed 17 step 42: detail column: #1 shows in To do, the detail says "this card can't be shown right nowrenamearchive[x] outlinetoggle[ ] drafttoggle["
+    land fetchCards:doing ; other: #5 into Doing ; up #4 ; land fetchCards:todo ; right #4 ; right #3 ; select #1 ; land moveCard:4,done,0 ; land moveCard:4,doing,0 ; right #1 ; land fetchChecklist:1 ; fail moveCard:1,doing,0 ; land fetchCards:done ; select #2 ; rename Alpha ; left #1 ; land fetchCards:doing ; add Delta 1 ; select #1 ; select #1 ; land fetchChecklist:2 ; land renameCard:2,Alpha ; 

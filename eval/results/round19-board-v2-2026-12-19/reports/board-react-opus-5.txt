@@ -1,0 +1,9 @@
+The board app is built and all 26 visible tests pass; `./check` is clean, and I used 2 of the 15 allowed check/test runs. It's in `/tmp/claude-0/runs/r19/board-react-opus-5/src/`: `App.tsx` holds the tabs, `Board.tsx` the board and detail panel, `ArchivePage.tsx` the archive, and `util.ts` small helpers.
+
+Every write shows on screen straight away and keeps a record of what the server last confirmed. When the server accepts a write it becomes part of that record; when it declines, only that one write is undone. So with several changes waiting at once, a decline doesn't wipe out the others. Answers that arrive late are ignored, for example a checklist that finishes loading after you've picked another card. Leaving a page throws it away, so it loads fresh next time.
+
+Things I was unsure about:
+- **No reloads after a write.** The app never reloads the columns, checklist or archive after a change. The tests allow either way, but it won't pick up other people's edits until the page is opened again.
+- **Cards still being added.** They always sit at the bottom of To do and don't count when working out move positions, so the index sent to the server matches what it actually has.
+- **Columns that haven't loaded.** Moving a card into a column that is still loading or failed is blocked; the brief doesn't cover this.
+- **Unexplained 404.** The test run logged one 404 for a missing resource. I didn't track down what it was.

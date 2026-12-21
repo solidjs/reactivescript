@@ -113,3 +113,8 @@ and the folder as its workspace, then grade with `sh harness/grade.sh <dir>`. Us
 Defects are comparable across harnesses; cost needs that harness's own token count (`cost.mjs` reads Claude
 transcripts). The hidden tests and references are in this public repo: an outside run relies on the prompt's
 "don't look elsewhere" rule, so check its transcript.
+
+## One-handler authoring tasks
+
+[Microbenchmarks](micro/README.md) compare first attempts and one diagnostic-driven repair
+on four small changes. The reference interpreter scores them without a browser or an app build.
