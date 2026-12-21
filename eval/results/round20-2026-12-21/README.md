@@ -74,7 +74,11 @@ The four affected apps (opus-1/3/4/6) grade the same on the previous Solid main 
 - **"count" (opus-1 s13): probably an oracle false positive.**
   - Doing fails, so the detail shows its errored fallback ("can't be shown", B5), and a later select is held (B3).
   - The detail still shows card 4's checklist. The oracle can't tell which card is shown and checks the newly clicked card.
-- **Not yet traced:** opus-1 limit s8, opus-4 limit s12, opus-6 limit s5/s10/s15.
+- **Limit-fuzz seeds:** each was cut down to 8 or 9 steps (`repro/rx-opus-*-limit*.trail`), and none needs the Doing limit or the second user.
+  - Each one selects a card while an earlier action's re-asks or a failed fetch are out, and then checks the detail.
+  - opus-6 L10 ("two views": the detail shows an empty title, "#", in Doing) has the #5514 shape.
+  - opus-4 L12 and opus-1 L8 ("count") have the held-detail shape of opus-1 s13.
+  - All are to be rechecked once #5514 is fixed. opus-6 L5 and L15 are not cut down yet.
 
 ### desk9 rx Opus
 

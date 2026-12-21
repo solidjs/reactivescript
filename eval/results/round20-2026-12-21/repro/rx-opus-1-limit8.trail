@@ -1,0 +1,9 @@
+land fetchCards:doing
+fail fetchCards:done
+select #4
+land fetchChecklist:4
+land fetchCards:todo
+toggle 0
+land toggleItem:4,41,true
+archive #4
+select #2

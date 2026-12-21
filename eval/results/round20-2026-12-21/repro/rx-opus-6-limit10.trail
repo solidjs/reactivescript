@@ -1,0 +1,8 @@
+land fetchCards:todo
+down #1
+up #1
+land fetchCards:doing
+land moveCard:1,todo,0
+land fetchCards:doing
+select #4
+land fetchChecklist:4
