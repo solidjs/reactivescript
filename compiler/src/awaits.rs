@@ -2,7 +2,8 @@
 //! which the equation reaches it (E-11: an arm not selected is not demanded, so its flight is not asked). The compiler
 //! hoists each into its own async node, asked only while its guards hold; the equation reads it where the `await` was.
 
-use crate::ast::{Expr, ExprKind, Markup, MarkupKind};
+use crate::ast::{Expr, ExprKind, Markup, MarkupKind, Stmt, StmtKind};
+use indexmap::IndexSet;
 use crate::check::{children, Node};
 
 #[derive(Clone, Copy)]
@@ -169,4 +170,110 @@ fn has_await(x: &Expr) -> bool {
     }
     go(Node::E(x), &mut hit);
     hit
+}
+
+/// AC-1i (#126). Mark each owned initializer and its direct await operands by
+/// AST identity, just as ref/src/awaits.ts does. A sibling block can reuse
+/// the same name without sharing either the reads or the escapes.
+pub fn held_answers(body: &[Stmt]) -> std::collections::HashSet<*const Expr> {
+    use crate::check::{free_names, free_names_stmts};
+    use std::collections::{HashMap, HashSet};
+    struct Binding<'a> {
+        init: &'a Expr,
+        reads: Vec<&'a Expr>,
+        escapes: bool,
+    }
+    fn block<'a>(ss: &'a [Stmt], outer: &HashMap<&'a str, usize>, shadow: Option<&str>, bindings: &mut Vec<Binding<'a>>) {
+        let mut env = outer.clone();
+        if let Some(n) = shadow {
+            env.remove(n);
+        }
+        for s in ss {
+            let mut uses = IndexSet::new();
+            let empty = HashSet::new();
+            match &s.k {
+                StmtKind::Sif { c, t, f } => {
+                    free_names(c, &empty, &mut uses);
+                    block(t, &env, None, bindings);
+                    block(f, &env, None, bindings);
+                }
+                StmtKind::Try { body, handler, catch_name, fin, .. } => {
+                    block(body, &env, None, bindings);
+                    if let Some(h) = handler {
+                        block(h, &env, catch_name.as_deref(), bindings);
+                    }
+                    if let Some(f) = fin {
+                        block(f, &env, None, bindings);
+                    }
+                }
+                StmtKind::Let { e, .. } | StmtKind::Expr(e) => {
+                    let top = if let ExprKind::Catch { e, .. } = &e.k { &**e } else { e };
+                    match &top.k {
+                        ExprKind::Await { e: x, init, .. } if matches!(x.k, ExprKind::Id(_)) => {
+                            if let ExprKind::Id(name) = &x.k {
+                                if let Some(&i) = env.get(name.as_str()) {
+                                    bindings[i].reads.push(x);
+                                }
+                            }
+                            if let Some(init) = init {
+                                free_names(init, &empty, &mut uses);
+                            }
+                            if let ExprKind::Catch { name, alt, .. } = &e.k {
+                                free_names(alt, &name.iter().cloned().collect(), &mut uses);
+                            }
+                        }
+                        _ => free_names(e, &empty, &mut uses),
+                    }
+                }
+                _ => free_names_stmts(std::slice::from_ref(s), &empty, &mut uses),
+            }
+            for n in uses {
+                if let Some(&i) = env.get(n.as_str()) {
+                    bindings[i].escapes = true;
+                }
+            }
+            if let StmtKind::Let { name, e, .. } = &s.k {
+                let top = if let ExprKind::Catch { e, .. } = &e.k { &**e } else { e };
+                if matches!(top.k, ExprKind::Await { .. }) {
+                    env.remove(name.as_str());
+                } else {
+                    env.insert(name, bindings.len());
+                    bindings.push(Binding { init: e, reads: vec![], escapes: false });
+                }
+            }
+        }
+    }
+    let mut bindings = vec![];
+    block(body, &HashMap::new(), None, &mut bindings);
+    let mut sites = HashSet::new();
+    for b in bindings {
+        if !b.escapes && !b.reads.is_empty() {
+            sites.insert(std::ptr::from_ref(b.init));
+            sites.extend(b.reads.into_iter().map(std::ptr::from_ref));
+        }
+    }
+    sites
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn held_sites_are_local_to_a_binding() {
+        for (src, count) in [
+            (r#"if (ok) { let b = fetch("A"); await b } else { let b = fetch("B"); await b }"#, 4),
+            (r#"if (ok) { let b = fetch("A"); await b } else { let b = fetch("B"); log(b); await b }"#, 2),
+            (r#"let b = fetch("A"); if (ok) { await b } else { await b }"#, 3),
+            (r#"let b = fetch("A"); let f = () => b; await b"#, 0),
+            (r#"let b = fetch("A"); let f = b => b; await b"#, 2),
+            (r#"let b = fetch("A"); let x = await b catch (b) => b"#, 2),
+            (r#"let b = fetch("A"); let x = await b catch (e) => b"#, 0),
+            (r#"let b = fetch("A"); try { await b } catch (b) { log(b) }"#, 2),
+            (r#"let b = fetch("A"); if (ok) { let b = fetch("B"); log(b) }; await b"#, 2),
+            (r#"let b = fetch("A"); action { await b }"#, 0),
+        ] {
+            let body = crate::parse::parse_stmts(src).unwrap();
+            assert_eq!(held_answers(&body).len(), count, "{src}");
+        }
+    }
 }

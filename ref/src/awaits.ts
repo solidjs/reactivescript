@@ -2,7 +2,8 @@
 // equation that are not its result, each with the conditions under which the equation reaches it (E-11: an arm not selected is
 // not demanded, so its flight is not asked). The oracle and the compiler hoist each into its own async node, asked only while
 // its guards hold; the equation reads that node where the `await` was.
-import type { Expr, Markup } from "./ast.ts";
+import { freeNames, freeNamesStmts } from "./check.ts";
+import type { Expr, Markup, Stmt } from "./ast.ts";
 
 export type Guard = { e: Expr; neg?: boolean; nullish?: boolean };
 export type Hoisted = { node: Extract<Expr, { k: "await" }>; guards: Guard[] };
@@ -80,4 +81,56 @@ export function innerCatches(root: Expr): HoistedCatch[] {
   };
   walk(root, true, []);
   return out;
+}
+
+/** AC-1i (#126). Match by binding, not spelling. Mark the initializer to own
+ *  and each await operand to consume. An ordinary read disqualifies only
+ *  the binding visible there, including a capture by another action. */
+export function heldAnswers(body: Stmt[]): Set<Expr> {
+  type Binding = { init: Expr; reads: Expr[]; escapes: boolean };
+  const bindings: Binding[] = [];
+  function block(ss: Stmt[], outer: Map<string, Binding>, shadow?: string) {
+    const env = new Map(outer);
+    if (shadow) env.delete(shadow);
+    for (const s of ss) {
+      const uses = new Set<string>();
+      if (s.k === "sif") {
+        freeNames(s.c, new Set(), uses);
+        block(s.t, env);
+        block(s.f, env);
+      } else if (s.k === "try") {
+        block(s.body, env);
+        if (s.handler) block(s.handler, env, s.catchName);
+        if (s.fin) block(s.fin, env);
+      } else {
+        const top = s.k === "let" || s.k === "expr" ? s.e : null;
+        const a = top?.k === "catch" ? top.e : top;
+        if (a?.k === "await" && a.e.k === "id") {
+          env.get(a.e.name)?.reads.push(a.e);
+          if (a.init) freeNames(a.init, new Set(), uses);
+          if (top?.k === "catch") freeNames(top.alt, new Set(top.name ? [top.name] : []), uses);
+        } else freeNamesStmts([s], new Set(), uses);
+      }
+      for (const name of uses) {
+        const b = env.get(name);
+        if (b) b.escapes = true;
+      }
+      if (s.k === "let") {
+        const top = s.e.k === "catch" ? s.e.e : s.e;
+        if (top.k === "await") env.delete(s.name);
+        else {
+          const b: Binding = { init: s.e, reads: [], escapes: false };
+          bindings.push(b);
+          env.set(s.name, b);
+        }
+      }
+    }
+  }
+  block(body, new Map());
+  const sites = new Set<Expr>();
+  for (const b of bindings) if (!b.escapes && b.reads.length) {
+    sites.add(b.init);
+    for (const read of b.reads) sites.add(read);
+  }
+  return sites;
 }

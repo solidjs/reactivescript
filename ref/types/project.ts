@@ -250,7 +250,9 @@ class Proj {
       case "lit": return J(e.v);
       case "id": if (BUILTINS.has(e.name) && !this.declared.has(e.name)) this.used.add(e.name); return e.name;
       case "pre": return e.name === self ? (e.init ? `__.pre(${go(e.init)})` : `__.pre<any>()`) : `__.pre<typeof ${e.name}>(${e.init ? go(e.init) : ""})`;
-      case "peek": case "latest": return go(e.e);
+      case "peek": return go(e.e);
+      // R-9: narrowing the held value must not narrow the committed source or its setter.
+      case "latest": return `__.typed(${go(e.e)})`;
       case "pending": return `__.pending(${go(e.e)})`;
       case "await": {
         if (imp) return `(await ${go(e.e)})`;

@@ -8,7 +8,7 @@ import type { ModuleSet } from "./modules.ts";
 import type { JsDecl, Shape } from "./parse.ts";
 import { misnested, misnestedInside, P_CLOSERS, P_SCOPE, EMPTY_SHAPE, type Shape } from "./content.ts";
 import { ModelBuilder, type Model, type RegionKind, type CompKind } from "./model.ts";
-import { actionWaits, inferredAction, runFindings, scalarType, triggerText, type Callee, type RunOpts } from "./infer.ts";
+import { stmtAwait, actionWaits, inferredAction, runFindings, scalarType, triggerText, type Callee, type RunOpts } from "./infer.ts";
 
 const BUILTINS = new Set(["len", "str", "map", "filter", "sum", "fail", "fetch", "every", "indexOf"]);   // the scenario prelude; all pure
 const isHandler = (attr: string) => /^on[A-Z:]/.test(attr);                                   // SC-4
@@ -140,7 +140,7 @@ export function freeNames(e: Expr, bound: Set<string>, out: Set<string>): void {
     case "catch": go(e.e); freeNames(e.alt, e.name ? new Set([...bound, e.name]) : bound, out); return;
   }
 }
-function freeNamesStmts(ss: Stmt[], bound0: Set<string>, out: Set<string>): void {
+export function freeNamesStmts(ss: Stmt[], bound0: Set<string>, out: Set<string>): void {
   const bound = new Set(bound0);
   for (const s of ss) {
     const go = (x: Expr) => freeNames(x, bound, out);
@@ -182,6 +182,29 @@ function subExprs(e: Expr): Expr[] {
   }
   return out;
 }
+// AC-1j. Both writes must be in the same statement list. An early exit can
+// commit the first write, so only follow straight-line work and caught waits.
+function heldPair(body: Stmt[], first: Stmt, last: Stmt): boolean {
+  const i = body.indexOf(first);
+  if (i < 0) return body.some(s => s.k === "sif" && (heldPair(s.t, first, last) || heldPair(s.f, first, last)));
+  const j = body.indexOf(last, i + 1);
+  if (j < 0) return false;
+  const plain = (e: Expr): boolean => {
+    if (e.k === "await" || e.k === "throw" || e.k === "draft" || e.k === "serverfn" || (e.k === "fn" && e.stmts)) return false;
+    if (e.k === "call" && e.f.k === "id" && e.f.name === "fail") return false;
+    return subExprs(e).every(plain);
+  };
+  const fallsThrough = (s: Stmt): boolean => {
+    if (s.k === "sif") return plain(s.c) && s.t.every(fallsThrough) && s.f.every(fallsThrough);
+    if (s.k === "write" || s.k === "optimistic") return !s.target.path.length && plain(s.e);
+    if (s.k !== "expr" && s.k !== "let") return false;
+    const e = s.e;
+    return e.k === "catch" && !e.classes && e.e.k === "await" ? plain(e.e.e) && plain(e.alt) : plain(e);
+  };
+  const middle = body.slice(i + 1, j);
+  return middle.some(stmtAwait) && middle.every(fallsThrough);
+}
+
 const mapsIntoRecords = (e: Expr): boolean => {                         // `map(xs, x => ({…}))` / `xs.map(x => ({…}))`
   if (e.k !== "call") return false;
   const fnArg = e.f.k === "id" && e.f.name === "map" ? e.args[1] : e.f.k === "member" && e.f.p === "map" ? e.args[0] : undefined;
@@ -212,6 +235,13 @@ export type ExportSig =
 export type ModSig = { file: string; exports: Map<string, ExportSig> };
 type Opts = { sigs?: Map<string, ModSig>; file?: string; declarations?: Map<string, JsDecl[]> };
 
+/** AC-4: an equation's own expression awaits (a call it makes awaits, not a name it reads) */
+const ownAwait = (e: Expr): boolean => {
+  if (e.k === "fn" || e.k === "serverfn" || e.k === "peek") return false;
+  if (e.k === "await") return true;
+  return subExprs(e).some(ownAwait);
+};
+
 export function check(p: Program, opts: Opts = {}): Diagnostic[] { const c = new Checker(opts); c.run(p); return c.diags; }
 export function checkWithSignature(p: Program, opts: Opts = {}): { diags: Diagnostic[]; sig: ModSig; model: Model } { const c = new Checker(opts); c.run(p); return { diags: c.diags, sig: c.signature(p), model: c.model.build(opts.file ?? "main.rx") }; }
 /** CN-4b / MO-3: check every module of a program, dependencies first, each against its imports' signatures only. */
@@ -237,6 +267,7 @@ class Checker {
   private loadOns: { region: Region; e: Expr; env: Env; line: number }[] = [];
   private effectIns: { region: Region; e: Expr; env: Env; line: number }[] = [];
   private apps: { comp: Region; site: Region; line: number; tag: string; args: { field: string; e: Expr; env: Env }[]; passed: { field: string; e: Expr; env: Env }[] }[] = [];   // passed: every attribute, handlers too (O-3)
+  private literalWrites = new Map<Sym, { seed: unknown; writes: Stmt[] }>();
   private actions: { name: string; body: Stmt[]; env: Env; line: number }[] = [];
   private scalarAliases = new Set<string>();
   private handlers: { attrs: { name: string; e: Expr }[]; kids: Markup[]; h: Expr; env: Env; region: Region; line: number; what: string }[] = [];   // AC-3a: element handlers, by where they are
@@ -267,7 +298,43 @@ class Checker {
     this.retained();
     this.resolveTree();
     this.loadingOnOutside();
+    this.heldTransientReads();
     this.guessWhileLoading();
+  }
+
+  // AC-1j. Check the consumer, after all writers (including guesses) have resolved.
+  private heldTransientReads() {
+    const hidden = new Set<Sym>();
+    for (const [sym, { seed, writes }] of this.literalWrites) {
+      if (writes.length !== 2) continue;
+      const [a, b] = writes;
+      if (a.k !== "write" || b.k !== "write" || a.target.path.length || b.target.path.length) continue;
+      if (a.e.k !== "lit" || b.e.k !== "lit" || a.e.v === seed || b.e.v !== seed) continue;
+      if (this.actions.some(act => heldPair(act.body, a, b))) hidden.add(sym);
+    }
+    if (!hidden.size) return;
+    for (const rd of this.readers) {
+      const bound: string[] = [];
+      const visit = (e: Expr): void => {
+        if (e.k === "latest" || e.k === "pending" || e.k === "peek" || e.k === "fn" || e.k === "serverfn" || e.k === "draft") return;
+        if (e.k === "catch" && e.name) {
+          visit(e.e);
+          bound.push(e.name);
+          visit(e.alt);
+          bound.pop();
+          return;
+        }
+        if (e.k === "id") {
+          if (bound.includes(e.name)) return;
+          const sym = rd.env.lookup(e.name);
+          if (sym && hidden.has(sym)) {
+            this.line = rd.line;
+            this.err("HELD_TRANSIENT_READ", "AC-1j", `This read of \`${e.name}\` sees its committed value. The action holds the change across an await and restores the initial value before it lands. To show the held value, read \`latest ${e.name}\`. For a busy indicator, use \`pending? ${e.name}\`.`);
+          }
+        } else subExprs(e).forEach(visit);
+      };
+      visit(rd.e);
+    }
   }
 
   // ---- AC-3a: a guess a click can make while its value loads a new question ----
@@ -302,6 +369,17 @@ class Checker {
         if (x.k === "fn" || x.k === "serverfn" || x.k === "peek") return false;
         if (x.k === "await") return true;
         if (x.k === "id") { const u = env.lookup(x.name); return !!u && u !== t && (u.kind === "eq" || u.kind === "source") && awaits(u, busy); }
+        return subExprs(x).some(go);
+      };
+      return go(t.expr);
+    };
+    // its own question awaits with no first paint: before the first answer it has no value to guess over (Solid's dev
+    // build throws OPTIMISTIC_WRITE_BEFORE_LOAD), whatever the click reads
+    const unpainted = (t: Sym) => {
+      if (!t.expr) return false;
+      const go = (x: Expr): boolean => {
+        if (x.k === "fn" || x.k === "serverfn" || x.k === "peek") return false;
+        if (x.k === "await" && !x.init) return true;
         return subExprs(x).some(go);
       };
       return go(t.expr);
@@ -361,12 +439,13 @@ class Checker {
             const tn = (n as Extract<Stmt, { k: "optimistic" }>).target.name;
             const t = b.env.lookup(tn);
             if (t && !seen.has(t) && (seen.add(t), true)
-              && awaits(t, new Set()) && asksAbout(t, inputs)
+              && awaits(t, new Set()) && (asksAbout(t, inputs) || unpainted(t))
               && !disabledOn(hr.attrs, hr.env, t)
               && !(submits.length > 0 && submits.every(at => disabledOn(at, hr.env, t)))
               && !heldBy(hr.region, t)) {
               this.line = hr.line;
-              this.err("GUESS_WHILE_LOADING", "AC-3a", `${hr.what} ${b.via ? `starts \`${b.via}\`, which can run` : "can run"} \`guess ${tn}\` while ${tn} is loading a new question (its question reads what the click reads): the guess composes on the previous answer, and the new answer replaces it, so the change disappears while it is out (D-34) — put the element inside the \`loading\` region whose content reads ${tn}, or give it \`disabled={pending? ${tn}}\`, or keep the pending change in a source of its own until it lands`);
+              const first = !asksAbout(t, inputs);
+              this.err("GUESS_WHILE_LOADING", "AC-3a", `${hr.what} ${b.via ? `starts \`${b.via}\`, which can run` : "can run"} \`guess ${tn}\` ${first ? `before ${tn}'s first answer (its question awaits with no first paint): there is no value to guess over yet, and Solid's dev build throws OPTIMISTIC_WRITE_BEFORE_LOAD` : `while ${tn} is loading a new question (its question reads what the click reads): the guess composes on the previous answer, and the new answer replaces it, so the change disappears while it is out (D-34)`} — put the element inside the \`loading\` region whose content reads ${tn}, or give it \`disabled={pending? ${tn}}\`, or keep the pending change in a source of its own until it lands`);
             }
           }
           st.push(...kidsOf(n));
@@ -494,6 +573,7 @@ class Checker {
       if (shadowed && this.importSyms.has(shadowed)) this.err("SHADOWED_IMPORT", "MO-1d", `${d.name} shadows the imported ${d.name}: rename one (\`import { ${d.name} as … }\`)`);
       const sym: Sym = { kind: d.k === "fn" ? "fn" : d.k === "component" ? "comp" : d.k === "action" ? "action" : d.k === "server" ? "server" : d.k === "source" ? "source" : d.k === "error" ? "errclass" : "eq", name: d.name, region: env.region, line: d.line };
       if (d.k === "server") sym.params = d.params.map(name => ({ name, ref: false }));
+      if (d.k === "source" && !d.question && d.init.k === "lit" && env.region.isComponentRoot) this.literalWrites.set(sym, { seed: d.init.v, writes: [] });
       if (d.k === "source") sym.question = !!d.question;
       if (d.k === "action") { sym.io = true; sym.arity = d.params.length; sym.waits = actionWaits(d.body); sym.actionDecl = d; sym.declEnv = env; }                 // R-io-2: an action is io; AC-1f: its parameters
       if (d.k === "fn") { sym.params = d.params; sym.instantiating = d.params.some(p => p.ref) || d.decls.length > 0; sym.fnDecl = d; sym.declEnv = env; }
@@ -1042,6 +1122,7 @@ class Checker {
           }
           else {
             target = this.resolve(s.target.name, env, ctx); this.model.write(target, s.k, s.target.path.length > 0);
+            if (target) this.literalWrites.get(target)?.writes.push(s);
             const guessable = s.k === "optimistic" && target?.kind === "eq" && !!target.eqDecl && !target.param && !target.imported;   // AC-3: a guess may sit over an equation (Solid's createOptimistic(fn)); it is not a write of the truth
             if (guessable && target!.eqDecl!.deferred) this.err("GUESS_ON_DEFERRED", "AC-3", `${s.target.name} is deferred: its value is a lagging copy (V-16), so nothing would confirm a guess on it — guess the equation it lags`);
             else if (guessable) {}
@@ -1059,7 +1140,7 @@ class Checker {
         case "refresh": case "affects": case "action": if (ctx.server) { this.err("SERVER_CAPTURE", "SF-3", `\`${s.k}${s.k === "action" ? " { … }" : ` ${(s as { name: string }).name}`}\` in a server function's body: it is the client's (do it in the action that awaited the call)`); break; }
           if (s.k === "action") { this.comp("action", env, { name: "(inline)" }, () => this.stmts(s.body, env, { scope: "imperative", inAction: true })); this.actions.push({ name: "(inline)", body: s.body, env, line: this.line }); this.runChecks(s.body, true, [], false, {}, env); break; }
           if (s.k === "affects") { const t = this.resolve(s.name, env, ctx); this.model.write(t, "affects"); if (t && !reactiveKinds.has(t.kind)) this.err("INVALID_AFFECTS_TARGET", "AC-5", `${s.name} is not reactive`); break; }
-          { const t = this.resolve(s.name, env, ctx); this.model.write(t, "refresh"); if (t && !(t.kind === "eq" || (t.kind === "source" && t.question))) this.err("INVALID_REFRESH_TARGET", "AC-4", `${s.name} has no question to re-ask`); break; }
+          { const t = this.resolve(s.name, env, ctx); this.model.write(t, "refresh"); if (t && !((t.kind === "eq" && (!t.eqDecl || ownAwait(t.eqDecl.e))) || (t.kind === "source" && t.question))) this.err("INVALID_REFRESH_TARGET", "AC-4", `${s.name} has no question to re-ask${t.kind === "eq" ? `: it awaits nothing itself, so refreshing it re-runs nothing — refresh the equation or source whose await it reads` : ""}`); break; }
         case "sif": this.expr(s.c, env, ctx); this.stmts(s.t, env, ctx); this.stmts(s.f, env, ctx); break;
         case "try": {
           this.stmts(s.body, env, ctx);

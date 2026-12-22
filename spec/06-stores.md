@@ -18,6 +18,16 @@ AC-1…AC-5 (S-store-1…5, S-solid-8/9/15/20/26/32…35/37). Optimistic path wr
   depends on `(o, k)`; a read of a reactive name depends on its root. Reaching
   `o` through `x` tracks every step. A shared object reached through two
   names notifies readers through either (S-region-3 instant 6).
+- **ST-2d (Identity through a store).** [taken by default 2026-12-21, #129;
+  solidjs/solid#5512] A record written into a store is held as the store's
+  own row, not as the object written: `==` between a row read from the store
+  and the object that was passed in is `false`, and the store never changes
+  that object. A row read from the store is the same row across writes into
+  its fields (`rows[0] == r` stays true for an `r` read from `rows`) until
+  the row itself is replaced or reconciled. Find a row you passed in by its
+  key (`filter(rows, x => x.id != r.id)`, S-region-7, S-region-7b), or keep
+  the row as read from the store. This is Solid's: a store proxy is stable
+  and compared as itself; `snapshot()` is a value, not an identity.
 - **ST-2a (Writes).** `x := v` replaces the root; E-6 per-path equality
   applies (an equal-by-paths value is a no-op and keeps the old identity).
   `x.a.b := v` mutates in place and notifies `(x.a, b)`; readers of `x`
@@ -324,6 +334,46 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   2 counters that 2 Opus probe apps bump to restart a page or a retry,
   where a second click before the first settles does nothing. It fires on
   no reference, no example and no declared action (S-infer-8, S-infer-9).
+- **AC-1i (An action owns the answers it holds).** [taken by default
+  2026-12-21, #126] In an action body (declared, inferred, or inline), a
+  binding `let b = e` that is not itself awaited and is used
+  only by statement-level `await b` (with or without `catch`) of the same
+  body is an answer the action holds. Each binding is checked in its lexical
+  scope. Two branches may both declare `b`, and passing one of those
+  answers to a function does not affect the other. JavaScript marks a promise's
+  rejection unhandled when no handler is attached by the time it rejects,
+  so two questions asked together and awaited one after the other (`let a =
+  ask("A"); let b = ask("B"); let x = await a catch …; let y = await b
+  catch …`) raised a global `unhandledrejection` whenever B failed while
+  the body waited on A, though `await b catch …` consumes it. The action
+  observes a held answer as it binds it, so its rejection is received where
+  it is awaited and nowhere else; a typed catch still passes other classes
+  on (R-f-6), and an `await b` with no catch rejects the body as before
+  (AC-7). When the body ends — its last statement, a `return`, or a throw —
+  without consuming a held answer, a rejection of that answer, already
+  landed or landing later, is reported (`reportError`, the browser's error
+  event), so an abandoned failure stays diagnosable. A binding used any
+  other way (passed on, stored, read in a closure) is plain JavaScript and
+  is not held. Nothing changes in Solid or at run time beyond the emitted
+  code (CP-4b `holds()`); the interpreter and the oracle model the same
+  (S-action-held-answers). Principle: failure belongs to its own section.
+- **AC-1j (A temporary value hidden by a hold).** A plain view read
+  of a component source is a compile error (`HELD_TRANSIENT_READ`) when
+  the source starts with a literal, its only two writes are plain writes
+  of a different literal and then the original literal, and the same
+  action holds them across a wait. The committed value seen here stays
+  at the seed on normal completion. A later run can still use
+  `latest busy` as a lock while the action waits (R-9). Report the read,
+  leaving that use legal. See S-held-transient.
+  The check follows the two statements in one block, including an
+  `if` branch. It requires a direct statement-level await between them
+  with a catch for every class. It skips conditional resets, other
+  writers, guesses on the source, and intervening explicit exits,
+  unhandled awaits, nested actions or try blocks. It checks direct
+  reads in view expressions, including conditions and attributes,
+  outside closures, snapshots and probes. It does not infer when a
+  reset should land. For instance, clearing an error on submit can
+  legitimately wait for the response or use `onFlush` to show now (EF-8).
 - **AC-2 (Not special).** An action is only a way to tie writes to async
   work; the hold is the thing (H-2). `refresh`, `affects` and probes behave
   the same inside and outside one.
@@ -385,6 +435,24 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   fired on the eval's own references (the rename and post buttons sat beside
   the detail's `loading` region) and on `examples/ai/feed.rx` (send while a
   new room loads); those now disable the control while it loads.
+  **First load** [taken by default 2026-12-21, Ryan asked for the check after
+  round 19]: the same holds, whatever the click reads, when `x`'s own
+  expression awaits with no first paint (`await f()`, not `await f() -> v`,
+  R-7): before its first answer there is no value to guess over, and Solid's
+  dev build throws at the guess (`OPTIMISTIC_WRITE_BEFORE_LOAD`). A value
+  with a first paint, or one that only reads such a value, is not judged by
+  this half. The handler's bodies include what a component's site binds to a
+  callback prop the handler calls (`props.f(…)`: an arrow, or an action
+  passed by name, and the actions those call); such an element is also
+  covered when the site sits inside a `loading` region and hands the child a
+  value that reads `x`, or when the element's `disabled`, or a `loading`
+  region around it in the child, reads a prop the site binds to a value that
+  reads `x`. Found by the AI eval: in round 19 the dev throw never reached
+  the agents, because no visible test clicks while a column loads; the
+  hidden tests and the fuzz did, in 8 of 13 traced Haiku board seeds. Over
+  139 eval apps it flags round 19 Haiku 2 and 5, round 15 Haiku board 1 and
+  5, and board probe 2 Opus 1 and 2, and no reference, desk9 app or round 19
+  Opus app.
 - **AC-4 (refresh).** `refresh x`, in imperative scope anywhere, re-asks
   `x`'s question (ST-5) or re-runs an `await` equation for the same inputs:
   quiet — `pending? x` stays `false`, `x` keeps showing its last answer
@@ -443,6 +511,7 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
 | `INVALID_REFRESH_TARGET`        | S   | AC-4: not a source with a question / await eq    |
 | `INVALID_AFFECTS_TARGET`        | S   | AC-5                                             |
 | `GUESS_OUTSIDE_HOLD` (new) | S   | AC-3: an apply block (never an action, AC-1b)    |
+| `HELD_TRANSIENT_READ` (new)     | S   | AC-1j: a view misses the temporary value         |
 | `HELD_WRITE` (new)              | S   | AC-1c: an early write in an inferred action      |
 | `STALE_OWN_READ` (new)          | S   | AC-1d: a read of the change's own write          |
 | `STALE_WRITE_BACK` (new)        | S   | AC-1e: a pre-`await` read written back after it  |

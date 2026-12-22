@@ -9,7 +9,10 @@ cleanup unregisters it when the input goes away. Both inputs mount in the
 same instant, so both register in the same instant: the writes are
 functional (`fields := f => [...f, row]`, W-6) and compose — with plain
 value writes the second would overwrite the first and one input would be
-lost. Storing a value is not an escape (O-3 is about closures capturing
+lost. Each field's row carries its key (`id`), and `remove` finds it by
+that key: the row the store holds is the store's (a proxy over the record
+the field passed in), not that record, so `x != r` would match nothing
+(ST-2d, #129). Storing a value is not an escape (O-3 is about closures capturing
 region-local names); re-registration on change is the effect re-running.
 The form owns `rows`, so only the form writes it (O-4): it provides
 actions that say what a field may do, add itself and remove itself,
@@ -19,12 +22,12 @@ RG-7c, and a field wrote `use fields := …` with any value it liked.)
 ## Program
 
 ```rx
-type Row = { ok: boolean }
+type Row = { id: number; ok: boolean }
 context fields: { add: (r: Row) => void; remove: (r: Row) => void }   // RG-7: declared; it carries the writes the form allows (O-4)
 component Form(props) {
   source rows := []
   action add(r) { rows := f => [...f, r] }
-  action remove(r) { rows := f => filter(f, x => x != r) }
+  action remove(r) { rows := f => filter(f, x => x.id != r.id) }
   provide fields = { add: add, remove: remove }
   valid = every(rows, f => f.ok)
   <div>{props.children} <p>{len(rows)} {valid ? "valid" : "invalid"}</p></div>
@@ -33,7 +36,7 @@ component Field(props) {
   ok = props.value != ""
   reg = use fields
   effect (ok) {
-    let row = { ok: $0 }
+    let row = { id: props.id, ok: $0 }
     reg.add(row)
     () => { reg.remove(row) }
   }
@@ -45,8 +48,8 @@ export default component App() {
   source name := ""
   source email := ""
   <Form>
-    <Field value={name} />
-    {if showEmail { <Field value={email} /> }}
+    <Field id={1} value={name} />
+    {if showEmail { <Field id={2} value={email} /> }}
   </Form>
 }
 ```

@@ -448,6 +448,42 @@ export default component App() {
 
 ## Actions, guesses and holds
 
+### HELD_TRANSIENT_READ
+
+An action can set a value, wait and restore it before the view sees any
+change (AC-1j). The guard below works because the next click reads
+`latest busy`. The label keeps reading the committed value, so it stays
+idle. Read `latest busy` to show the held value, or use `pending? busy`
+when the question is whether the change is still outstanding.
+
+```rx before
+export default component App() {
+  source busy := false
+  action save() {
+    if (latest busy == false) {
+      busy := true
+      let r = await fetch("save") catch (e) => ""
+      busy := false
+    }
+  }
+  <button onClick={() => { save() }}>{busy ? "saving" : "idle"}</button>
+}
+```
+
+```rx after
+export default component App() {
+  source busy := false
+  action save() {
+    if (latest busy == false) {
+      busy := true
+      let r = await fetch("save") catch (e) => ""
+      busy := false
+    }
+  }
+  <button onClick={() => { save() }}>{latest busy ? "saving" : "idle"}</button>
+}
+```
+
 ### HELD_WRITE
 
 A handler that writes and awaits is an action (AC-1b), and an action's writes land when its body ends (AC-1). So a
@@ -559,8 +595,9 @@ export default component App() {
 
 ### INVALID_REFRESH_TARGET
 
-`refresh x` re-asks `x`'s question (AC-4), so `x` is an equation that awaits or a source declared with `=`. A source
-seeded with `:=` has nothing to re-ask: write it instead.
+`refresh x` re-asks `x`'s question (AC-4), so `x` is an equation whose own expression awaits or a source declared with
+`=`. A source seeded with `:=` has nothing to re-ask: write it instead. An equation that only reads another one
+(`detail = fetched`) has nothing to re-ask either: refresh the one that awaits (`refresh fetched`).
 
 ```rx before
 export default component App() {
@@ -969,12 +1006,17 @@ user's change disappears while its action is out. Put the element inside the val
 `disabled={pending? x}`, or keep the pending change in a source of its own until it lands. Solid warns
 `OPTIMISTIC_WRITE_WHILE_LOADING` at run time for the same case.
 
-Neither cover holds when the selection changes while a guess on `x` is out. That change joins the guess's hold
-(H-11), so a `loading on(sel)` region keeps its content (H-6), and `pending? x` read in that region's markup is
-`false` on Solid today although the rule says `true` (05 DV-22): the control stays enabled and a second click guesses
-on the old answer. The check accepts it, since the element is covered. Test the verdict in the handler too, where it
-reads `true` (R-12): `onClick={() => { if (!(pending? x)) { flip(it.id) } }}`, or keep the pending change in a source
-of its own.
+The check also fires before a value's first answer, whatever the click reads, when the value's own `await` has no first
+paint (`cards = await fetchCards()`, not `await fetchCards() -> null`): there is nothing to guess over yet, and Solid's
+dev build throws `OPTIMISTIC_WRITE_BEFORE_LOAD` at the guess, but only if something clicks while it loads. It follows a
+callback prop too: a child's `onClick={() => { props.onMove(…) }}` runs what each parent binds to `onMove`. Cover the
+element the same ways: inside a `loading` region whose content reads the value (in the child: one that reads the prop
+the parent binds to it), `disabled` reading it, or give the await a first paint and disable the control until the value
+is there.
+
+When the selection changes while a guess on `x` is out, that change joins the guess's hold (H-11), so a `loading
+on(sel)` region keeps its content (H-6). `pending? x` read in that region's markup is `true` there (05 DV-22, built in
+Solid 2.0.6), so `disabled={pending? x}` keeps the control disabled until the hold commits.
 
 ```rx before
 export default component App() {
