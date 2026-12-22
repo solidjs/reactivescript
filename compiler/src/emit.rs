@@ -563,8 +563,13 @@ impl<'p> Gen<'p> {
             // a component's view (or the program's) has its own scope; a branch keeps its view's
             self.style_hash = self.style(view)?;
         }
+        // RG-7b: a component's provisions are its own: on the server, where a component makes no owner, its body runs in one
+        let own = exports_tail.is_none() && decls.iter().any(|d| matches!(d, Decl::Provide { .. }));
         let r = self.block0(decls, view, env, exports_tail);
         self.style_hash = prev;
+        if own {
+            return Ok(vec![S::Return(Some(rtc("own", vec![arrow_block(vec![], r?, false)])))]);
+        }
         r
     }
     fn tsrx_file(&self) -> String {
