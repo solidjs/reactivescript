@@ -189,7 +189,11 @@ class Gen {
     const pad = " ".repeat(ind * 2);
     const prevHash = this.styleHash;
     if (styleRoot) this.styleHash = this.style(view);   // a component's view (or the program's) has its own scope; a branch keeps its view's
-    try { return this.block0(decls, view, env, ind, exportsTail); } finally { this.styleHash = prevHash; }
+    try {
+      // RG-7b: a component's provisions are its own: on the server, where a component makes no owner, its body runs in one
+      if (exportsTail === undefined && decls.some(d => d.k === "provide")) return `${pad}return __rt.own(() => {\n${this.block0(decls, view, env, ind + 1)}\n${pad}});`;
+      return this.block0(decls, view, env, ind, exportsTail);
+    } finally { this.styleHash = prevHash; }
   }
   /** 07 §6b: a view's <style> through TSRX's engine (Solid's compiler): the view's elements as a TSRX fragment — HTML
    *  elements with their static attributes, components with the children passed to them, and every region (a branch, a

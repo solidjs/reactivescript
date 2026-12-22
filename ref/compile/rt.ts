@@ -322,6 +322,7 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
     /** `context x: T = d` (RG-7): the declaration is the identity (a sentinel default: absence is ours to decide); `d` is
      *  evaluated once, owned where it is declared — created now, so it takes its id there on both sides (SV-3). */
     context(name: string, dflt: (() => unknown) | null): Ctx { return { name, ctx: createContext<Entry | undefined>(NO_PROVISION, name), dflt, owner: getOwner(), dv: dflt ? { get: createMemo(dflt as any) as Acc } : null }; },
+    own: <T>(f: () => T): T => f(),                                        // RG-7b: the server's (rt-server.ts)
     provide(c: Ctx, e: Entry) { setContext(c.ctx, e); },
     use(c: Ctx, owner: ReturnType<typeof getOwner>): Entry {
       const e = getContext(c.ctx, owner ?? undefined); if (e && e !== NO_PROVISION) return e;

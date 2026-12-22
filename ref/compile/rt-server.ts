@@ -10,7 +10,7 @@ import { holds, reportLine } from "./holds.ts";
 import { Portal as WebPortal } from "@solidjs/web";
 import { getObserver } from "solid-js";
 import { provideRequestEvent } from "@solidjs/web/storage";
-import { Show, For, Loading, Errored, createComponent, dynamicComponent, createSignal, createMemo, createEffect, createOptimistic, createOptimisticStore, createStore, createProjection, createDeferred, untrack, latest, isPending, deep, NotReadyError, getOwner, runWithOwner, getNextChildId, runInServerComponentScope, omit } from "solid-js";
+import { Show, For, Loading, Errored, createComponent, dynamicComponent, createSignal, createMemo, createEffect, createOptimistic, createOptimisticStore, createStore, createProjection, createDeferred, untrack, latest, isPending, deep, NotReadyError, getOwner, createOwner, runWithOwner, getNextChildId, runInServerComponentScope, omit } from "solid-js";
 import { escape, renderToStream, markSafeError, generateHydrationScript } from "@solidjs/web";
 import { $PROXY } from "@solidjs/signals";
 
@@ -221,6 +221,9 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
     // ---- context (RG-7): the server build's owner context, keyed by the declaration ----
     owner: () => getOwner(),
     context(name: string, dflt: (() => unknown) | null): Ctx { return { name, id: Symbol(name), dflt, owner: getOwner(), dv: dflt ? { get: createMemo(dflt as any) as Acc } : null }; },
+    /** RG-7b: a component that provides runs in an owner of its own (transparent: hydration keys are its parent's), so its
+     *  provision is not its siblings' — the server build calls a component as a plain function, in its parent's owner. */
+    own: <T>(f: () => T): T => runWithOwner(createOwner({ transparent: true }), f),
     provide(c: Ctx, e: Entry) { const o = getOwner() as any; o._context = { ...o._context, [c.id]: e }; },
     use(c: Ctx, owner: Owner): Entry {
       const e = ((owner ?? getOwner()) as any)?._context?.[c.id]; if (e) return e;
