@@ -12,15 +12,16 @@ an "optional" `guess err := ""`, in place of `onFlush(() => { err := "" })`.
 
 - Cause: the 8 apps wrote the plain clear and left the guess out (one kept it for one error only). A plain clear lands when
   the action ends, so the old error stays up until the server answers; both briefs ask for it to go at the start.
-  Round 20's failing apps had made the same mistake.
+  Three of round 20's four failing apps had made the same mistake (the fourth was unfinished).
 - `swap/G-*`: the same apps with `guess err := ""` added after each clear and nothing else changed (not run on the
   unfinished board haiku-5). All of these failures go.
 - No app had the opposite fault, a guess without the plain clear (the old error would come back after a save that worked).
 - `swap/A-*`: board Opus 1, 4 and 6 have fuzz holes and use the guess. With `onFlush` clears instead the same seeds find
   the same holes, so the guess does not cause them.
 - Not comparable on the totals: round 20's Opus runs were Opus 5.5, these are a newer Opus. Haiku is the same model.
-- desk9 Opus 3 and 6 (7 defects each) and part of 5: 15 failures in all are an app that says "loading" for the new list or
-  issue until the write out ends. They clear with `onFlush`. A labelled hold, which the hold probes do not recognise.
+- desk9 Opus 3 and 6 (7 defects each) and two tests of 5: the app says "loading" for the new list or issue until the write
+  out ends (read from app 3's messages and the same code in 5 and 6). They clear with `onFlush`. A labelled hold, which the
+  hold probes do not recognise.
 - board haiku-5 ran out of test runs unfinished (84). Its first run had seen the project chat about this advice, so it was
   thrown away and rerun (`apps/tainted-board-rx-haiku-5`).
 - Open: desk9 Opus 5 reported the page running out of memory on two overlapping renames before its last edit; desk9 Opus 2
