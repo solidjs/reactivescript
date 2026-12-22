@@ -1,0 +1,5 @@
+== hidden
+✗ base: a failing list leaves the detail alone
+76/77 passed
+== overlap
+38/38 passed
