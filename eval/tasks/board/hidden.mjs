@@ -144,7 +144,7 @@ export default withServer([
   // adding
   { name: "add-card with an empty input adds nothing", async run(app) {
     await loaded(app);
-    await app.click("add-card");
+    await app.clickIfEnabled("add-card");
     await app.colRows("todo", TODO_ROWS);
     await app.noneInAir("addCard");
   } },
@@ -209,7 +209,7 @@ export default withServer([
   } },
   { name: "rename with an empty title-input asks nothing", async run(app) {
     await selected(app, 2);
-    await app.click("rename");
+    await app.clickIfEnabled("rename");
     await app.noneInAir("renameCard");
   } },
   { name: "the rename error is cleared when another card is selected", async run(app) {
@@ -301,7 +301,7 @@ export default withServer([
   } },
   { name: "add-item with an empty input adds nothing", async run(app) {
     await withChecklist(app);
-    await app.click("add-item");
+    await app.clickIfEnabled("add-item");
     await app.rows("item", L2_ROWS);
     await app.noneInAir("addItem");
   } },

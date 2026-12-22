@@ -1,0 +1,3 @@
+== hidden
+✗ the new-card input starts empty when the board opens again
+44/45 passed

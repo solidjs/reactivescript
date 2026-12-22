@@ -48,6 +48,8 @@ export async function runTest(browser, url, test) {
     async type(id, value) { await page.locator(sel(id)).first().fill(value); await settle(); },
     async value(id) { await settle(); return page.locator(sel(id)).first().inputValue(); },
     async click(id, nth = 0) { await page.locator(sel(id)).nth(nth).click(); await settle(); },
+    /** click unless the button is disabled (a disabled button is a valid way to do nothing) */
+    async clickIfEnabled(id, nth = 0) { await settle(); const l = page.locator(sel(id)).nth(nth); if (await l.count() && await l.isDisabled()) return; await l.click(); await settle(); },
     async clickText(id, text) { await page.locator(sel(id), { hasText: text }).first().click(); await settle(); },
     async items(id) { await settle(); return (await page.locator(sel(id)).allTextContents()).map(norm); },
     async pending() { return page.evaluate(() => globalThis.__flights.pending()); },

@@ -1,0 +1,15 @@
+== hidden
+45/45 passed
+== overlap
+26/26 passed
+== fuzz
+board-react-opus-2: 2/20 seeds found a hole
+  seed 12 step 29: card count: card "#3 Review PR · 2/4", server 2/3 with 0 toggle(s) and 0 item add(s) of it in the air
+    land fetchCards:todo ; select #1 ; tab archive ; tab board ; land fetchCards:todo ; down #1 ; add Delta 1 ; land fetchCards:done ; land fetchArchived: ; fail fetchChecklist:1 ; land fetchCards:doing ; land addCard:todo,Delta 1 ; land moveCard:1,todo,1 ; land fetchCards:todo ; select #2 ; add Alpha 2 ; land addCard:todo,Alpha 2 ; land fetchChecklist:2 ; select #4 ; land fetchCards:todo ; fail f
+  seed 18 step 10: duplicate card: #4 shows in done and done
+    land fetchCards:doing ; land fetchCards:done ; select #3 ; right #4 ; land fetchChecklist:3 ; land moveCard:4,done,1 ; add Alpha 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; down #5 ; land fetchCards:done
+== limit
+3/3 passed
+== fuzz limit
+board-react-opus-2: 0/20 seeds found a hole
+  (the server's Doing limit declined 3 move(s))

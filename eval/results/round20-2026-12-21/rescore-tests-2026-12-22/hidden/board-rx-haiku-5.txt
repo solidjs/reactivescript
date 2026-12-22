@@ -1,0 +1,6 @@
+== hidden
+✗ the move error is cleared when the next move starts
+✗ the add error is cleared when the next add starts
+✗ the rename error is cleared when the next rename starts
+✗ the item error is cleared when the next item action starts
+41/45 passed

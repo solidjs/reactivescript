@@ -1,0 +1,5 @@
+== hidden
+✗ a move error stays when another move is accepted
+✗ two adds show both, each taking its own id
+✗ the item error is cleared when the next item action starts
+42/45 passed

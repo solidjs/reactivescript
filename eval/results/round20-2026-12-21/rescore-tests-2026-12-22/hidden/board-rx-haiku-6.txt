@@ -1,0 +1,9 @@
+== hidden
+✗ the new-card input starts empty when the board opens again
+✗ a heading counts only once its column has loaded
+✗ a column's retry shows loading, then the cards
+✗ the move error is cleared when the next move starts
+✗ the add error is cleared when the next add starts
+✗ the rename error is cleared when the next rename starts
+✗ the item error is cleared when the next item action starts
+38/45 passed

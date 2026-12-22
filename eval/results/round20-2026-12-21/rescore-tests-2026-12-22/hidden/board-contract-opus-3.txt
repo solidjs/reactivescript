@@ -1,0 +1,4 @@
+== hidden
+✗ a move error stays when another move is accepted
+✗ two adds show both, each taking its own id
+43/45 passed
