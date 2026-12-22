@@ -10,7 +10,7 @@
 
 **Bug.** The detail shows "#2 Fix login" with "0 items", the value for no selection. It should show the `Loading` fallback.
 
-**Builds.** Fails on main 3f719984f, in both the dev and the prod build. It also fails on 889e7688c, ec9719273 and 3ac4e7b61, so it isn't a recent regression.
+**Builds.** Fails on main ffca28f3e, in both the dev and the prod build. It also fails on 3f719984f, 889e7688c, ec9719273 and 3ac4e7b61, so it isn't a recent regression.
 
 **Conditions.** It passes without any one of the three actions, without clearing the selection first, or without the inner `<Show>`.
 

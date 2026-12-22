@@ -13,7 +13,8 @@ References 0 / 0. board-rx-haiku-3 is unfinished; without it board Haiku is 2.40
 
 - haiku-5 limit seed 4 (#5532) is gone.
 - board-rx-opus-1 limit seed 12 is new: a regression from #5533, filed as solidjs/solid#5543.
-- board-rx-opus-3 limit seed 8: plain Solid repro in repro/ (loading-on-no-fallback-with-guesses-out). An older bug,
+- board-rx-opus-3 limit seed 8: plain Solid repro in repro/ (loading-on-no-fallback-with-guesses-out), filed as
+  solidjs/solid#5548. An older bug,
   fails on 3ac4e7b61 too.
 - board-rx-opus-3 seed 11 ("0/0 done" under #5) looks like the same family. Not reduced to plain Solid.
 - board-rx-haiku-4 seed 15 is as before (needs a write into a column that has not loaded).
