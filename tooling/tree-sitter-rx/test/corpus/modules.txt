@@ -323,3 +323,90 @@ export pure fn createToggle(initial: boolean): [ref boolean, (v: boolean) => voi
                 (type_annotation
                   (predefined_type))))
             (predefined_type)))))))
+
+==========================================
+Declared components, factories and layout routes (MO-11)
+==========================================
+
+export type Route = { path?: string; component?: Component; children?: Route[] inside component }
+export type Plain = { inside: string }
+export pure fn createRouter(config: { routes: Route[] }): Component fails()
+export pure fn makeShell(): Component fails(NotFound | Error)
+export component Shell(props: { header?: Component }) fails() shape(roots div; closes-p; children-at div)
+export component Badge()
+
+---
+
+(program
+  (export_statement
+    declaration: (type_alias_declaration
+      name: (type_identifier)
+      value: (object_type
+        (property_signature
+          name: (property_identifier)
+          type: (type_annotation
+            (predefined_type)))
+        (property_signature
+          name: (property_identifier)
+          type: (type_annotation
+            (type_identifier)))
+        (property_signature
+          name: (property_identifier)
+          type: (type_annotation
+            (array_type
+              (type_identifier)))
+          inside: (property_identifier)))))
+  (export_statement
+    declaration: (type_alias_declaration
+      name: (type_identifier)
+      value: (object_type
+        (property_signature
+          name: (property_identifier)
+          type: (type_annotation
+            (predefined_type))))))
+  (export_statement
+    declaration: (fn_signature
+      (pure)
+      name: (identifier)
+      parameters: (formal_parameters
+        (required_parameter
+          pattern: (identifier)
+          type: (type_annotation
+            (object_type
+              (property_signature
+                name: (property_identifier)
+                type: (type_annotation
+                  (array_type
+                    (type_identifier))))))))
+      return_type: (type_annotation
+        (type_identifier))
+      (fails_row)))
+  (export_statement
+    declaration: (fn_signature
+      (pure)
+      name: (identifier)
+      parameters: (formal_parameters)
+      return_type: (type_annotation
+        (type_identifier))
+      (fails_row
+        (type_identifier)
+        (type_identifier))))
+  (export_statement
+    declaration: (component_signature
+      name: (identifier)
+      parameters: (formal_parameters
+        (required_parameter
+          pattern: (identifier)
+          type: (type_annotation
+            (object_type
+              (property_signature
+                name: (property_identifier)
+                type: (type_annotation
+                  (type_identifier)))))))
+      (fails_row)
+      (shape_row
+        (shape_words))))
+  (export_statement
+    declaration: (component_signature
+      name: (identifier)
+      parameters: (formal_parameters))))

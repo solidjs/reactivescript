@@ -255,6 +255,8 @@
   "fails"
   "rejects"
   "instantiates"
+  "inside"
+  "shape"
   "guess"
   "refresh"
   "affects"
