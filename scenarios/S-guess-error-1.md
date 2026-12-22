@@ -61,7 +61,18 @@ The two actions write one source, so they land together (H-2). The clears are
 written when the actions start, both before the message, so the message is the
 last write. A clear after the `await` would be the last write instead, and the
 user would not see that their last save failed. This covers one failure and
-one success only: when both fail, the last to arrive shows (S-guess-error-2).
+one success only: when both fail, the last to arrive shows (next variant).
+
+## Variant: both saves fail, the later one first
+
+| instant | action                      | frame         |
+| ------- | --------------------------- | ------------- |
+| 1       | handler `rename("Bob")`     | `Bob`         |
+| 2       | handler `rename("Cat")`     | `Cat`         |
+| 3       | reject "save:Cat" "taken"   | `Cat`         |
+| 4       | reject "save:Bob" "offline" | `Ann(offline)` |
+
+Both messages are true; the last write is the one that shows.
 
 ## Variant: the body fails before its first `await`
 

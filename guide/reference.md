@@ -69,10 +69,9 @@ Expr      ::= TypeScript's, without assignment, `this`, `function`, `new` on rea
 - `affects x`: `pending? x` is true until this change commits (AC-5).
 - `onFlush(() => { … })`: runs right after this run's instant, even while the action holds it. Use it for a write
   that must land now, such as clearing an input (EF-8). `onSettled(() => { … })` runs when the change commits (EF-7).
-- An action's error: `err := ""` at the start and `err := e.message` in the catch, both landing when it ends. To hide the
-  old error at once, add `guess err := ""` (AC-3). Don't clear after the `await`: that can wipe a later try's error. The
-  clear doesn't order failures: if two tries can both fail, the last to arrive shows, so disable the button while saving
-  or number the tries (guide/async.md §3).
+- An action's error: `err := ""` and `guess err := ""` at the start, `err := e.message` in the catch. The plain writes land
+  when the action ends, so without the guess (AC-3) the old error stays up until the server answers. Don't clear after the
+  `await`: that can wipe a later try's error. If two tries both fail, the last failure to arrive shows.
 - Reading in a handler gives the committed value (what the screen shows). A handler that reads an equation that may
   have no value yet (first load) or may have failed must handle that: a `try`, a first value on the equation
   (`await e -> v`), the element inside that value's `loading` and `errored` regions, or `disabled={…}` reading it
