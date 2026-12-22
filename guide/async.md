@@ -6,9 +6,10 @@ don't need them to follow it.
 ## Rule zero: don't track requests yourself
 
 Don't write sequence numbers, request ids, "latest token" checks, `if (stillCurrent)` guards, cancellation flags,
-or lists of pending requests. In .rx those are bugs waiting to happen, and they are never needed. The language
+or lists of pending requests. In .rx those are bugs waiting to happen, and answers never need them. The language
 already knows which question is current and which change a write belongs to. If you're reaching for a counter, you
-want one of the moves below.
+want one of the moves below. The one exception is which of two overlapping failures to show (section 3): writes land in
+the order their answers arrive, and only you know that the newer save's message matters more.
 
 ## What lands together, and what waits
 
