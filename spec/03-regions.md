@@ -147,8 +147,11 @@ A component is a function from a props value to a region whose tail is a view.
 - **RG-4e (Component props).** A prop whose declared type is `Component`
   (`props: { icon: Component }`) takes a component, `<Button icon={Star} />`,
   and the body applies it as markup: `<props.icon />`, or `<Icon />` where
-  `{ icon: Icon }` destructures it. It is applied, never read: any other read
-  of it is `COMPONENT_AS_VALUE`, and applying a prop the type does not declare
+  `{ icon: Icon }` destructures it. It is applied, never read, but for one
+  test: an optional one (`icon?: Component`) may be tested for presence in an
+  `if` or `? :` condition (`props.icon`, `!Icon`, `props.icon != null`, joined
+  by `&&`/`||`), which applies nothing, and applying an absent one renders
+  nothing (S-region-10). Any other read of it is `COMPONENT_AS_VALUE`, and applying a prop the type does not declare
   `Component` is `UNKNOWN_COMPONENT`. Like children (RG-4c) the value is the
   caller's and the component only decides where it is applied: the checker
   checks it as applied, with no arguments, at every place the component

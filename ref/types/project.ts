@@ -54,6 +54,8 @@ export declare function wire<A extends unknown[], R>(f: (...a: A) => Promise<R>,
 export type View = JSX.Element;
 /** RG-4e: a component value, for a prop the component applies (\`<props.icon />\`). */
 export type Component<P = any> = (props: P) => View;
+/** RG-4e: \`<props.icon />\`, which renders nothing when the prop is absent. */
+export declare function Dyn(props: { c: Component | null | undefined; [attr: string]: unknown }): View;
 export type Panic = Error;
 /** CP-4a: an entry's default export, a function of the app (\`createApp\`'s, either build) giving the view \`app.mount\` takes. */
 export type Main = (app: object) => () => View;
@@ -124,7 +126,8 @@ function declarationFile(decls: JsDecl[]): string {
 
 class Proj {
   w: W; set: ModuleSet; path: string; jsStubs: Map<string, Set<string>>;
-  private used = new Set<string>();                         // prelude names the module reads
+  private used = new Set<string>();
+  private dyn = new Set<string>();                          // RG-4e: the capitalised names a component's props pattern binds                         // prelude names the module reads
   private declared = new Set<string>();                     // names the module declares (they shadow the prelude)
   constructor(w: W, set: ModuleSet, path: string, jsStubs: Map<string, Set<string>>) { this.w = w; this.set = set; this.path = path; this.jsStubs = jsStubs; }
 
@@ -165,8 +168,11 @@ class Proj {
       }
       if (d.k === "component") {
         this.w.emit(`${ind}${ex(d)}function ${d.name}(${d.props}${d.propsType ? `: ${d.propsType}` : ": any"}) {`, d.line);
+        // RG-4e: `{ icon: Icon }` binds a component prop, as `Icon = props.icon`
+        this.dyn = new Set(d.decls.flatMap(x => x.k === "eq" && /^[A-Z]/.test(x.name) && x.e.k === "member" && x.e.o.k === "id" && x.e.o.name === d.props ? [x.name] : []));
         this.decls(d.decls, ind + "  ");
         this.w.emit(`${ind}  return (`, d.line); this.markup(d.view.length ? d.view : [], ind + "    "); this.w.emit(`${ind}  );\n${ind}}`, d.line);
+        this.dyn = new Set();
       }
       if (d.k === "action" || d.k === "server") {
         const ps = d.params.map((n, i) => `${n}${d.ptypes?.[i] ? `: ${d.ptypes[i]}` : ""}`).join(", ");
@@ -311,8 +317,10 @@ class Proj {
       case "el": {
         if (m.tag === "") { this.w.emit(`${ind}<>`, line); for (const c of m.children) this.child(c, ind + "  "); this.w.emit(`${ind}</>`, line); return; }
         const attrs = m.attrs.map(a => a.name === "..." ? ` {...${this.expr(a.e, false)}}` : a.e.k === "lit" && a.e.v === true ? ` ${a.name}` : ` ${a.name}={${this.expr(a.e, isHandler(a.name))}}`).join("");
-        if (!m.children.length) { this.w.emit(`${ind}<${m.tag}${attrs} />`, line); return; }
-        this.w.emit(`${ind}<${m.tag}${attrs}>`, line); for (const c of m.children) this.child(c, ind + "  "); this.w.emit(`${ind}</${m.tag}>`, line);
+        // RG-4e: a component prop applied, which may be absent (`icon?: Component`): __.Dyn takes it
+        const [open, close] = m.tag.includes(".") || this.dyn.has(m.tag) ? [`__.Dyn c={${m.tag}}`, "__.Dyn"] : [m.tag, m.tag];
+        if (!m.children.length) { this.w.emit(`${ind}<${open}${attrs} />`, line); return; }
+        this.w.emit(`${ind}<${open}${attrs}>`, line); for (const c of m.children) this.child(c, ind + "  "); this.w.emit(`${ind}</${close}>`, line);
         void VOID_TAGS; return;
       }
       case "mif": {

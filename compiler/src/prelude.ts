@@ -31,6 +31,8 @@ export declare function wire<A extends unknown[], R>(f: (...a: A) => Promise<R>,
 export type View = JSX.Element;
 /** RG-4e: a component value, for a prop the component applies (`<props.icon />`). */
 export type Component<P = any> = (props: P) => View;
+/** RG-4e: `<props.icon />`, which renders nothing when the prop is absent. */
+export declare function Dyn(props: { c: Component | null | undefined; [attr: string]: unknown }): View;
 export type Panic = Error;
 /** CP-4a: an entry's default export, a function of the app (`createApp`'s, either build) giving the view `app.mount` takes. */
 export type Main = (app: object) => () => View;

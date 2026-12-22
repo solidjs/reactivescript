@@ -137,6 +137,7 @@ component Button(props: { icon: Component; label: string }) {
 // <Button icon={Star} label="Save" />, or icon={starred ? Star : Dot}
 ```
 
-`component Card({ icon: Icon }: { icon: Component })` applies it as `<Icon />`. Pass it on with `icon={props.icon}`;
-any other read of it is `COMPONENT_AS_VALUE`. What the component you pass needs (an `errored` for its failures, a
+`component Card({ icon: Icon }: { icon: Component })` applies it as `<Icon />`. Pass it on with `icon={props.icon}`.
+An optional one, `icon?: Component`, renders nothing when it is not passed, and a condition may test whether it was:
+`{if props.icon { <span class="icon"><props.icon /></span> }}`. Any other read of it is `COMPONENT_AS_VALUE`. What the component you pass needs (an `errored` for its failures, a
 `provide` for its contexts, a `loading` for its first load) is checked where `Button` applies it.
