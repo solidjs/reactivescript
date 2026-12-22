@@ -132,6 +132,7 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
   // by its accessor when it registers, so a refresh reaches only its own instance's (never a disposed mount's).
   const hoistedBy = new Map<string, Acc[]>();
   const hoistedOf = new WeakMap<Acc, Acc[]>();
+  const caughtOf = new WeakMap<Acc, Acc>();                            // an equation ending in `await … catch`: its boundary -> its memo (#133)
   const log: string[] = [];
   let currentEq: string | null = null; let serverSeq = 0;
   const jsErrors = new Map<string, unknown>();   // MO-8: one class per declared JS error, per app
@@ -305,8 +306,8 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
     until: (p: () => unknown) => until(p),                                   // AC-6
     onSettled: (f: () => void) => onSettled(f),                             // EF-7
     onFlush: (f: () => void) => onFlush(f),                                 // EF-8
-    refresh(name: string, get: Acc) { const key = lastKey.get(name); if (key) flights.delete(key); for (const h of hoistedOf.get(get) ?? []) refresh(h as any); const t = truthOf.get(get) ?? get; refresh((storeAccs.has(t) ? t() : t) as any); },
-    affects: (get: Acc) => affects((storeAccs.has(get) ? get() : get) as any),   // a structured source's accessor wraps its store: Solid takes the store (#50), as `refresh` above
+    refresh(name: string, get: Acc) { const key = lastKey.get(name); if (key) flights.delete(key); for (const h of hoistedOf.get(get) ?? []) refresh(h as any); const t = truthOf.get(get) ?? caughtOf.get(get) ?? get; refresh((storeAccs.has(t) ? t() : t) as any); },
+    affects: (get0: Acc) => { const get = caughtOf.get(get0) ?? get0; affects((storeAccs.has(get) ? get() : get) as any); },   // a structured source's accessor wraps its store: Solid takes the store (#50), as `refresh` above
     preOr: (v: unknown, init: () => unknown) => v === undefined ? init() : v,
 
     // ---- modules (09 MO-1): a dependency's factory runs once per app; its exports are shared by every importer ----
@@ -330,7 +331,10 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
     /** An imperative read sees σ (H-10): a pending value is a value; a snapshot of an error throws it (R-f-7). */
     snapshot(get: Acc) { try { return untrack(get); } catch (e) { if (e instanceof NotReadyError) return PENDING_MARK; throw e; } },
     // ---- failures (R-f) ----
-    errorClass, isA, PANIC, catchMemo: catchAcc, tryCatch, catchRead,
+    errorClass, isA, PANIC, tryCatch, catchRead,
+    /** R-f-4 over a tail await: the boundary over the equation's memo. `truth`, the memo, is what `refresh x` re-asks and
+     *  `affects x` marks (AC-4, AC-5): the boundary's accessor is a plain closure, which Solid's `refresh` refuses (#133). */
+    catchMemo(f: () => unknown, match: (err: unknown) => boolean, alt: (err: unknown) => unknown, truth?: Acc): Acc { const acc = catchAcc(f, match, alt) as Acc; if (truth) caughtOf.set(acc, truth); return acc; },
     throw: (e: unknown): never => { throw e; },
     eq: (a: unknown, b: unknown) => same(a, b),
     untrack, omit, latest: (f: () => unknown) => latest(() => latestWhole(f())), isPending: (f: () => unknown) => isPending(() => readWhole(f())),

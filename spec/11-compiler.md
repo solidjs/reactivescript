@@ -140,7 +140,8 @@ record argued each way; this is the decision.
   | `errorClass(name, params, msg)`, `isA(e, classes)`, `PANIC` | `error C(…)` (R-f-1), a typed catch, `Panic` (R-f-10) | a subclass of `Error` |
   | `throw(e)` | `throw` as an expression (R-f-3) | — |
   | `settle(p, match, alt)` | `await … catch …` in reactive scope: a matching rejection lands `alt` as the answer where it is awaited (R-f-4), so it never becomes an errored node | `Promise.prototype.then` |
-  | `catchMemo(f, match, alt)`, `catchRead(f, match, alt)` | no source form since 2026-11-19 (`CATCH_NOT_ON_AWAIT`, R-f-4); kept in the runtime until the lowering that emits them is removed | `createErrorBoundary` |
+  | `catchMemo(f, match, alt, truth)` | an equation ending in `await … catch` (R-f-4): the boundary over its memo `truth`, which `refresh x` re-asks and `affects x` marks (AC-4, AC-5, #133) | `createErrorBoundary` |
+  | `catchRead(f, match, alt)` | no source form since 2026-11-19 (`CATCH_NOT_ON_AWAIT`, R-f-4); kept in the runtime until the lowering that emits it is removed | `createErrorBoundary` |
   | `tryCatch(f, match, alt)` | `await … catch …` in imperative scope | `try` |
   | `holds()` → `{ own(v), take(v), end() }` | an action body's held answers (06 AC-1i): `const __h = __rt.holds(); try { … } finally { __h.end(); }` around the body, `let b = __h.own(e)` where a held answer is bound, `await __h.take(b)` where it is consumed; `end` reports an unconsumed rejection, landed or later | `Promise.prototype.then`, `reportError` |
   | `context(name, dflt)`, `provide(c, entry)`, `use(c, owner)`, `useGet(c, owner)`, `owner()` | contexts (RG-7) | `createContext`, `setContext`, `getContext`, `getOwner` |

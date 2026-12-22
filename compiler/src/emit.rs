@@ -1211,7 +1211,8 @@ impl<'p> Gen<'p> {
                             b.js.clone(),
                             rtc(
                                 "catchMemo",
-                                vec![thunk(call(id(i), vec![])), arrow(&["__e"], rtc("isA", vec![id("__e"), cls])), arrow(&[&pn], a)],
+                                // the memo is the question `refresh`/`affects` reach (AC-4, AC-5, #133)
+                                vec![thunk(call(id(i.clone()), vec![])), arrow(&["__e"], rtc("isA", vec![id("__e"), cls])), arrow(&[&pn], a), id(i)],
                             ),
                         ),
                     ];
