@@ -515,7 +515,7 @@ impl JsDecl {
 }
 
 /// MO-11: `Component` or `Component<P>`, and nothing that only contains one (`Component[]`).
-fn is_component_type(t: &str) -> bool {
+pub fn is_component_type(t: &str) -> bool {
     match t.strip_prefix("Component") {
         Some(r) => {
             let r = r.trim_start();

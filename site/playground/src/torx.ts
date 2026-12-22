@@ -801,7 +801,16 @@ export function toRx(ast: Node, src: string, opts: { declared?: Declared; module
     other.length ? [`{if ${test} {`, ...indented(then, INDENT), "} else {", ...indented(other, INDENT), "}}"] : [`{if ${test} {`, ...indented(then, INDENT), "}}"];
 
   function element(el: Node): string[] {
-    const tag = tagName(el.openingElement.name);
+    let tag = tagName(el.openingElement.name);
+    let attrNodes: Node[] = el.openingElement.attributes;
+    // RG-4e: <Dynamic component={props.icon} /> applies a component prop: `<props.icon />`
+    if (tag === "Dynamic" && lookup(tag)?.kind === "plain") {
+      const c = valueOf(attrOf(el, "component"));
+      const name = c ? expr(c) : "";
+      if (!/^[\w$]+\.[\w$]+$/.test(name) && !/^[A-Z][\w$]*$/.test(name)) return fail(el, "<Dynamic> of anything but a component prop: no .rx form in this prototype"), [];
+      tag = name;
+      attrNodes = attrNodes.filter((a: Node) => a !== attrOf(el, "component"));
+    }
     const known = lookup(tag)?.kind === "plain" && SOLID_TAGS.has(tag);
     const kids = () => markup(el.children);
     const only = (...allowed: string[]) => {
@@ -874,7 +883,7 @@ export function toRx(ast: Node, src: string, opts: { declared?: Declared; module
     }
     if (known) return fail(el, `<${tag}>: no .rx form in this prototype`), [];
     if (lookup(tag)?.kind === "context") return fail(el, `<${tag} value>: a provider inside the view; .rx's provide covers a whole component, at the top of its view`), [];
-    const attrs = el.openingElement.attributes.map(attr).filter((a: string | undefined): a is string => a !== undefined);
+    const attrs = attrNodes.map(attr).filter((a: string | undefined): a is string => a !== undefined);
     const flat = attrs.join(" ");
     const inner = el.openingElement.selfClosing ? [] : kids();
     const end = inner.length ? ">" : "/>";
@@ -1286,6 +1295,15 @@ export function toRx(ast: Node, src: string, opts: { declared?: Declared; module
     const kids = el.children.filter((k: Node) => !(k.type === "JSXText" && !k.value.trim()));
     return { name: c, value, kids };
   }
+  /** RG-4e: props applied through <Dynamic> are `Component` props, which .rx must declare: the rest stay untyped. */
+  function componentProps(p: string, code: string): string {
+    const esc = p.replace(/\$/g, "\\$");
+    const comps = new Set([...code.matchAll(new RegExp(`<Dynamic\\s+component=\\{\\s*${esc}\\??\\.([\\w$]+)\\s*\\}`, "g"))].map((m) => m[1]));
+    if (!comps.size) return "";
+    const fields = [...new Set([...code.matchAll(new RegExp(`\\b${esc}\\??\\.([\\w$]+)`, "g"))].map((m) => m[1]))];
+    const optional = (f: string) => new RegExp(`when=\\{\\s*${esc}\\??\\.${f}\\s*\\}`).test(code);
+    return `: { ${fields.map((f) => (comps.has(f) ? `${f}${optional(f) ? "?" : ""}: Component` : f)).join("; ")} }`;
+  }
   function component(name: string, f: Node, prefix: string): string[] {
     scopes.push(new Map());
     const stmts: Node[] = f.body.type === "BlockStatement" ? f.body.body : [{ ...f.body, type: "ReturnStatement", argument: f.body }];
@@ -1297,7 +1315,7 @@ export function toRx(ast: Node, src: string, opts: { declared?: Declared; module
     const pattern = propPattern(f, setup);
     let head = "";
     if (pattern) head = pattern.pattern;
-    else if (p?.type === "Identifier" && uses(stmts, p.name)) head = text(p);
+    else if (p?.type === "Identifier" && uses(stmts, p.name)) head = text(p) + (p.typeAnnotation ? "" : componentProps(p.name, src.slice(f.start, f.end)));
     if (p?.type === "Identifier") bind(p.name, { kind: "plain" });
     let at = f.body.start;
     const lines = setup.flatMap((s) => {

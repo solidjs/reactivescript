@@ -179,7 +179,7 @@ pub fn project_modules_with(set: &ModuleSet, prelude: Option<&str>) -> Vec<Proje
     for path in &set.order {
         let p = &set.programs[path];
         let src = set.sources.get(path).map(|s| s.as_str()).unwrap_or("");
-        let mut pr = Proj { w: W::new(), set, path, src, js_stubs: &mut js_stubs, used: IndexSet::new(), declared: HashSet::new(), prelude };
+        let mut pr = Proj { w: W::new(), set, path, src, js_stubs: &mut js_stubs, used: IndexSet::new(), declared: HashSet::new(), prelude, dyn_tags: HashSet::new() };
         pr.module(p);
         let w = pr.w;
         out.push(Projected { path: projected_path(path), code: w.buf.s, lines: w.lines, rx: path.clone(), mappings: w.buf.m, ranges: w.buf.r });
@@ -300,6 +300,8 @@ struct Proj<'a> {
     js_stubs: &'a mut IndexMap<String, IndexSet<String>>,
     /// prelude names the module reads
     used: IndexSet<String>,
+    /// RG-4e: the capitalised names a component's props pattern binds
+    dyn_tags: HashSet<String>,
     /// names the module declares (they shadow the prelude)
     declared: HashSet<String>,
     prelude: Option<&'a str>,
@@ -370,7 +372,7 @@ impl Proj<'_> {
         }
         let body = std::mem::replace(&mut self.w, saved);
         let prelude: Vec<String> = self.used.iter().filter(|n| !self.declared.contains(*n)).cloned().collect();
-        let types: Vec<&str> = ["View", "Panic"].into_iter().filter(|n| !self.declared.contains(*n)).collect();
+        let types: Vec<&str> = ["View", "Component", "Panic"].into_iter().filter(|n| !self.declared.contains(*n)).collect();
         let rel = self.prelude.map(|p| p.to_string()).unwrap_or_else(|| self.rel("__prelude.ts"));
         let mut head = format!("import * as __ from \"{rel}\"; import type {{ {} }} from \"{rel}\";", types.join(", "));
         if !prelude.is_empty() {
@@ -476,10 +478,23 @@ impl Proj<'_> {
                         None => Code::of(": any"),
                     };
                     self.w.emit(Code::of(ind).t(ex(d)).t("function ").c(nm).t("(").c(pn).c(pt).t(") {"), *line);
+                    // RG-4e: `{ icon: Icon }` binds a component prop
+                    // RG-4e: `{ icon: Icon }` binds a component prop, as `Icon = props.icon`
+                    self.dyn_tags = decls
+                        .iter()
+                        .filter_map(|x| match x {
+                            Decl::Eq { name, e, .. } if name.starts_with(|c: char| c.is_ascii_uppercase()) => match &e.k {
+                                ExprKind::Member { o, .. } if matches!(&o.k, ExprKind::Id(n) if n == props) => Some(name.clone()),
+                                _ => None,
+                            },
+                            _ => None,
+                        })
+                        .collect();
                     self.decls(decls, &format!("{ind}  "), false);
                     self.w.emit(Code::of(&format!("{ind}  return (")), *line);
                     self.markup(view, &format!("{ind}    "));
                     self.w.emit(Code::of(&format!("{ind}  );\n{ind}}}")), *line);
+                    self.dyn_tags.clear();
                 }
                 Decl::Action { name, params, ptypes, body, line, .. } | Decl::Server { name, params, ptypes, body, line, .. } => {
                     let nm = self.name(name, sp, &mut at);
@@ -932,7 +947,9 @@ impl Proj<'_> {
                         a = a.t("={").c(self.expr(&at.e, is_handler(&at.name), None)).t("}");
                     }
                 }
-                let open = Code::of(&format!("{ind}<")).at(tag, tag_at).c(a);
+                // RG-4e: a component prop applied, which may be absent (`icon?: Component`): __.Dyn takes it
+                let dyn_tag = tag.contains('.') || self.dyn_tags.contains(tag);
+                let open = if dyn_tag { Code::of(&format!("{ind}<__.Dyn c={{")).at(tag, tag_at).t("}").c(a) } else { Code::of(&format!("{ind}<")).at(tag, tag_at).c(a) };
                 if children.is_empty() {
                     self.w.emit(open.t(" />"), line);
                     return;
@@ -942,7 +959,11 @@ impl Proj<'_> {
                     self.child(c, &i2);
                 }
                 let close_at = self.src.get(..sp.end as usize).filter(|s| !sp.is_none() && s.ends_with(&format!("</{tag}>"))).map(|_| sp.end as usize - tag.len() - 1);
-                self.w.emit(Code::of(&format!("{ind}</")).at(tag, close_at).t(">"), line);
+                if dyn_tag {
+                    self.w.emit(Code::of(&format!("{ind}</__.Dyn>")), line);
+                } else {
+                    self.w.emit(Code::of(&format!("{ind}</")).at(tag, close_at).t(">"), line);
+                }
             }
             MarkupKind::Mif { c, t, t_decls, f, f_decls } => {
                 let v = self.expr(c, false, None);

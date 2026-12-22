@@ -1885,6 +1885,18 @@ impl<'p> Gen<'p> {
                     Child::Jsx(Jsx::Frag(self.kids(children, env)?, line))
                 }
             }
+            // RG-4e: a component the caller passed, applied here (Solid's dynamicComponent)
+            MarkupKind::El { tag, attrs, children } if tag.contains('.') || (tag.as_bytes()[0].is_ascii_uppercase() && !self.lookup(env, tag).is_some_and(|b| b.kind == Kind::Comp)) => {
+                let e = match tag.find('.') {
+                    Some(i) => Expr::new(ExprKind::Member { o: Box::new(Expr::new(ExprKind::Id(tag[..i].to_string()), crate::ast::Span::NONE)), p: tag[i + 1..].to_string(), opt: false }, crate::ast::Span::NONE),
+                    None => Expr::new(ExprKind::Id(tag.clone()), crate::ast::Span::NONE),
+                };
+                let mut xs = vec![("$c".to_string(), AttrValue::Expr(thunk(self.expr(&e, env, &re)?)))];
+                for a in attrs {
+                    xs.push(self.attr(&a.name, &a.e, env)?);
+                }
+                el(JsxName::Member("__rt".into(), "Dyn".into()), xs, self.kids(children, env)?, false)
+            }
             MarkupKind::El { tag, attrs, children } if tag.as_bytes()[0].is_ascii_uppercase() => {
                 let Some(b) = self.lookup(env, tag).filter(|b| b.kind == Kind::Comp) else { return fail(format!("unknown component {tag}")) };
                 let mut xs = vec![];
