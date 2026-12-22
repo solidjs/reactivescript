@@ -195,8 +195,9 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   ephemeral state that shows while the work runs ("saving", a spinner, a
   pending row) is a guess, `guess x := v` (ST-5c; on any source, `source
   saving := false`); a reset that lands
-  now and stays (clear an error, clear an input, close a menu) is
-  `onFlush(() => { x := v })` (02 EF-8). A write meant to be held — a
+  now and stays (clear an input, close a menu) is
+  `onFlush(() => { x := v })` (02 EF-8). Clearing the action's own old
+  error is a guess (07 decision 18). A write meant to be held — a
   transition: `action go() { id := 2; await prefetch() }` (S-solid-20) — is
   written in a declared action, which this check does not cover: `action`
   is the author saying "hold it". Guesses and `affects` are not plain writes

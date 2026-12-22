@@ -84,10 +84,11 @@ export default component App() {
   action save(next: string) {
     guess name := next
     affects name
-    onFlush(() => { saveError := "" })
+    guess saveError := ""
     try {
       let saved = await saveName(next)
       name := saved
+      saveError := ""
     } catch (e) {
       saveError := e.message
     }
