@@ -20,6 +20,12 @@ try {
     const keys = execFileSync(process.execPath, ["--conditions=" + cond, "--input-type=module", "-e", probe], { cwd: tmp }).toString().trim();
     check(`${build} build (${cond})`, keys.includes("createApp"), keys);
   }
+  const store = `import { createStore, flush, merge } from "solid-js"; import { createApp } from "@reactivescript/runtime";
+    const rt = createApp({ root: {} }), [rows, set] = createStore([{ id: 1, n: 0 }, { id: 2, n: 0 }]), row = rows[0], props = merge({ a: 1 }, { b: 2 });
+    const out = [!rt.eq(rows[0], rows[1]), rt.latest(() => rows) !== rows, rt.latest(() => props) === props];
+    set(d => { d[0].n = 1; }); flush(); out.push(rt.eq(rows[0], row), rt.latest(() => rows)[0].n === 1); console.log(out.join());`;
+  const seen = execFileSync(process.execPath, ["--conditions=browser", "--input-type=module", "-e", store], { cwd: tmp }).toString().trim();
+  check("web build: a store row equals itself once edited, and `latest` copies a store but not props", seen === "true,true,true,true,true", seen);
   const { app: compile } = createRequire(import.meta.url)("../compiler/index.js");
   const out = JSON.parse(compile(path.resolve(here, "../examples/todo.rx"), "ssr"));
   writeFileSync(path.join(tmp, "todo.mjs"), Object.values(out.modules)[0].code);

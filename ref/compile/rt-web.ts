@@ -11,7 +11,7 @@ import {
   Show, For, Loading, Errored, createComponent,
   flush, untrack, latest, isPending, action, refresh, affects, until, onSettled, onFlush, NotReadyError, getOwner, runWithOwner, sharedConfig, omit,
 } from "solid-js";
-import { getContext, setContext, $PROXY } from "@solidjs/signals";
+import { getContext, setContext, $PROXY, $RECORD } from "@solidjs/signals";
 import { hydrate, render } from "@solidjs/web";
 
 // 05 H-9 / Solid D-23: `isPending(fn)` judges the reads fn makes, never its return value, so `pending? x` over a structured
@@ -22,7 +22,9 @@ const readWhole = (v: unknown) => { if (v !== null && typeof v === "object") Ref
 /** A store's whole value, copied by reading through the store (so a guess still in flight shows, as R-12 asks of
  *  `latest`); Solid's `deep(v)` serves the landed frame and would drop the guess (found by desk9-rx-7). */
 const readCopy = (v: unknown): unknown => v === null || typeof v !== "object" ? v : Array.isArray(v) ? v.map(readCopy) : Object.fromEntries(Object.keys(v).map(k => [k, readCopy((v as any)[k])]));
-const latestWhole = (v: unknown) => v !== null && typeof v === "object" && (v as any)[$PROXY] === v ? readCopy(v) : v;
+/** A store or one of its rows; `merge`/`omit` views, such as props, answer `$PROXY` too, and carry a `$RECORD`. */
+const isStore = (v: unknown): boolean => v !== null && typeof v === "object" && (v as any)[$PROXY] === v && (v as any)[$RECORD] === undefined;
+const latestWhole = (v: unknown) => isStore(v) ? readCopy(v) : v;
 /** EF-2: effect inputs compare as values: arrays and plain objects (a store's snapshot) by their contents. */
 const sameInput = (a: unknown, b: unknown): boolean => {
   if (Object.is(a, b)) return true;
