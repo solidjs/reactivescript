@@ -15,7 +15,8 @@ export component Comments(props: { id: number; user: string }) {
   effect (props.id) { postError := null }
 
   action postComment(id: number, author: string, text: string) {
-    onFlush(() => { postError := null })
+    postError := null
+    guess postError := null
     try {
       guess sending := [...sending, { id: id, author: author, text: text }]
       await addComment(id, author, text)

@@ -15,7 +15,8 @@ export component SettingsPage() {
 
   action save(next: Settings) {
     guess settings := next
-    onFlush(() => { saveError := "" })
+    saveError := ""
+    guess saveError := ""
     affects settings
     try {
       let saved = await saveSettings(next)

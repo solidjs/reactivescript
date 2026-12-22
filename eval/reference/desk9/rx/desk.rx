@@ -71,9 +71,11 @@ export action select(id: number) {
 
 export action assignTo(id: number, who: string, fromRow: boolean) {
   if (fromRow) {
-    onFlush(() => { rowError := "" })
+    rowError := ""
+    guess rowError := ""
   } else {
-    onFlush(() => { assignError := "" })
+    assignError := ""
+    guess assignError := ""
   }
   try {
     guess assigns := xs => [...xs, { id: id, who: who }]
@@ -89,7 +91,8 @@ export action assignTo(id: number, who: string, fromRow: boolean) {
 }
 
 export action renameTo(id: number, title: string) {
-  onFlush(() => { renameError := "" })
+  renameError := ""
+  guess renameError := ""
   try {
     guess renames := rs => [...rs, { id: id, title: title }]
     await renameIssue(id, title)
@@ -102,9 +105,11 @@ export action renameTo(id: number, title: string) {
 
 export action closeOne(id: number, fromRow: boolean) {
   if (fromRow) {
-    onFlush(() => { rowError := "" })
+    rowError := ""
+    guess rowError := ""
   } else {
-    onFlush(() => { closeError := "" })
+    closeError := ""
+    guess closeError := ""
   }
   try {
     guess closing := cs => [...cs, id]

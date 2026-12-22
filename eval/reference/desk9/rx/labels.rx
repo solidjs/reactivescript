@@ -19,7 +19,8 @@ export component Labels(props: { id: number }) {
   effect (props.id) { labelError := "" }
 
   action add(id: number, label: string) {
-    onFlush(() => { labelError := "" })
+    labelError := ""
+    guess labelError := ""
     try {
       guess adding := [...adding, { id: id, label: label }]
       await addLabel(id, label)
@@ -30,7 +31,8 @@ export component Labels(props: { id: number }) {
   }
 
   action remove(id: number, label: string) {
-    onFlush(() => { labelError := "" })
+    labelError := ""
+    guess labelError := ""
     try {
       guess removing := [...removing, { id: id, label: label }]
       await removeLabel(id, label)

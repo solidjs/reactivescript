@@ -15,11 +15,11 @@ export component ArchivePage() {
     try {
       let i = archived.findIndex(a => a.id == id)
       guess archived[i].gone := true
-      onFlush(() => { restoreError := "" })
+      restoreError := ""
+      guess restoreError := ""
       await restoreCard(id)
     } catch (e) {
       restoreError := e.message
-      onFlush(() => { restoreError := e.message })
     }
     refresh archived
   }
