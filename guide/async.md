@@ -103,23 +103,29 @@ export source saveError: string := ""
 
 export action save(next: Profile) {
   guess profile := next        // shows now; reverts by itself if the save fails
-  guess saveError := ""        // the old error goes now, as if this save works
+  saveError := ""              // this save starts with no error: lands when the action ends
+  guess saveError := ""        // optional: hide the old error now, as if this save works
   affects profile                   // `pending? profile` is true until the save ends
   try {
     let answer = await saveProfile(next)
     profile := answer               // the truth
-    saveError := ""                 // the guess was right: there is no error now
   } catch (e) {
     saveError := e.message          // lands in the same frame as the revert
   }
 }
 ```
 
-**Clear the old error with a guess, then write how it came out.** A save that starts expects to work, so "no error" is
-a guess like any other: it shows now, and ends with the action. What shows then is the last plain write, so write one
-on each path: `saveError := ""` after the `await`, `saveError := e.message` in the catch. Leave out the first and the
-old error comes back after a save that worked. It holds for a failure before the first `await` too (a `throw`, or a
-call that throws): the catch's write is what stays.
+**An error is what the last try left behind.** Clear it at the start of the action and write it in the catch. Both are
+plain writes, so they land when the action ends: the old error stays up until then, next to whatever `pending?` shows.
+That can be what you want: Solid's todos example keeps a row's error and its retry button until the retry has an
+answer.
+
+**Hiding the old error at once is a choice, and it's a guess:** `guess saveError := ""` guesses that this try works. It
+shows now and ends with the action, and then the plain writes show. So it doesn't replace the clear above it: without
+that one, the old error comes back after a save that worked.
+
+Clear at the start, not after the `await`. With two saves out, the later one can fail first; an earlier save that then
+succeeds would wipe the newer error with a clear of its own (S-guess-error-1).
 
 A handler can be the action itself, with no keyword: an arrow that writes `guess`, declares `affects`, or both
 writes and awaits is an action (AC-1b). Declare a named `action` when you call it from more than one place.

@@ -1,4 +1,4 @@
-# S-guess-error-1 — an action clears its old error with a guess
+# S-guess-error-1 — an action hides its old error with a guess
 
 Rules exercised: AC-3 (guess over a `:=` source), AC-1, AC-7, H-7, R-f-6;
 07 decision 18. The guide's action shape (`guide/async.md` §3).
@@ -13,13 +13,13 @@ export default component App() {
   source name := "Ann"
   source err := ""
   action rename(n: string) {
+    err := ""
     guess err := ""
     try {
       let to = checked(n)
       guess name := to
       let r = await fetch("save:" + to)
       name := r
-      err := ""
     } catch (e) {
       err := e.message
     }
@@ -29,9 +29,10 @@ export default component App() {
 }
 ```
 
-The action guesses that it will work, so the old error goes at once. A guess
-ends with its action, and what shows then is the last plain write, so each
-path writes one: `""` after the `await`, the message in the catch.
+The action guesses that it will work, so the old error goes at once (a
+choice: see the variant without the guess). A guess
+ends with its action, and what shows then is the last plain write: the clear
+at the start, or the message in the catch.
 
 ## Frames
 
@@ -47,6 +48,20 @@ Instant 2: the revert and the message are one frame (AC-7). Instant 3: the
 guess clears the message while the save is out. Instant 4: the plain
 `err := ""` is the truth, so the message does not come back.
 
+## Variant: a later save fails, then an earlier one succeeds
+
+| instant | action                      | frame         |
+| ------- | --------------------------- | ------------- |
+| 1       | handler `rename("Bob")`     | `Bob`         |
+| 2       | handler `rename("Cat")`     | `Cat`         |
+| 3       | reject "save:Cat" "taken"   | `Cat`         |
+| 4       | resolve "save:Bob" "Bob"    | `Bob(taken)`  |
+
+The two actions write one source, so they land together (H-2). The clears are
+written when the actions start, both before the message, so the message is the
+last write. A clear after the `await` would be the last write instead, and the
+user would not see that their last save failed.
+
 ## Variant: the body fails before its first `await`
 
 | instant | action                      | frame         |
@@ -56,3 +71,35 @@ guess clears the message while the save is out. Instant 4: the plain
 The guess and the catch's write are in one instant, and the action ends in
 it, so the write is what shows. No second write is needed, unlike an
 `onFlush` clear, which would run after the catch.
+
+## Variant program: without the guess, the error stays until the answer
+
+```rx
+export default component App() {
+  source name := "Ann"
+  source err := ""
+  action rename(n: string) {
+    err := ""
+    try {
+      guess name := n
+      let r = await fetch("save:" + n)
+      name := r
+    } catch (e) {
+      err := e.message
+    }
+  }
+
+  <p>{name}{if err != "" { <b>({err})</b> }}</p>
+}
+```
+
+| instant | action                      | frame         |
+| ------- | --------------------------- | ------------- |
+| 0       | mount                       | `Ann`         |
+| 1       | handler `rename("Bob")`     | `Bob`         |
+| 2       | reject "save:Bob" "taken"   | `Ann(taken)`  |
+| 3       | handler `rename("Cat")`     | `Cat(taken)`  |
+| 4       | resolve "save:Cat" "Cat"    | `Cat`         |
+
+The writes are the same; only instant 3 differs. Solid's todos example does
+this per row, so the retry button stays while the retry is out.
