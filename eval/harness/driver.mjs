@@ -58,7 +58,7 @@ export async function runTest(browser, url, test) {
     /** land `key` if the app asked it and it is still in the air (for answers an app may serve from a cache) */
     async landIfAsked(key, value) { if ((await app.pending()).includes(key)) await app.land(key, value); },
     /** the one request to `fn` in the air, whatever its arguments (for arguments whose formatting is the app's) */
-    async only(fn) { await settle(); const ks = (await app.pending()).filter(k => k.startsWith(`${fn}:`)); if (ks.length !== 1) throw new Failure(`expected one ${fn} request in flight, found ${JSON.stringify(ks)}`); return ks[0]; },
+    async only(fn) { await settle(); const ks = (await app.pending()).filter(k => k.startsWith(`${fn}:`)); if (ks.length !== 1) throw new Failure(`expected one ${fn} request in flight, found ${JSON.stringify(ks)}; in flight: ${JSON.stringify(await app.pending())}`); return ks[0]; },
     async landOnly(fn, value) { await app.land(await app.only(fn), value); },
     async failOnly(fn, message) { await app.fail(await app.only(fn), message); },
     async noneInAir(fn) { await settle(); const ks = (await app.pending()).filter(k => k.startsWith(`${fn}:`)); if (ks.length) throw new Failure(`expected no ${fn} request in flight, found ${JSON.stringify(ks)}`); },

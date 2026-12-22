@@ -55,6 +55,7 @@ const COLS = ["todo", "doing", "done"];
 const NAME = { todo: "To do", doing: "Doing", done: "Done" };
 const TITLES = ["Alpha", "Bravo", "Delta"];
 const ITEMS = ["ship", "docs", "qa"];
+const SERIAL = process.argv.includes("--serial");   // only for apps that pass tasks/<task>/probe-serial.mjs
 const WRITES = new Set(["moveCard", "renameCard", "addCard", "archiveCard", "toggleItem", "addItem", "restoreCard"]);
 
 export function freshServer() {
@@ -143,8 +144,20 @@ async function session(browser, url, seed, steps, log, others = false, limit = f
   const exists = async id => (await page.locator(sel(id)).count()) > 0;
   const text = async id => (await exists(id)) ? norm(await page.locator(sel(id)).first().textContent()) : null;
   const note = (kind, detail) => { if (!found.length) found.push({ seed, step: trail.length, kind, detail, trail: [...trail] }); };
+  // queued writes (Ryan 2026-12-22: a serial write queue is consistent): a write the user started counts as in the air
+  // from the click until the app sends it, as long as another write is out; dropped once nothing is out
+  const intend = k => { if (SERIAL) intents.push(k); };
+  let intents = [];   // key prefixes, e.g. "toggleItem:2," or "addCard:todo,Plan 3"
+  const isWrite = k => WRITES.has(k.slice(0, k.indexOf(":")));
+  const matchIntents = async () => {
+    if (!intents.length) return;
+    for (let i = 0; i < 10 && intents.length && !(await pending()).some(isWrite); i++) await page.waitForTimeout(50);
+    if (!(await pending()).some(isWrite)) intents = [];
+  };
+  const inAir = async () => [...await pending(), ...intents];
   const track = async () => {
     const ks = await pending();
+    for (const k of ks) if (isWrite(k) && !writeVisit.has(k)) { const j = intents.findIndex(p => k.startsWith(p)); if (j >= 0) intents.splice(j, 1); }
     for (const k of ks) if (WRITES.has(k.slice(0, k.indexOf(":"))) && !writeVisit.has(k)) writeVisit.set(k, ui.visit);
     if (ks.filter(k => k.startsWith("moveCard:")).length >= 2) looseOrder = true;
   };
@@ -179,10 +192,10 @@ async function session(browser, url, seed, steps, log, others = false, limit = f
       if (c.n !== c.rows.length) note("heading", `head-${col} counts ${c.n}, the column shows ${c.rows.length} cards`);
       for (const x of c.rows) if (!x.adding) { if (seen.has(x.id) && !lateVisit && !foreign) note("duplicate card", `#${x.id} shows in ${seen.get(x.id)} and ${col}`); seen.set(x.id, col); }
     }
-    const busy = (await pending()).length > 0;
+    const busy = (await inAir()).length > 0;
     if (!busy) { heldSel.clear(); heldDeclined.length = 0; heldTwice.length = 0; heldFailed.clear(); }
     const placeholders = COLS.flatMap(col => (b[col]?.rows ?? []).filter(x => x.adding).map(x => x.title));
-    const addsOut = (await pending()).filter(k => k.startsWith("addCard:")).map(k => k.slice(k.indexOf(",") + 1));
+    const addsOut = (await inAir()).filter(k => k.startsWith("addCard:")).map(k => k.slice(k.indexOf(",") + 1));
     for (const t of new Set(placeholders)) {
       const shownReal = COLS.flatMap(col => (b[col]?.rows ?? []).filter(x => !x.adding && x.title === t && x.id >= 10)).length;
       const n = placeholders.filter(p => p === t).length, out = addsOut.filter(a => a === t).length;
@@ -190,7 +203,7 @@ async function session(browser, url, seed, steps, log, others = false, limit = f
     }
     // every card's count: the server's, give or take that card's own toggles and item adds still in the air
     if (!lateVisit) {
-      const out = await pending();
+      const out = await inAir();
       for (const col of COLS) for (const x of b[col]?.rows ?? []) {
         if (x.adding) continue;
         const xs = srv.items[x.id] ?? [], sd = xs.filter(y => y.done).length;
@@ -332,13 +345,13 @@ async function session(browser, url, seed, steps, log, others = false, limit = f
         const owner = norm(await page.locator(sel(dir)).nth(k).locator(`xpath=ancestor::*[count(.//*[@data-testid="card"]) = 1][1]`).locator(sel("card")).first().textContent().catch(() => "?"));
         trail.push(`${dir} ${owner.match(/^#\d+/)?.[0] ?? owner}`); await click(dir, k); break;
       }
-      case "add": { const t = `${pick(TITLES)} ${++made}`; trail.push(`add ${t}`); await page.locator(sel("new-card")).first().fill(t, { timeout: 2000 }); await click("add-card"); break; }
+      case "add": { const t = `${pick(TITLES)} ${++made}`; trail.push(`add ${t}`); await page.locator(sel("new-card")).first().fill(t, { timeout: 2000 }); intend(`addCard:todo,${t}`); await click("add-card"); break; }
       case "rename": { const t = pick(TITLES); trail.push(`rename ${t}`); await page.locator(sel("title-input")).first().fill(t, { timeout: 2000 }); await click("rename"); break; }
       case "archive": trail.push(`archive #${ui.selected}`); await click("archive"); ui.selected = null; break;
-      case "toggle": { const n = await page.locator(sel("toggle")).count(); const k = Math.floor(r() * n); trail.push(`toggle ${k}`); await click("toggle", k); break; }
-      case "add-item": { const t = `${pick(ITEMS)} ${++made}`; trail.push(`add-item ${t}`); await page.locator(sel("item-input")).first().fill(t, { timeout: 2000 }); await click("add-item"); break; }
-      case "archive-tab": trail.push("tab archive"); await click("tab-archive"); ui.page = "archive"; ui.selected = null; ui.visit++; lateVisit = false; looseOrder = false; break;
-      case "board-tab": trail.push("tab board"); await click("tab-board"); ui.page = "board"; ui.selected = null; ui.visit++; lateVisit = false; looseOrder = false; break;
+      case "toggle": { const n = await page.locator(sel("toggle")).count(); const k = Math.floor(r() * n); trail.push(`toggle ${k}`); if (ui.selected != null) intend(`toggleItem:${ui.selected},`); await click("toggle", k); break; }
+      case "add-item": { const t = `${pick(ITEMS)} ${++made}`; trail.push(`add-item ${t}`); await page.locator(sel("item-input")).first().fill(t, { timeout: 2000 }); if (ui.selected != null) intend(`addItem:${ui.selected},${t}`); await click("add-item"); break; }
+      case "archive-tab": trail.push("tab archive"); await click("tab-archive"); ui.page = "archive"; ui.selected = null; ui.visit++; intents = []; lateVisit = false; looseOrder = false; break;
+      case "board-tab": trail.push("tab board"); await click("tab-board"); ui.page = "board"; ui.selected = null; ui.visit++; intents = []; lateVisit = false; looseOrder = false; break;
       case "restore": { const n = await page.locator(sel("restore")).count(); const k = Math.floor(r() * n); trail.push(`restore ${k}`); await click("restore", k); break; }
       default: if (choice.startsWith("retry-")) { trail.push(choice); await click(choice); }
     }
@@ -354,14 +367,14 @@ async function session(browser, url, seed, steps, log, others = false, limit = f
       if (others && r() < 0.12) { otherUser(); await everyFrame((await pending()).length === 0); continue; }
       if (limit && r() < 0.1) { fillDoing(); continue; }
       if (keys.length && r() < 0.4) await answerOne(keys); else await move().catch(e => { trail.push(`(move failed: ${e.message.split("\n")[0].slice(0, 80)})`); });
-      await track();
-      await everyFrame((await pending()).length === 0);
+      await track(); await matchIntents(); await track();
+      await everyFrame((await inAir()).length === 0);
     }
     for (let guard = 0; !found.length && guard < 200; guard++) {
       await track();
       const keys = await pending();
       if (!keys.length) break;
-      await answerOne(keys); await track(); await everyFrame((await pending()).length === 0);
+      await answerOne(keys); await track(); await matchIntents(); await track(); await everyFrame((await inAir()).length === 0);
     }
     if (errors.length && !found.length) note("page error", errors[0].slice(0, 120));
   } finally { await page.close(); }

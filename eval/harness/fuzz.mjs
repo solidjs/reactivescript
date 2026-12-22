@@ -48,6 +48,7 @@ export function freshServer() {
   };
 }
 const row = i => ({ id: i.id, title: i.title, assignee: i.assignee });
+const SERIAL = process.argv.includes("--serial");   // only for apps that pass tasks/<task>/probe-serial.mjs
 const WRITES = new Set(["assign", "renameIssue", "closeIssue", "addComment", "addLabel", "removeLabel", "saveSettings"]);
 
 /** the answer the server gives `key` now, applying a write; `fail` = the server declines / the read fails */
@@ -104,16 +105,27 @@ async function session(browser, url, seed, steps, log, r9 = false, r15 = false) 
     const asked = await page.evaluate(() => globalThis.__flights.asked()); const count = k => asked.filter(x => x === k).length;
     for (const k of await pending()) {
       if (!WRITES.has(k.slice(0, k.indexOf(":")))) continue;
-      if (!writes.has(k)) { if (!writes.size) started = []; const w = { ...writeOf(k), seq: seq++, gen }; writes.set(k, w); started.push(w); }
+      if (!writes.has(k)) { if (!writes.size) started = []; const w = { ...writeOf(k), seq: seq++, gen }; writes.set(k, w); started.push(w); const j = intents.findIndex(x => x.issue === w.issue && x.field === w.field); if (j >= 0) intents.splice(j, 1); }
       else if (count(k) > askCount.get(k)) { const w = writes.get(k); started.splice(started.indexOf(w), 1); w.seq = seq++; started.push(w); }
       askCount.set(k, count(k));
     }
+  };
+  // queued writes (Ryan 2026-12-22: a serial write queue is consistent): a write the user started counts as in flight
+  // from the click until the app sends it, as long as another write is out; dropped once nothing is out
+  let intents = [];
+  const rowIssue = (id, n) => page.locator(sel(id)).nth(n).evaluate(b => { let e = b; while (e && !(e.matches('[data-testid="issue"]') || e.querySelectorAll('[data-testid="issue"]').length === 1)) e = e.parentElement; const t = e ? (e.matches('[data-testid="issue"]') ? e : e.querySelector('[data-testid="issue"]')).textContent : ""; const m = t.match(/#(\d+)/); return m ? Number(m[1]) : null; }).catch(() => null);
+  const intend = (issue, field, value) => { if (SERIAL && issue != null) intents.push({ issue, field, value }); };
+  const matchIntents = async () => {
+    if (!intents.length) return;
+    for (let i = 0; i < 10 && intents.length && !(await pending()).some(k => WRITES.has(k.slice(0, k.indexOf(":")))); i++) await page.waitForTimeout(50);
+    if (!(await pending()).some(k => WRITES.has(k.slice(0, k.indexOf(":"))))) intents = [];
   };
   const busy = () => writes.size > 0;
   let inFlight = false;   // anything in the air at this frame (A1: an action runs until its refresh answers)
   const allowed = (id, field) => {
     const x = srv.issues.find(i => i.id === id); const vals = new Set([x[field]]);
     for (const w of writes.values()) if (w.issue === id && w.field === field) vals.add(w.value);
+    for (const w of intents) if (w.issue === id && w.field === field) vals.add(w.value);
     if (inFlight) for (const d of declined) if (d.issue === id && d.field === field) vals.add(d.value);   // A1
     for (const t of stale) if (t.issue === id && t.field === field) vals.add(t.before);   // A4
     for (const w of started) if (w.accepted && w.issue === id && w.field === field && (busy() || w === started.filter(s => s.accepted && s.issue === id && s.field === field).at(-1))) vals.add(w.value);   // A2
@@ -127,7 +139,7 @@ async function session(browser, url, seed, steps, log, r9 = false, r15 = false) 
       if (!x) { out.push(["unknown row", `#${p.id}`]); continue; }
       if (valuesToo && !allowed(p.id, "title").has(p.title)) out.push(["row title", `#${p.id} shows "${p.title}", server "${x.title}"`]);
       if (valuesToo && !allowed(p.id, "assignee").has(p.assignee)) out.push(["row assignee", `#${p.id} shows ${p.assignee}, server ${x.assignee}`]);
-      if (filter === "open" && !x.open && ![...writes.values()].some(w => w.issue === p.id && w.field === "open") && !stale.some(t => t.issue === p.id && t.field === "open")) {
+      if (filter === "open" && !x.open && ![...writes.values(), ...intents].some(w => w.issue === p.id && w.field === "open") && !stale.some(t => t.issue === p.id && t.field === "open")) {
         const lingering = inFlight && declined.some(d => d.issue === p.id && d.field === "open");
         if (!lingering) out.push(["closed row shown", `#${p.id} is closed on the server`]);
       }
@@ -135,7 +147,7 @@ async function session(browser, url, seed, steps, log, r9 = false, r15 = false) 
     }
     if (filter === "open") for (const x of srv.issues.filter(i => i.open)) {
       if (parsed.some(p => p.id === x.id)) continue;
-      const closing = [...writes.values()].some(w => w.issue === x.id && w.field === "open");
+      const closing = [...writes.values(), ...intents].some(w => w.issue === x.id && w.field === "open");
       const lingering = inFlight && declined.some(d => d.issue === x.id && d.field === "open");     // A1
       if (!closing && !lingering) out.push(["open row missing", `#${x.id}`]);
     }
@@ -174,7 +186,7 @@ async function session(browser, url, seed, steps, log, r9 = false, r15 = false) 
   }
 
   async function everyFrame() {
-    inFlight = (await pending()).length > 0;
+    inFlight = (await pending()).length > 0 || intents.length > 0;
     if (ui.page !== "issues") return;
     const rows = await texts("issue");
     const listText = await text("list");
@@ -278,17 +290,17 @@ async function session(browser, url, seed, steps, log, r9 = false, r15 = false) 
     switch (m) {
       case "select": { const t = pick(rows); const id = Number(t.match(/^#(\d+)/)?.[1]); if (!id) return; trail.push(`select #${id}`); await page.locator(sel("issue"), { hasText: `#${id} ` }).first().click({ timeout: 2000 }); if ((await pending()).length && ui.selected !== id) held.selections.add(ui.selected); ui.selected = id; break; }
       case "user": { const u = pick(USERS); trail.push(`user ${u}`); await page.locator(sel("user")).first().fill(u, { timeout: 2000 }); break; }
-      case "assign": trail.push("assign"); await click("assign"); break;
-      case "rename": { const t = pick(TITLES); trail.push(`rename ${t}`); await page.locator(sel("title-input")).first().fill(t, { timeout: 2000 }); await click("rename"); break; }
-      case "close": trail.push("close"); await click("close"); break;
-      case "row-assign": { const n = Math.floor(r() * (await page.locator(sel("row-assign")).count())); trail.push(`row-assign ${n}`); await click("row-assign", n); break; }
-      case "row-close": { const n = Math.floor(r() * (await page.locator(sel("row-close")).count())); trail.push(`row-close ${n}`); await click("row-close", n); break; }
+      case "assign": trail.push("assign"); intend(ui.selected, "assignee", (await page.locator(sel("user")).first().inputValue().catch(() => "")) || null); await click("assign"); break;
+      case "rename": { const t = pick(TITLES); trail.push(`rename ${t}`); await page.locator(sel("title-input")).first().fill(t, { timeout: 2000 }); intend(ui.selected, "title", t); await click("rename"); break; }
+      case "close": trail.push("close"); intend(ui.selected, "open", false); await click("close"); break;
+      case "row-assign": { const n = Math.floor(r() * (await page.locator(sel("row-assign")).count())); trail.push(`row-assign ${n}`); intend(await rowIssue("row-assign", n), "assignee", (await page.locator(sel("user")).first().inputValue().catch(() => "")) || null); await click("row-assign", n); break; }
+      case "row-close": { const n = Math.floor(r() * (await page.locator(sel("row-close")).count())); trail.push(`row-close ${n}`); intend(await rowIssue("row-close", n), "open", false); await click("row-close", n); break; }
       case "add-label": { const l = pick(LABELS); trail.push(`add-label ${l}`); await page.locator(sel("label-input")).first().fill(l, { timeout: 2000 }); await click("add-label"); break; }
       case "remove-label": { const n = Math.floor(r() * (await page.locator(sel("remove-label")).count())); trail.push(`remove-label ${n}`); await click("remove-label", n); break; }
       case "post": { const t = pick(TEXTS); trail.push(`post ${t}`); await page.locator(sel("comment-input")).first().fill(t, { timeout: 2000 }); await click("post"); break; }
       case "filter": { const f = ui.filter === "open" ? "closed" : "open"; trail.push(`filter ${f}`); if ((await pending()).length) { held.filters.add(ui.filter); for (const t of await texts("issue")) { const m = t.match(/^#(\d+)/); if (m) held.rows.add(Number(m[1])); } } await click(`filter-${f}`); ui.filter = f; break; }
       case "focus": trail.push("focus"); await page.evaluate(() => { Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true }); for (const t of [document, window]) t.dispatchEvent(new Event("visibilitychange")); window.dispatchEvent(new Event("blur")); Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true }); for (const t of [document, window]) t.dispatchEvent(new Event("visibilitychange")); window.dispatchEvent(new Event("focus")); }); break;
-      case "leave": trail.push("tab help"); await click("tab-help"); ui.page = "help"; gen++; break;
+      case "leave": trail.push("tab help"); await click("tab-help"); ui.page = "help"; gen++; intents = []; break;
       case "back": trail.push("tab issues"); await click("tab-issues"); ui.page = "issues"; ui.filter = "open"; ui.selected = null; gen++; stale = []; held = { filters: new Set(), selections: new Set(), rows: new Set() }; break;
     }
     await settle();
@@ -301,7 +313,7 @@ async function session(browser, url, seed, steps, log, r9 = false, r15 = false) 
       await track();
       const keys = await pending();
       if (keys.length && r() < (r9 ? 0.4 : 0.5)) await answerOne(keys); else await move().catch(e => { trail.push(`(move failed: ${e.message.split("\n")[0].slice(0, 80)})`); });
-      await track();
+      await track(); await matchIntents(); await track();
       await everyFrame();
       if (found.length) break;
     }
@@ -309,7 +321,7 @@ async function session(browser, url, seed, steps, log, r9 = false, r15 = false) 
       await track();
       const keys = await pending();
       if (!keys.length) break;
-      await answerOne(keys); await track(); await everyFrame();
+      await answerOne(keys); await track(); await matchIntents(); await track(); await everyFrame();
     }
     if (!found.length && !(await pending()).length) await atRest();
     if (errors.length && !found.length) note("page error", errors[0].slice(0, 120));
