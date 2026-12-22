@@ -659,7 +659,7 @@ export class Runtime {
       case "el": { for (const c of i.children) this.patchItem(c); return; }
       case "comp": return this.patchLanes(i.inst);
       case "mif": {
-        if (i.cond.lane && i.inflight !== i.committed && i.inflight && ![...i.cond.lanes].some(l => this.heldLanes.has(l)) && !this.bornHeld(i.inflight.inst)) {   // D-25: a verdict-opened branch is a mainline mount: attaches now — unless its content is born held (D-1, decision 4 of #4695; S-solid-46): then the old arm stays until the landing
+        if (i.cond.lane && i.inflight !== i.committed && i.inflight && ![...i.cond.lanes].some(l => this.heldLanes.has(l) || this.frozen(l)) && !this.bornHeld(i.inflight.inst)) {   // D-25: a verdict-opened branch is a mainline mount: attaches now — unless its content is born held (D-1, decision 4 of #4695; S-solid-46): then the old arm stays until the landing
           i.committed?.inst.region.dispose(); i.committed = i.inflight; this.commit(i.committed.inst, null);
         }
         if (i.committed) this.patchLanes(i.committed.inst); return;

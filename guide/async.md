@@ -6,9 +6,10 @@ don't need them to follow it.
 ## Rule zero: don't track requests yourself
 
 Don't write sequence numbers, request ids, "latest token" checks, `if (stillCurrent)` guards, cancellation flags,
-or lists of pending requests. In .rx those are bugs waiting to happen, and they are never needed. The language
+or lists of pending requests. In .rx those are bugs waiting to happen, and answers never need them. The language
 already knows which question is current and which change a write belongs to. If you're reaching for a counter, you
-want one of the moves below.
+want one of the moves below. The one exception is which of two overlapping failures to show (section 3): writes land in
+the order their answers arrive, and only you know that the newer save's message matters more.
 
 ## What lands together, and what waits
 
@@ -19,7 +20,7 @@ across its awaits, and the handler that launches it joins it (AC-1). Then every 
 too, so `open := false; page := 2` closes the menu only when page 2 arrives (S-flush-1).
 
 Usually that's right: the screen changes in one frame. When a write must not wait (clear the input you just
-submitted, close a menu, clear an error), give it its own instant: `onFlush(() => { text := "" })` (EF-8). The
+submitted, close a menu), give it its own instant: `onFlush(() => { text := "" })` (EF-8). The
 compiler can't tell a reset from a write that should wait with the rest, such as a tab highlight that moves with its
 page, so it's your call. Decide it for each write that sits next to work that loads.
 
@@ -103,23 +104,52 @@ export source saveError: string := ""
 
 export action save(next: Profile) {
   guess profile := next        // shows now; reverts by itself if the save fails
-  onFlush(() => { saveError := "" })   // the old error goes now, in its own instant (EF-8)
+  saveError := ""              // this save starts with no error: lands when the action ends
+  guess saveError := ""        // optional: hide the old error now, as if this save works
   affects profile                   // `pending? profile` is true until the save ends
   try {
     let answer = await saveProfile(next)
     profile := answer               // the truth
   } catch (e) {
     saveError := e.message          // lands in the same frame as the revert
-    onFlush(() => { saveError := e.message })   // and stays, if the body failed before its first await
   }
 }
 ```
 
-Write the error both ways. A failure after the `await` lands in the action's last instant, with the revert, and the
-`onFlush` run then writes the same value, which changes nothing. A failure before the first `await` (a `throw`, or a
-call that throws) lands in the action's first instant, so the clear above runs after it and would erase it; the second
-`onFlush` runs after the clear, in an instant of its own (EF-8: one step's callbacks run in call order, each on its
-own), and puts it back.
+**Clear the error at the start of the action, and write it in the catch.** Both are plain writes, so they land when the action ends: the old error stays up until then, next to whatever `pending?` shows.
+That can be what you want: Solid's todos example keeps a row's error and its retry button until the retry has an
+answer.
+
+**Hiding the old error at once is a choice, and it's a guess:** `guess saveError := ""` guesses that this try works. It
+shows now and ends with the action, and then the plain writes show. So it doesn't replace the clear above it: without
+that one, the old error comes back after a save that worked.
+
+Clear at the start, not after the `await`. With two saves out, the later one can fail first; an earlier save that then
+succeeds would wipe the newer error with a clear of its own (S-guess-error-1). That is the only ordering problem this
+placement solves: it keeps a success from wiping an error. It doesn't put errors in order.
+
+**When two saves can be out at once and both can fail**, a plain write in the catch shows the failure that arrived last,
+which may be the older save's, wherever the clear is. Disable the save button while `pending? profile`, if one save at
+a time is fine. Otherwise number the saves, and let a failure replace only an older one (S-guess-error-2):
+
+```rx
+export source tries := 0
+export source saveError: { n: number, message: string } := { n: 0, message: "" }
+
+export action save(next: Profile) {
+  let n = latest tries + 1         // `latest`: counts the saves still out
+  tries := n
+  saveError := { n: 0, message: "" }
+  guess profile := next
+  affects profile
+  try {
+    let answer = await saveProfile(next)
+    profile := answer
+  } catch (e) {
+    saveError := last => last.n > n ? last : { n, message: e.message }
+  }
+}
+```
 
 A handler can be the action itself, with no keyword: an arrow that writes `guess`, declares `affects`, or both
 writes and awaits is an action (AC-1b). Declare a named `action` when you call it from more than one place.
@@ -132,7 +162,7 @@ by what the screen should do:
 | --- | --- |
 | Show a value now, and take it back if the action fails | `guess x := v` (x is a source or an equation) |
 | `pending? x` true while the action runs | `affects x` |
-| Land a UI write now and keep it (close a menu, clear a message) | `onFlush(() => { x := v })` (EF-8) |
+| Land a UI write now and keep it (close a menu, clear an input) | `onFlush(() => { x := v })` (EF-8) |
 | Record the server's answer | `x := answer` after the `await` |
 | Handle a failure | `try { … } catch (e) { … }`: the catch's writes and the revert are one frame (AC-7) |
 
@@ -259,8 +289,8 @@ errors and guesses of the last visit then show on the next.
   in flight, the list's rows wait for that action (H-11), declined guesses included. That's by design; see "When
   a guess holds" above.
 - **A click waits for an action it has nothing to do with.** A plain write to a source an action in flight has
-  written or guessed joins that action's hold (H-2): a click that clears the action's error waits for the
-  server. Keep such a write off the action's sources, or make it an `onFlush` run.
+  written or guessed joins that action's hold (H-2): a click outside the action that writes its error source (a
+  "dismiss" button) waits for the server. Keep such a write off the action's sources, or make it an `onFlush` run.
 - **A failure stays up while its retry is in flight.** That's H-12. To show `loading…` instead, put
   `loading on(k)` above the `errored`.
 - **The server accepted, and the screen went back to the old value.** The action guessed on one question and
