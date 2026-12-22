@@ -10,6 +10,23 @@ export const extra: Record<string, string> = {
   </main>
 }
 `,
+  "a guess over a plain source": `export default component App() {
+  source name := "Ann"
+  source err := ""
+  action rename(to: string) {
+    err := ""
+    guess err := ""
+    guess name := to
+    try {
+      let r = await fetch("save:" + to)
+      name := r
+    } catch (e) {
+      err := e.message
+    }
+  }
+  <button onClick={() => rename("Bob")}>{name}{err}</button>
+}
+`,
   "catches on awaits": `export error Gone(n: number) => \`gone \${n}\`
 
 export default component App() {

@@ -1085,7 +1085,7 @@ export function toRx(ast: Node, src: string, opts: { declared?: Declared; module
             const q = question(a[0], !!truth || !!v);
             return `source ${truth ? truth[1] : get}${typeArg(init!)} = ${q}${v ? ` -> ${expr(v)}` : ""}`.split("\n");
           }
-          return `source ${get}${typeArg(init!)} := ${a[0] ? first(a[0]) : "undefined"}`.split("\n");
+          return `source ${truth ? truth[1] : get}${typeArg(init!)} := ${a[0] ? first(a[0]) : "undefined"}`.split("\n");
         }
         if (name === "createStore") {
           if (isFn(a[0])) return `source ${get}${typeArg(init!)} = ${question(a[0], false)}`.split("\n");
