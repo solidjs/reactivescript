@@ -104,7 +104,7 @@ export source saveError: string := ""
 export action save(next: Profile) {
   guess profile := next        // shows now; reverts by itself if the save fails
   saveError := ""              // this save starts with no error: lands when the action ends
-  guess saveError := ""        // optional: hide the old error now, as if this save works
+  guess saveError := ""        // the old error goes now, as if this save works
   affects profile                   // `pending? profile` is true until the save ends
   try {
     let answer = await saveProfile(next)
@@ -115,13 +115,14 @@ export action save(next: Profile) {
 }
 ```
 
-**Clear the error at the start of the action, and write it in the catch.** Both are plain writes, so they land when the action ends: the old error stays up until then, next to whatever `pending?` shows.
-That can be what you want: Solid's todos example keeps a row's error and its retry button until the retry has an
-answer.
+**Clear the error at the start of the action, and write it in the catch.** Both are plain writes, so they land when
+the action ends. The plain clear alone does not take the old error off the screen when the new try starts: it stays up
+until the server answers.
 
-**Hiding the old error at once is a choice, and it's a guess:** `guess saveError := ""` guesses that this try works. It
-shows now and ends with the action, and then the plain writes show. So it doesn't replace the clear above it: without
-that one, the old error comes back after a save that worked.
+**To clear it as soon as the new try starts, add the guess.** `guess saveError := ""` guesses that this try works. It
+shows now and ends with the action, and then the plain writes show. Keep the plain clear with it: without that one, the
+old error comes back after a save that worked. Leave the guess out only when the old error should stay up during the
+retry: Solid's todos example keeps a row's error and its retry button until the retry has an answer.
 
 Clear at the start, not after the `await`. With two saves out, the later one can fail first; an earlier save that then
 succeeds would wipe the newer error with a clear of its own (S-guess-error-1). If both
