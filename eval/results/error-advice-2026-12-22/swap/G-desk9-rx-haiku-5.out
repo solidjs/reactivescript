@@ -1,0 +1,4 @@
+✗ base: selecting after not found shows loading, not the old message
+✗ base: a failing list leaves the detail alone
+✗ related help landing out of order shows the selected issue's
+74/77 passed

@@ -1,0 +1,63 @@
+import pure { search, fetchItem } from "./api"
+
+export component HelpPage(props: { query: string; hit: number | null }) {
+  // seeded once, then the user's
+  source query := peek(props.query)
+  source selected: number | null := peek(props.hit)
+
+  // the hits, or one with no id carrying the message of the search that failed: a failure is shown in the results' place, and like them it
+  // gives way to the next query
+  found: { id: number | null; name: string }[] = await (query.length < 2 ? [] : search(query)) catch (e) => [{ id: null, name: e.message }]
+  item = selected == null ? null : await fetchItem(selected)
+
+  <section>
+    <input data-testid="query" aria-label="Search help" value={latest query} onInput={(e) => { query := e.target.value }} />
+    <div data-testid="results">
+      {if query.length == 1 {
+        <p>too short: {query}</p>
+      } else if query.length > 1 {
+        {loading fallback { <p>searching…</p> } {
+          <div>
+            {if latest query != query { <p>searching…</p> }}
+            {if found.some(h => h.id == null) {
+              {if latest query == query { <p>search failed: {found[0].name}</p> }}
+            } else {
+              <div>
+                <p>{found.length} results for {query}</p>
+                <ul>
+                  {for hit in found {
+                    <li data-testid="hit" onClick={() => { selected := hit.id }}>
+                      <button type="button">{selected == hit.id ? "> " : ""}{hit.name}</button>
+                    </li>
+                  }}
+                </ul>
+              </div>
+            }}
+          </div>
+        }}
+      }}
+    </div>
+    <div data-testid="item">
+      {if selected == null { <p>pick a result</p> }}
+      {for id in selected == null ? [] : [selected] {
+        {loading fallback { <p>loading…</p> } {
+          {errored fallback(e) {
+            <div>
+              <p>failed: {e.message}</p>
+              <button type="button" data-testid="retry-item" onClick={() => { refresh item }}>retry</button>
+            </div>
+          } {
+            {if item == null {
+              <p>item {id} not found</p>
+            } else {
+              <div>
+                <h2>{item.name}</h2>
+                <p>{item.blurb}</p>
+              </div>
+            }}
+          }}
+        }}
+      }}
+    </div>
+  </section>
+}

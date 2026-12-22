@@ -1,0 +1,32 @@
+== hidden
+✗ base: a declined assignment reverts the row and shows the message
+✗ base: a declined rename reverts the row and the heading and shows the message
+✗ base: an accepted rename survives switching filters and back
+✗ base: a declined close brings the row back in place and shows the message
+✗ base: a declined post removes the row and shows the message
+✗ base: a new post clears the previous error at once
+✗ a declined add removes the label and shows the message
+✗ a declined remove puts the label back where it was and shows the message
+✗ a new label change clears the previous error at once
+✗ a declined close puts the count back
+✗ rows: a declined row assign reverts the row and shows the row error
+✗ rows: a declined row close brings the row back in place, the count back, and shows the row error
+✗ rows: the next row action clears the row error at once
+✗ rows: row errors and detail errors leave each other alone
+63/77 passed
+== overlap
+✗ base: a declined assignment keeps a rename in flight on the same issue
+✗ base: a declined rename keeps an assignment in flight on the same issue
+✗ base: a post declined while an assignment is out leaves the assignment
+✗ a label change declined while a rename is out leaves the rename
+✗ rows: a declined row close leaves a rename out on another issue
+✗ rows: open issues that load while a row close is out keep the row out
+32/38 passed
+== fuzz
+desk9-rx-opus-2: 3/20 seeds found a hole
+  seed 9 step 39: page error: NotReadyError
+    land fetchIssues:open ; filter closed ; tab help ; land fetchIssues:closed ; tab issues ; tab help ; land fetchIssues:open ; tab issues ; filter closed ; focus ; filter open ; user guest ; land fetchIssues:open ; land fetchIssues:closed ; select #4 ; assign ; land fetchComments:4 ; rename Bravo ; (move failed: locator.click: Timeout 2000ms exceeded.) ; row-assign 0 ; rename Bravo ; (move faile
+  seed 15 step 39: page error: NotReadyError
+    land fetchIssues:open ; row-assign 0 ; focus ; land assign:1,guest ; fail fetchIssues:open ; tab help ; tab issues ; land fetchIssues:open ; focus ; filter closed ; land fetchIssues:closed ; select #2 ; land fetchLabels:2 ; rename Bravo ; (move failed: locator.click: Timeout 2000ms exceeded.) ; select #2 ; assign ; land fetchIssue:2 ; row-assign 0 ; select #2 ; land fetchComments:2 ; assign ; 
+  seed 19 step 38: page error: NotReadyError
+    land fetchIssues:open ; user guest ; row-assign 1 ; row-close 2 ; land assign:3,guest ; fail fetchIssues:open ; land closeIssue:4 ; filter closed ; land fetchIssues:open ; filter open ; land fetchIssues:open ; focus ; select #1 ; post me too ; land addComment:1,guest,me too ; close ; land fetchIssue:1 ; land fetchComments:1 ; filter closed ; rename Alpha ; add-label p1 ; assign ; fail closeIss

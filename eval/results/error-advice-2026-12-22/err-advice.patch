@@ -1,0 +1,125 @@
+diff --git a/guide/async.md b/guide/async.md
+index 7935bdf..523867c 100644
+--- a/guide/async.md
++++ b/guide/async.md
+@@ -19,7 +19,7 @@ across its awaits, and the handler that launches it joins it (AC-1). Then every
+ too, so `open := false; page := 2` closes the menu only when page 2 arrives (S-flush-1).
+ 
+ Usually that's right: the screen changes in one frame. When a write must not wait (clear the input you just
+-submitted, close a menu, clear an error), give it its own instant: `onFlush(() => { text := "" })` (EF-8). The
++submitted, close a menu), give it its own instant: `onFlush(() => { text := "" })` (EF-8). The
+ compiler can't tell a reset from a write that should wait with the rest, such as a tab highlight that moves with its
+ page, so it's your call. Decide it for each write that sits next to work that loads.
+ 
+@@ -103,23 +103,29 @@ export source saveError: string := ""
+ 
+ export action save(next: Profile) {
+   guess profile := next        // shows now; reverts by itself if the save fails
+-  onFlush(() => { saveError := "" })   // the old error goes now, in its own instant (EF-8)
++  saveError := ""              // this save starts with no error: lands when the action ends
++  guess saveError := ""        // optional: hide the old error now, as if this save works
+   affects profile                   // `pending? profile` is true until the save ends
+   try {
+     let answer = await saveProfile(next)
+     profile := answer               // the truth
+   } catch (e) {
+     saveError := e.message          // lands in the same frame as the revert
+-    onFlush(() => { saveError := e.message })   // and stays, if the body failed before its first await
+   }
+ }
+ ```
+ 
+-Write the error both ways. A failure after the `await` lands in the action's last instant, with the revert, and the
+-`onFlush` run then writes the same value, which changes nothing. A failure before the first `await` (a `throw`, or a
+-call that throws) lands in the action's first instant, so the clear above runs after it and would erase it; the second
+-`onFlush` runs after the clear, in an instant of its own (EF-8: one step's callbacks run in call order, each on its
+-own), and puts it back.
++**Clear the error at the start of the action, and write it in the catch.** Both are plain writes, so they land when the action ends: the old error stays up until then, next to whatever `pending?` shows.
++That can be what you want: Solid's todos example keeps a row's error and its retry button until the retry has an
++answer.
++
++**Hiding the old error at once is a choice, and it's a guess:** `guess saveError := ""` guesses that this try works. It
++shows now and ends with the action, and then the plain writes show. So it doesn't replace the clear above it: without
++that one, the old error comes back after a save that worked.
++
++Clear at the start, not after the `await`. With two saves out, the later one can fail first; an earlier save that then
++succeeds would wipe the newer error with a clear of its own (S-guess-error-1). If both
++saves fail, the last failure to arrive shows.
+ 
+ A handler can be the action itself, with no keyword: an arrow that writes `guess`, declares `affects`, or both
+ writes and awaits is an action (AC-1b). Declare a named `action` when you call it from more than one place.
+@@ -132,7 +138,7 @@ by what the screen should do:
+ | --- | --- |
+ | Show a value now, and take it back if the action fails | `guess x := v` (x is a source or an equation) |
+ | `pending? x` true while the action runs | `affects x` |
+-| Land a UI write now and keep it (close a menu, clear a message) | `onFlush(() => { x := v })` (EF-8) |
++| Land a UI write now and keep it (close a menu, clear an input) | `onFlush(() => { x := v })` (EF-8) |
+ | Record the server's answer | `x := answer` after the `await` |
+ | Handle a failure | `try { … } catch (e) { … }`: the catch's writes and the revert are one frame (AC-7) |
+ 
+@@ -259,8 +265,8 @@ errors and guesses of the last visit then show on the next.
+   in flight, the list's rows wait for that action (H-11), declined guesses included. That's by design; see "When
+   a guess holds" above.
+ - **A click waits for an action it has nothing to do with.** A plain write to a source an action in flight has
+-  written or guessed joins that action's hold (H-2): a click that clears the action's error waits for the
+-  server. Keep such a write off the action's sources, or make it an `onFlush` run.
++  written or guessed joins that action's hold (H-2): a click outside the action that writes its error source (a
++  "dismiss" button) waits for the server. Keep such a write off the action's sources, or make it an `onFlush` run.
+ - **A failure stays up while its retry is in flight.** That's H-12. To show `loading…` instead, put
+   `loading on(k)` above the `errored`.
+ - **The server accepted, and the screen went back to the old value.** The action guessed on one question and
+diff --git a/guide/reference.md b/guide/reference.md
+index 1133a3e..478dcaf 100644
+--- a/guide/reference.md
++++ b/guide/reference.md
+@@ -68,8 +68,10 @@ Expr      ::= TypeScript's, without assignment, `this`, `function`, `new` on rea
+   action, the answer lands with the action's commit (AC-4).
+ - `affects x`: `pending? x` is true until this change commits (AC-5).
+ - `onFlush(() => { … })`: runs right after this run's instant, even while the action holds it. Use it for a write
+-  that must land now, such as clearing an input or an error (EF-8). `onSettled(() => { … })` runs when the change
+-  commits (EF-7).
++  that must land now, such as clearing an input (EF-8). `onSettled(() => { … })` runs when the change commits (EF-7).
++- An action's error: `err := ""` at the start and `err := e.message` in the catch, both landing when it ends. To hide the
++  old error at once, add `guess err := ""` (AC-3). Don't clear after the `await`: that can wipe a later try's error. If two
++  tries both fail, the last failure to arrive shows.
+ - Reading in a handler gives the committed value (what the screen shows). A handler that reads an equation that may
+   have no value yet (first load) or may have failed must handle that: a `try`, a first value on the equation
+   (`await e -> v`), the element inside that value's `loading` and `errored` regions, or `disabled={…}` reading it
+diff --git a/spec/06-stores.md b/spec/06-stores.md
+index d3cafc1..bce6bf2 100644
+--- a/spec/06-stores.md
++++ b/spec/06-stores.md
+@@ -195,8 +195,9 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
+   ephemeral state that shows while the work runs ("saving", a spinner, a
+   pending row) is a guess, `guess x := v` (ST-5c; on any source, `source
+   saving := false`); a reset that lands
+-  now and stays (clear an error, clear an input, close a menu) is
+-  `onFlush(() => { x := v })` (02 EF-8). A write meant to be held — a
++  now and stays (clear an input, close a menu) is
++  `onFlush(() => { x := v })` (02 EF-8). Hiding the action's own old
++  error at once is a guess (07 decision 18). A write meant to be held — a
+   transition: `action go() { id := 2; await prefetch() }` (S-solid-20) — is
+   written in a declared action, which this check does not cover: `action`
+   is the author saying "hold it". Guesses and `affects` are not plain writes
+diff --git a/spec/07-surface.md b/spec/07-surface.md
+index 877af73..c38b4c2 100644
+--- a/spec/07-surface.md
++++ b/spec/07-surface.md
+@@ -553,7 +553,16 @@ Expr      ::= TSExpr with §3's removals and additions
+     will answer reads wrong on its face (`guess saveError := …`: the eval's
+     pilot runs wrote that nine times as `optimistic`, `GUESS_NO_QUESTION`).
+     (A guess on a `:=` source became legal on 2026-11-20, decision 21, so
+-    that misuse is now a "while it runs" value that reverts.) `optimistic` is not reserved: Solid's primitive keeps its name, and the
++    that misuse is now a "while it runs" value that reverts.)
++    An action that hides its old error at once does it that way (ruled
++    2026-12-22, replacing the `onFlush` clear of 2026-11-11): the action
++    guesses it will work, `guess err := ""`. Whether to is the author's
++    choice; without it the error stays up until the action ends. Either
++    way the plain writes show then: `err := ""` at the start, so that an
++    earlier action's success does not wipe a later one's error, and
++    `err := e.message` in the catch (S-guess-error-1). When two
++    tries both fail, the failure that arrived last shows; that is fine
++    (ruled 2026-12-22). `optimistic` is not reserved: Solid's primitive keeps its name, and the
+     keyword need not. `source` was weighed against `state`
+     and `signal` the same day and kept (decision 2): `signal` reads as atomic
+     beside stores, and an equation is state too.

@@ -1,0 +1,63 @@
+import pure { loadSettings } from "./api"
+import { saveSettings, Settings } from "./api"
+
+fn nameProblem(name: string): string =>
+  name.length == 0 ? "Display name is required"
+  : name.length > 20 ? `Display name must be at most 20 characters, not ${name.length}`
+  : ""
+
+// `nth`: which save this visit it came from, none when loaded.
+type Saved = Settings & { nth?: number }
+
+export component SettingsPage() {
+  source settings: Saved = await loadSettings()
+  source saves: number := 0
+  source saving: boolean := false
+  source saveError: string := ""
+
+  action save(next: Settings, nth: number) {
+    guess settings := next
+    guess saving := true
+    saveError := ""
+    guess saveError := ""
+    try {
+      let answer = await saveSettings(next)
+      // Two saves can be answered out of order: the one made last is what the user saved.
+      settings := was => (was.nth ?? 0) > nth ? was : { ...answer, nth: nth }
+    } catch (e) {
+      saveError := e.message
+    }
+  }
+
+  <section>
+    {loading fallback { <p data-testid="load">Loading settings…</p> } {
+      {errored fallback(e) {
+        <p data-testid="load">Could not load settings: {e.message}</p>
+        <button data-testid="retry-load" onClick={() => { refresh settings }}>retry</button>
+      } {
+        <p data-testid="saved">Saved: {settings.name} · {settings.theme} · {settings.density}{saving ? " (saving…)" : ""}</p>
+        <SettingsForm initial={settings} onSave={next => { let nth = latest saves + 1; saves := nth; save(next, nth) }} />
+        {if saveError != "" { <p data-testid="save-error">Save failed: {saveError}</p> }}
+      }}
+    }}
+  </section>
+}
+
+component SettingsForm(props: { initial: Settings; onSave: (next: Settings) => void }) {
+  // Seeded once; from then on the draft is the user's.
+  source name: string := peek(props.initial.name)
+  source theme: string := peek(props.initial.theme)
+  source density: string := peek(props.initial.density)
+  problem = nameProblem(name)
+
+  <div>
+    <input data-testid="name" aria-label="Display name" value={name} onInput={(e) => { name := e.target.value }} />
+    <span data-testid="name-count">{name.length}/20</span>
+    {if problem != "" { <p data-testid="name-error">{problem}</p> }}
+    <button data-testid="theme-light" onClick={() => { theme := "light" }}>light</button>
+    <button data-testid="theme-dark" onClick={() => { theme := "dark" }}>dark</button>
+    <button data-testid="density-toggle" onClick={() => { density := d => d == "compact" ? "comfortable" : "compact" }}>density</button>
+    <p data-testid="preview">Preview: {theme} / {density}</p>
+    <button data-testid="save" onClick={() => { if (problem == "") { props.onSave({ name: name, theme: theme, density: density }) } }}>save</button>
+  </div>
+}

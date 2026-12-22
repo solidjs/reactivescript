@@ -1,0 +1,52 @@
+import pure { search, fetchItem } from "./api"
+import { Item } from "./api"
+
+error ItemNotFound(id: number) => `item ${id} not found`
+fn foundItem(it: Item | null, id: number): Item => it == null ? throw ItemNotFound(id) : it
+
+export component HelpPage(props: { start: { query: string; hit: number | null } }) {
+  // Seeded once: from a related hit, or empty when the tab opened the page.
+  source query := peek(props.start.query)
+  source selected: number | null := peek(props.start.hit)
+
+  answer = query.length < 2 ? null : await search(query)
+  hits key id = answer == null ? [] : answer
+  item = selected == null ? null : foundItem(await fetchItem(selected), selected)
+
+  <label>Search help{" "}
+    <input data-testid="query" value={latest query} onInput={(e) => { query := e.target.value }} />
+  </label>
+  <section data-testid="results" aria-live="polite">
+    {if (latest query).length == 1 { <p>too short: {latest query}</p> }}
+    {loading fallback { <p>searching…</p> } {
+      {if pending? answer { <p>searching…</p> }}
+      {errored fallback(e) { <p>search failed: {e.message}</p> } {
+        {if answer != null {
+          <p>{hits.length} results for {query}</p>
+          <ul>
+            {for h in hits {
+              <li data-testid="hit" onClick={() => { selected := h.id }}>{selected == h.id ? "> " : ""}{h.name}</li>
+            }}
+          </ul>
+        }}
+      }}
+    }}
+  </section>
+  <section data-testid="item" aria-live="polite">
+    {loading on(selected) fallback { <p>loading…</p> } {
+      {errored fallback(e) {
+        <p>failed: {e.message}</p>
+        <button type="button" data-testid="retry-item" onClick={() => { refresh item }}>retry</button>
+      } {
+        {errored fallback(e: ItemNotFound) { <p>{e.message}</p> } {
+          {if item == null {
+            <p>pick a result</p>
+          } else {
+            <h2>{item.name}</h2>
+            <p>{item.blurb}</p>
+          }}
+        }}
+      }}
+    }}
+  </section>
+}

@@ -1,0 +1,41 @@
+import { IssuesPage } from "./issues.rx"
+import { HelpPage } from "./help.rx"
+import { SettingsPage } from "./settings.rx"
+
+type Seed = { query: string; hit: number | null }
+
+export default component App() {
+  source page := "issues"
+  // what the help page starts with: nothing from its tab, a title and a hit from an issue's related help
+  source seed: Seed := { query: "", hit: null }
+  // the last number of open issues the issues page showed; it outlives that page
+  source openCount: number | null := null
+
+  action showCount(n: number) { openCount := n }
+  action openHelp(query: string, hit: number) {
+    seed := { query: query, hit: hit }
+    page := "help"
+  }
+
+  <main>
+    <nav>
+      <button type="button" data-testid="tab-issues" aria-pressed={page == "issues"} onClick={() => { page := "issues" }}>
+        {openCount == null ? "Issues" : `Issues (${openCount})`}
+      </button>{" "}
+      <button type="button" data-testid="tab-help" aria-pressed={page == "help"} onClick={() => {
+        if (page != "help") {
+          seed := { query: "", hit: null }
+          page := "help"
+        }
+      }}>Help</button>{" "}
+      <button type="button" data-testid="tab-settings" aria-pressed={page == "settings"} onClick={() => { page := "settings" }}>Settings</button>
+    </nav>
+    {if page == "issues" {
+      <IssuesPage onCount={n => { showCount(n) }} onOpenHelp={(q, hit) => { openHelp(q, hit) }} />
+    } else if page == "help" {
+      <HelpPage query={seed.query} hit={seed.hit} />
+    } else {
+      <SettingsPage />
+    }}
+  </main>
+}

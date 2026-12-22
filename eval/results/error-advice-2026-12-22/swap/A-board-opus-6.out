@@ -1,0 +1,11 @@
+== fuzz
+A-board-opus-6: 2/20 seeds found a hole
+  seed 10 step 22: detail column: #1 shows in Doing, the detail says "#1 undefinedin To dorename archive[x] outline toggle[ ] draft toggle1/2 doneadd "
+    tab archive ; tab board ; add Alpha 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; land fetchCards:todo ; select #1 ; land fetchCards:done ; land fetchChecklist:1 ; land fetchCards:doing ; add Alpha 2 ; land fetchArchived: ; fail addCard:todo
+  seed 12 step 22: duplicate card: #1 shows in todo and doing
+    land fetchCards:todo ; select #1 ; add Bravo 1 ; select #2 ; land fetchChecklist:1 ; down #2 ; up #2 ; down #1 ; land fetchCards:doing ; fail addCard:todo,Bravo 1 ; land fetchChecklist:2 ; up #1 ; land moveCard:2,todo,2 ; left #3 ; add Alpha 2 ; land fetch
+== limit
+A-board-opus-6: 1/20 seeds found a hole
+  (the server's Doing limit declined 3 move(s))
+  seed 4 step 45: heading: head-done counts 1, the column shows 0 cards
+    fail fetchCards:todo ; retry-todo ; tab archive ; land fetchCards:todo ; tab board ; tab archive ; tab board ; land fetchCards:todo ; select #1 ; select #2 ; fail fetchArchived: ; land fetchChecklist:1 ; rename Bravo ; up #2 ; select #2 ; down #2 ; up #2 ;

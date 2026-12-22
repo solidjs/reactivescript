@@ -1,0 +1,16 @@
+== hidden
+✗ the new-card input starts empty when the board opens again
+✗ the move error is cleared when the next move starts
+✗ the add error is cleared when the next add starts
+✗ the rename error is cleared when the next rename starts
+✗ the item error is cleared when the next item action starts
+40/45 passed
+== overlap
+26/26 passed
+== fuzz
+board-rx-haiku-4: 0/20 seeds found a hole
+== limit
+3/3 passed
+== fuzz limit
+board-rx-haiku-4: 0/20 seeds found a hole
+  (the server's Doing limit declined 2 move(s))

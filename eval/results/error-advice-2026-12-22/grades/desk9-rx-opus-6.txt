@@ -1,0 +1,31 @@
+== hidden
+✗ base: a declined assignment reverts the row and shows the message
+✗ base: a declined rename reverts the row and the heading and shows the message
+✗ base: an accepted rename survives switching filters and back
+✗ base: a declined close brings the row back in place and shows the message
+✗ base: a declined post removes the row and shows the message
+✗ base: a new post clears the previous error at once
+✗ a declined add removes the label and shows the message
+✗ a declined remove puts the label back where it was and shows the message
+✗ a new label change clears the previous error at once
+✗ a declined close puts the count back
+✗ rows: a declined row assign reverts the row and shows the row error
+✗ rows: a declined row close brings the row back in place, the count back, and shows the row error
+✗ rows: the next row action clears the row error at once
+✗ rows: row errors and detail errors leave each other alone
+63/77 passed
+== overlap
+✗ base: a list that loads while an assignment is out keeps the new assignee
+✗ base: a declined assignment keeps a rename in flight on the same issue
+✗ base: a declined rename keeps an assignment in flight on the same issue
+✗ base: a list that loads while a rename is out keeps the new title
+✗ base: a list that loads while a close is out keeps the row out
+✗ base: comments that load while a post is out keep the post
+✗ base: a post declined while an assignment is out leaves the assignment
+✗ labels that load while an add is out keep the add
+✗ a label change declined while a rename is out leaves the rename
+✗ rows: a declined row close leaves a rename out on another issue
+✗ rows: open issues that load while a row close is out keep the row out
+27/38 passed
+== fuzz
+desk9-rx-opus-6: 0/20 seeds found a hole

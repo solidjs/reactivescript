@@ -1,0 +1,72 @@
+import pure { loadSettings } from "./api"
+import { saveSettings } from "./api"
+import { Settings } from "./api"
+
+type Save = { key: number; settings: Settings; out: boolean }
+
+fn problem(name: string): string =>
+  name == "" ? "Display name is required" : name.length > 20 ? `Display name must be at most 20 characters, not ${name.length}` : ""
+
+component Form(props: { initial: Settings }) {
+  source name := peek(props.initial.name)
+  source theme := peek(props.initial.theme)
+  source density := peek(props.initial.density)
+
+  // The loaded settings, then each save that is out or was accepted, oldest first: the last is what the line shows, and
+  // a declined save leaves without touching the others.
+  source saves: Save[] := [{ key: 0, settings: peek(props.initial), out: false }]
+  source saveError := ""
+  source lastKey := 0
+  shown = saves[saves.length - 1]
+
+  action save(key: number, s: Settings) {
+    onFlush(() => {
+      lastKey := key
+      saveError := ""
+      saves := ss => [...ss, { key: key, settings: s, out: true }]
+    })
+    try {
+      let r = await saveSettings(s)
+      saves := ss => ss.map(x => x.key == key ? { key: key, settings: r, out: false } : x)
+    } catch (e) {
+      saves := ss => ss.filter(x => x.key != key)
+      saveError := e.message
+    }
+  }
+
+  <p data-testid="saved">{`Saved: ${shown.settings.name} · ${shown.settings.theme} · ${shown.settings.density}${shown.out ? " (saving…)" : ""}`}</p>
+  <p>
+    <label>Display name <input data-testid="name" value={name} onInput={(e) => { name := e.target.value }} /></label>{" "}
+    <span data-testid="name-count">{`${name.length}/20`}</span>
+  </p>
+  {if problem(name) != "" { <p data-testid="name-error" role="alert">{problem(name)}</p> }}
+  <p>
+    <button data-testid="theme-light" onClick={() => { theme := "light" }}>light</button>{" "}
+    <button data-testid="theme-dark" onClick={() => { theme := "dark" }}>dark</button>{" "}
+    <button data-testid="density-toggle" onClick={() => { density := d => d == "compact" ? "comfortable" : "compact" }}>toggle density</button>
+  </p>
+  <p data-testid="preview">{`Preview: ${theme} / ${density}`}</p>
+  <button data-testid="save" onClick={() => {
+    if (problem(name) == "") { save(lastKey + 1, { name: name, theme: theme, density: density }) }
+  }}>save</button>
+  {if saveError != "" { <p data-testid="save-error" role="alert">{`Save failed: ${saveError}`}</p> }}
+}
+
+fn ask(attempt: number) => loadSettings()
+
+export component SettingsPage() {
+  source attempt := 0
+  loaded = await ask(attempt)
+  <main>
+    {loading on(attempt) fallback { <p data-testid="load">Loading settings…</p> } {
+      {errored fallback(e) {
+        <div data-testid="load" role="alert">
+          <p>{`Could not load settings: ${e.message}`}</p>
+          <button data-testid="retry-load" onClick={() => { attempt := n => n + 1 }}>retry</button>
+        </div>
+      } {
+        <Form initial={loaded} />
+      }}
+    }}
+  </main>
+}

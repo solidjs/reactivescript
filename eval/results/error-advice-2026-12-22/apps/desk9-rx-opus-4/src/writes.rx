@@ -1,0 +1,83 @@
+import pure { fetchIssues, fetchIssue, fetchComments, fetchLabels } from "./api"
+import { Issue, IssueDetail, Comment } from "./api"
+
+// The issues page keeps one log of the writes made on it and lays it over the server's answers. Each write stands on
+// its own: a declined one is taken out of the log without waiting for any other, and selecting an issue or switching
+// the filter never waits for a write.
+//
+// `tick` counts the log's events. A write knows when it was sent and when it was accepted (`done`, 0 while it is out),
+// an answer knows the tick at which it was asked. A write accepted before an answer was asked is in that answer.
+
+export type Write = {
+  n: number
+  kind: string            // "assign" | "rename" | "close" | "comment" | "add-label" | "remove-label"
+  id: number
+  value: string
+  author: string
+  done: number
+  early: boolean          // a comment sent before the comments it joins had loaded
+  labels: string[] | null // a label change's answer
+}
+export type Log = { tick: number; writes: Write[] }
+
+export type IssuesAnswer = { rows: Issue[]; tick: number }
+export type DetailAnswer = { issue: IssueDetail | null; tick: number }
+export type CommentsAnswer = { comments: Comment[]; tick: number }
+export type LabelsAnswer = { labels: string[]; tick: number }
+
+export fn askIssues(filter: string, tick: number) => fetchIssues(filter).then(rows => ({ rows: rows, tick: tick }))
+export fn askIssue(id: number, tick: number) => fetchIssue(id).then(issue => ({ issue: issue, tick: tick }))
+export fn askComments(id: number, tick: number) => fetchComments(id).then(comments => ({ comments: comments, tick: tick }))
+export fn askLabels(id: number, tick: number) => fetchLabels(id).then(labels => ({ labels: labels, tick: tick }))
+
+export fn sent(log: Log, w: Write): Log => ({ tick: w.n, writes: [...log.writes, w] })
+export fn declined(log: Log, key: number): Log => ({ tick: log.tick + 1, writes: log.writes.filter(w => w.n != key) })
+export fn accepted(log: Log, key: number, answer: { value?: string; author?: string; labels?: string[] }): Log =>
+  ({ tick: log.tick + 1, writes: log.writes.map(w => w.n == key ? { ...w, ...answer, done: log.tick + 1 } : w) })
+
+fn settledBy(w: Write, tick: number): boolean => w.done > 0 && w.done <= tick
+
+// The writes of these kinds on one issue that an answer asked at `tick` may lack, in the order they were made. One that
+// follows a write still out stays with it, so an older write never shows over a newer one.
+fn over(log: Log, kinds: string[], id: number, tick: number): Write[] =>
+  fromFirstOut(log.writes.filter(w => w.id == id && kinds.includes(w.kind)), tick)
+fn fromFirstOut(ws: Write[], tick: number): Write[] => ws.filter((w, i) => ws.slice(0, i + 1).some(p => !settledBy(p, tick)))
+
+fn latestValue(ws: Write[]): string | null => ws.length == 0 ? null : ws[ws.length - 1].value
+
+export fn titleOf(log: Log, id: number, title: string, tick: number): string =>
+  latestValue(over(log, ["rename"], id, tick)) ?? title
+
+fn rowOf(log: Log, r: Issue, tick: number): Issue =>
+  ({ id: r.id, title: titleOf(log, r.id, r.title, tick), assignee: latestValue(over(log, ["assign"], r.id, tick)) ?? r.assignee })
+
+fn isListed(log: Log, r: Issue, filter: string, tick: number): boolean =>
+  filter != "open" || over(log, ["close"], r.id, tick).length == 0
+
+export fn rowsOf(log: Log, answer: IssuesAnswer, filter: string): Issue[] =>
+  answer.rows.filter(r => isListed(log, r, filter, answer.tick)).map(r => rowOf(log, r, answer.tick))
+
+// A label change answers all the issue's labels: they are taken as they are unless an earlier change was out beside it,
+// which that answer may lack.
+fn relabel(labels: string[], w: Write, earlier: Write[]): string[] =>
+  w.labels != null && earlier.every(p => p.done > 0 && p.done < w.n) ? w.labels : w.kind == "remove-label" ? labels.filter(l => l != w.value) : labels.includes(w.value) ? labels : [...labels, w.value]
+
+fn relabelAll(labels: string[], changes: Write[]): string[] =>
+  changes.reduce((ls, w, i) => relabel(ls, w, changes.slice(0, i)), labels)
+
+export fn labelsOf(log: Log, id: number, answer: LabelsAnswer): string[] =>
+  relabelAll(answer.labels, over(log, ["add-label", "remove-label"], id, answer.tick))
+
+// Comments sent on an issue, for as long as no answer is known to hold them.
+export fn postsOf(log: Log, id: number): Write[] => log.writes.filter(w => w.kind == "comment" && w.id == id)
+
+// An answer asked while a comment was out may or may not hold it.
+fn unsure(w: Write, tick: number): boolean => !settledBy(w, tick) && (w.early || w.n <= tick)
+
+fn holds(answer: CommentsAnswer, w: Write): boolean =>
+  settledBy(w, answer.tick) || (unsure(w, answer.tick) && answer.comments.some(c => c.author == w.author && c.text == w.value))
+
+export fn missingFrom(posts: Write[], answer: CommentsAnswer): Write[] => posts.filter(w => !holds(answer, w))
+
+export fn mustReask(posts: Write[], answer: CommentsAnswer): boolean =>
+  posts.some(w => w.done > 0 && unsure(w, answer.tick))

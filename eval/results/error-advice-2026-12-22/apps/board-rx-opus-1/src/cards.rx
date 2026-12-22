@@ -1,0 +1,15 @@
+import { Card } from "./api"
+
+export type ColumnName = "todo" | "doing" | "done"
+
+// A card or item being added has a negative id until the server gives it one.
+export fn isAdding(id: number): boolean => id < 0
+
+export fn titleOf(column: ColumnName): string => column == "todo" ? "To do" : column == "doing" ? "Doing" : "Done"
+
+export fn without(rows: Card[], id: number): Card[] => rows.filter(c => c.id != id)
+export fn withAt(rows: Card[], card: Card, index: number): Card[] =>
+  [...without(rows, card.id).slice(0, index), card, ...without(rows, card.id).slice(index)]
+// The row itself moves, so what else is being changed on it goes along.
+export fn reordered(rows: Card[], id: number, index: number): Card[] =>
+  rows.filter(c => c.id == id).reduce((all, card) => withAt(all, card, index), rows)

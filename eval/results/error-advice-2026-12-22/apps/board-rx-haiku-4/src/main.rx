@@ -1,0 +1,339 @@
+import pure { fetchCards, fetchChecklist, fetchArchived } from "./api"
+import { moveCard, renameCard, addCard, archiveCard, toggleItem, addItem, restoreCard, Card, Item } from "./api"
+
+fn gone(rs: Card[], id: number): Card[] => rs.filter(x => x.id != id)
+fn place(rs: Card[], c: Card, at: number): Card[] => [...rs.slice(0, at), c, ...rs.slice(at)]
+fn retitle(rs: Card[], id: number, title: string): Card[] => rs.map(x => x.id == id ? { ...x, title: title } : x)
+fn bump(rs: Card[], id: number, d: number): Card[] => rs.map(x => x.id == id ? { ...x, done: x.done + d } : x)
+fn grow(rs: Card[], id: number): Card[] => rs.map(x => x.id == id ? { ...x, total: x.total + 1 } : x)
+fn nextOf(col: string): string => col == "todo" ? "doing" : "done"
+fn prevOf(col: string): string => col == "done" ? "doing" : "todo"
+fn doneCount(xs: Item[]): number => xs.filter(x => x.done).length
+fn titleOf(id: number, a: Card[], b: Card[], c: Card[]): string => [...a, ...b, ...c].filter(x => x.id == id).map(x => x.title).join("")
+fn colOf(id: number, a: Card[], b: Card[], c: Card[]): string => a.some(x => x.id == id) ? "To do" : b.some(x => x.id == id) ? "Doing" : c.some(x => x.id == id) ? "Done" : ""
+
+component Column(props: {
+  col: string;
+  label: string;
+  cards: Card[];
+  noRight: boolean;
+  noLeft: boolean;
+  lenTodo: number;
+  lenDoing: number;
+  lenDone: number;
+  onMove: (id: number, title: string, done: number, total: number, from: string, to: string, at: number) => void;
+  onSelect: (id: number) => void;
+  onRetry: () => void;
+  onAdd: (title: string) => void;
+}) {
+  source attempt := 0
+  source newTitle := ""
+  <section data-testid={"col-" + props.col} style={{ minWidth: "240px" }}>
+    {loading on(attempt) fallback {
+      <h2 data-testid={"head-" + props.col}>{props.label}</h2>
+      <p>loading</p>
+    } {
+      errored fallback(e) {
+        <h2 data-testid={"head-" + props.col}>{props.label}</h2>
+        <p>error: {e.message}</p>
+        <button data-testid={"retry-" + props.col} onClick={() => { attempt := attempt + 1; props.onRetry() }}>retry</button>
+      } {
+        <h2 data-testid={"head-" + props.col}>{props.label} ({props.cards.length})</h2>
+        <ul>
+          {for c in props.cards {
+            pos = props.cards.findIndex(x => x.id == c.id)
+            <li style={{ display: "flex", gap: "4px", alignItems: "center", whiteSpace: "nowrap" }}>
+              {if c.id < 0 {
+                <span data-testid="card">{c.title} (adding…)</span>
+              } else {
+                <span data-testid="card" onClick={() => { props.onSelect(c.id) }}>#{c.id} {c.title} · {c.done}/{c.total}</span>
+                {errored fallback { <span /> } {
+                  {loading fallback { <span /> } {
+                    {if props.lenTodo + props.lenDoing + props.lenDone >= 0 {
+                      {if props.col != "todo" {
+                        errored fallback { <button data-testid="left" disabled={true}>left</button> } {
+                          <button data-testid="left" disabled={props.noLeft} onClick={() => { props.onMove(c.id, c.title, c.done, c.total, props.col, prevOf(props.col), -1) }}>left</button>
+                        }
+                      }}
+                      {if pos > 0 && props.cards[pos - 1].id >= 0 {
+                        <button data-testid="up" onClick={() => { props.onMove(c.id, c.title, c.done, c.total, props.col, props.col, pos - 1) }}>up</button>
+                      }}
+                      {if pos < props.cards.length - 1 && props.cards[pos + 1].id >= 0 {
+                        <button data-testid="down" onClick={() => { props.onMove(c.id, c.title, c.done, c.total, props.col, props.col, pos + 1) }}>down</button>
+                      }}
+                      {if props.col != "done" {
+                        errored fallback { <button data-testid="right" disabled={true}>right</button> } {
+                          <button data-testid="right" disabled={props.noRight} onClick={() => { props.onMove(c.id, c.title, c.done, c.total, props.col, nextOf(props.col), -1) }}>right</button>
+                        }
+                      }}
+                    }}
+                  }}
+                }}
+              }}
+            </li>
+          }}
+        </ul>
+        {if props.col == "todo" {
+          {loading fallback { <span /> } {
+            {if props.lenTodo + props.lenDoing + props.lenDone >= 0 {
+              <div>
+                <input data-testid="new-card" value={newTitle} onInput={(e) => { newTitle := e.target.value }} />
+                <button data-testid="add-card" onClick={() => {
+                  if (newTitle.trim() != "") {
+                    let t = newTitle
+                    onFlush(() => { newTitle := "" })
+                    props.onAdd(t)
+                  }
+                }}>add</button>
+              </div>
+            }}
+          }}
+        }}
+      }
+    }}
+  </section>
+}
+
+component BoardPage() {
+  source sel: number := 0
+  source titleDraft := ""
+  source itemDraft := ""
+  source tmp := 0
+  source moveError := ""
+  source addError := ""
+  source archiveError := ""
+  source renameError := ""
+  source itemError := ""
+
+  todoCards key id = await fetchCards("todo")
+  doingCards key id = await fetchCards("doing")
+  doneCards key id = await fetchCards("done")
+  items key id = sel == 0 ? [] : await fetchChecklist(sel)
+  doingFull = doingCards.length >= 3
+
+  action doMove(id: number, title: string, cDone: number, cTotal: number, from: string, to: string, at: number) {
+    moveError := ""
+    try {
+      let index = at < 0 ? (to == "todo" ? todoCards.length : to == "doing" ? doingCards.length : doneCards.length) : at
+      let c = { id: id, title: title, done: cDone, total: cTotal }
+      if (from == to) {
+        if (to == "todo") { guess todoCards := rs => place(gone(rs, id), c, index) }
+        if (to == "doing") { guess doingCards := rs => place(gone(rs, id), c, index) }
+        if (to == "done") { guess doneCards := rs => place(gone(rs, id), c, index) }
+      } else {
+        if (from == "todo") { guess todoCards := rs => gone(rs, id) }
+        if (from == "doing") { guess doingCards := rs => gone(rs, id) }
+        if (from == "done") { guess doneCards := rs => gone(rs, id) }
+        if (to == "todo") { guess todoCards := rs => place(rs, c, index) }
+        if (to == "doing") { guess doingCards := rs => place(rs, c, index) }
+        if (to == "done") { guess doneCards := rs => place(rs, c, index) }
+      }
+      await moveCard(id, to, index)
+    } catch (e) {
+      moveError := e.message
+    }
+    refresh todoCards
+    refresh doingCards
+    refresh doneCards
+  }
+
+  action doAdd(title: string) {
+    addError := ""
+    let k = (latest tmp) - 1
+    tmp := k
+    guess todoCards := rs => [...rs, { id: k, title: title, done: 0, total: 0 }]
+    try {
+      let r = await addCard("todo", title)
+      guess todoCards := rs => rs.map(x => x.id == k ? { ...x, id: r.id } : x)
+    } catch (e) {
+      addError := e.message
+    }
+    refresh todoCards
+  }
+
+  action doRename(id: number, title: string) {
+    renameError := ""
+    guess todoCards := rs => retitle(rs, id, title)
+    guess doingCards := rs => retitle(rs, id, title)
+    guess doneCards := rs => retitle(rs, id, title)
+    try {
+      await renameCard(id, title)
+    } catch (e) {
+      renameError := e.message
+    }
+    refresh todoCards
+    refresh doingCards
+    refresh doneCards
+  }
+
+  action doArchive(id: number) {
+    archiveError := ""
+    guess todoCards := rs => gone(rs, id)
+    guess doingCards := rs => gone(rs, id)
+    guess doneCards := rs => gone(rs, id)
+    try {
+      await archiveCard(id)
+    } catch (e) {
+      archiveError := e.message
+    }
+    refresh todoCards
+    refresh doingCards
+    refresh doneCards
+  }
+
+  action doToggle(cardId: number, itemId: number, now: boolean) {
+    itemError := ""
+    let d = now ? 1 : -1
+    guess items := rs => rs.map(x => x.id == itemId ? { ...x, done: now } : x)
+    guess todoCards := rs => bump(rs, cardId, d)
+    guess doingCards := rs => bump(rs, cardId, d)
+    guess doneCards := rs => bump(rs, cardId, d)
+    try {
+      await toggleItem(cardId, itemId, now)
+    } catch (e) {
+      itemError := e.message
+    }
+    refresh items
+    refresh todoCards
+    refresh doingCards
+    refresh doneCards
+  }
+
+  action doAddItem(cardId: number, text: string) {
+    itemError := ""
+    let k = (latest tmp) - 1
+    tmp := k
+    guess items := rs => [...rs, { id: k, text: text, done: false }]
+    guess todoCards := rs => grow(rs, cardId)
+    guess doingCards := rs => grow(rs, cardId)
+    guess doneCards := rs => grow(rs, cardId)
+    try {
+      let r = await addItem(cardId, text)
+      guess items := rs => rs.map(x => x.id == k ? r : x)
+    } catch (e) {
+      itemError := e.message
+    }
+    refresh items
+    refresh todoCards
+    refresh doingCards
+    refresh doneCards
+  }
+
+  <div data-testid="board">
+    <div style={{ display: "flex", gap: "16px", alignItems: "flex-start" }}>
+      <Column col="todo" label="To do" cards={todoCards} noRight={doingFull} noLeft={false} lenTodo={todoCards.length} lenDoing={doingCards.length} lenDone={doneCards.length}
+        onMove={doMove}
+        onSelect={id => { sel := id; titleDraft := ""; itemDraft := ""; renameError := ""; itemError := "" }}
+        onRetry={() => { refresh todoCards }}
+        onAdd={doAdd} />
+      <Column col="doing" label="Doing" cards={doingCards} noRight={false} noLeft={false} lenTodo={todoCards.length} lenDoing={doingCards.length} lenDone={doneCards.length}
+        onMove={doMove}
+        onSelect={id => { sel := id; titleDraft := ""; itemDraft := ""; renameError := ""; itemError := "" }}
+        onRetry={() => { refresh doingCards }}
+        onAdd={doAdd} />
+      <Column col="done" label="Done" cards={doneCards} noRight={false} noLeft={doingFull} lenTodo={todoCards.length} lenDoing={doingCards.length} lenDone={doneCards.length}
+        onMove={doMove}
+        onSelect={id => { sel := id; titleDraft := ""; itemDraft := ""; renameError := ""; itemError := "" }}
+        onRetry={() => { refresh doneCards }}
+        onAdd={doAdd} />
+    </div>
+    {if moveError != "" { <p data-testid="move-error">move error: {moveError}</p> }}
+    {if addError != "" { <p data-testid="add-error">add error: {addError}</p> }}
+    {if archiveError != "" { <p data-testid="archive-error">archive error: {archiveError}</p> }}
+    <section data-testid="detail">
+      {if sel == 0 {
+        <p>select a card</p>
+      } else {
+        errored fallback { <p>the detail can't show right now</p> } {
+          loading fallback { <p>loading</p> } {
+          <h2>#{sel} {titleOf(sel, todoCards, doingCards, doneCards)}</h2>
+          <p>in {colOf(sel, todoCards, doingCards, doneCards)}</p>
+          <input data-testid="title-input" value={titleDraft} onInput={(e) => { titleDraft := e.target.value }} />
+          <button data-testid="rename" onClick={() => { if (titleDraft.trim() != "") { doRename(sel, titleDraft) } }}>rename</button>
+          {if renameError != "" { <p>rename error: {renameError}</p> }}
+          <button data-testid="archive" onClick={() => { let id = sel; onFlush(() => { sel := 0 }); doArchive(id) }}>archive</button>
+          <div data-testid="checklist">
+            {loading on(sel) fallback {
+              <p>loading checklist</p>
+            } {
+              errored fallback(e) {
+                <p>checklist error: {e.message}</p>
+              } {
+                <ul>
+                  {for it in items {
+                    <li style={{ display: "flex", gap: "4px", alignItems: "center" }}>
+                      <span data-testid="item">[{it.done ? "x" : " "}] {it.text}{it.id < 0 ? " (adding…)" : ""}</span>
+                      {if it.id >= 0 {
+                        <button data-testid="toggle" onClick={() => { doToggle(sel, it.id, !it.done) }}>toggle</button>
+                      }}
+                    </li>
+                  }}
+                </ul>
+                <p data-testid="progress">{doneCount(items)}/{items.length} done</p>
+                <input data-testid="item-input" value={itemDraft} onInput={(e) => { itemDraft := e.target.value }} />
+                <button data-testid="add-item" onClick={() => {
+                  if (itemDraft.trim() != "") {
+                    let t = itemDraft
+                    onFlush(() => { itemDraft := "" })
+                    doAddItem(sel, t)
+                  }
+                }}>add item</button>
+              }
+            }}
+          </div>
+          {if itemError != "" { <p>item error: {itemError}</p> }}
+          }
+        }
+      }}
+    </section>
+  </div>
+}
+
+component ArchivePage() {
+  archived key id = await fetchArchived()
+  source restoreError := ""
+
+  action doRestore(id: number) {
+    restoreError := ""
+    guess archived := rs => rs.filter(x => x.id != id)
+    try {
+      await restoreCard(id)
+    } catch (e) {
+      restoreError := e.message
+    }
+    refresh archived
+  }
+
+  <div data-testid="archive-page">
+    <div data-testid="archived">
+      {loading fallback {
+        <p>loading archive</p>
+      } {
+        errored fallback(e) {
+          <p>archive error: {e.message}</p>
+        } {
+          <ul>
+            {for a in archived {
+              <li style={{ display: "flex", gap: "4px", alignItems: "center" }}>
+                <span data-testid="archived-card">#{a.id} {a.title}</span>
+                <button data-testid="restore" onClick={() => { doRestore(a.id) }}>restore</button>
+              </li>
+            }}
+          </ul>
+        }
+      }}
+    </div>
+    {if restoreError != "" { <p data-testid="restore-error">restore error: {restoreError}</p> }}
+  </div>
+}
+
+export default component App() {
+  source tab := "board"
+  <main style={{ fontFamily: "sans-serif", padding: "16px" }}>
+    <nav>
+      <button data-testid="tab-board" onClick={() => { tab := "board" }}>Board</button>{" "}
+      <button data-testid="tab-archive" onClick={() => { tab := "archive" }}>Archive</button>
+    </nav>
+    {if tab == "board" { <BoardPage /> } else { <ArchivePage /> }}
+  </main>
+}

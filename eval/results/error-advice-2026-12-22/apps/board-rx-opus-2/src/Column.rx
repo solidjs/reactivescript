@@ -1,0 +1,49 @@
+import { BoardCard, CardsAnswer, ColumnName, failureOf, isReady, labelOf } from "./cards.rx"
+
+export type Direction = "left" | "right" | "up" | "down"
+
+export component Column(props: {
+  name: ColumnName
+  answer: CardsAnswer
+  retrying: boolean
+  cards: BoardCard[]
+  leftDisabled: boolean
+  rightDisabled: boolean
+  onRetry: () => void
+  onSelect: (id: number) => void
+  onMove: (id: number, direction: Direction) => void
+}) {
+  <section data-testid={`col-${props.name}`}>
+    <h2 data-testid={`head-${props.name}`}>{isReady(props.answer) ? `${labelOf(props.name)} (${props.cards.length})` : labelOf(props.name)}</h2>
+    {if props.answer == null || (failureOf(props.answer) != null && props.retrying) {
+      <p>loading</p>
+    } else if failureOf(props.answer) != null {
+      <p role="alert">error: {failureOf(props.answer)}</p>
+      <button type="button" data-testid={`retry-${props.name}`} onClick={() => { props.onRetry() }}>retry</button>
+    } else {
+      <ul>
+        {for c in props.cards {
+          <li>
+            {if c.adding {
+              <span data-testid="card">{c.title} (adding…)</span>
+            } else {
+              <button type="button" data-testid="card" onClick={() => { props.onSelect(c.id) }}>#{c.id} {c.title} · {c.done}/{c.total}</button>
+              {if props.name != "todo" {
+                <button type="button" data-testid="left" disabled={props.leftDisabled} onClick={() => { props.onMove(c.id, "left") }}>left</button>
+              }}
+              {if props.name != "done" {
+                <button type="button" data-testid="right" disabled={props.rightDisabled} onClick={() => { props.onMove(c.id, "right") }}>right</button>
+              }}
+              {if props.cards[0]?.id != c.id {
+                <button type="button" data-testid="up" onClick={() => { props.onMove(c.id, "up") }}>up</button>
+              }}
+              {if props.cards[props.cards.length - 1]?.id != c.id {
+                <button type="button" data-testid="down" onClick={() => { props.onMove(c.id, "down") }}>down</button>
+              }}
+            }}
+          </li>
+        }}
+      </ul>
+    }}
+  </section>
+}

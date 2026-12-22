@@ -1,0 +1,162 @@
+import { assign, renameIssue, closeIssue, addComment, addLabel, removeLabel } from "./api"
+import { Log } from "./writes.rx"
+import { askIssues, rowsOf, sent, accepted, declined } from "./writes.rx"
+import { Detail } from "./Detail.rx"
+
+type ListVisit = { n: number; filter: string }
+type Selection = { n: number; id: number }
+type Failure = { kind: string; id: number; message: string }
+
+component IssueList(props: {
+  filter: string
+  log: Log
+  user: string
+  onSelect: (id: number) => void
+  onAssign: (id: number) => void
+  onClose: (id: number) => void
+  onOpenCount: (n: number) => void
+}) {
+  answer = await askIssues(props.filter, peek(props.log.tick))
+  rows key id = rowsOf(props.log, answer, props.filter)
+  effect (props.filter == "open" ? rows.length : -1) { if ($0 >= 0) { props.onOpenCount($0) } }
+
+  {errored fallback(e) { <p role="alert">list error: {e.message}</p> } {
+    {loading fallback { <p>loading {props.filter} issues</p> } {
+      <ul>
+        {for r in rows {
+          <li>
+            <span data-testid="issue" role="button" tabindex="0"
+              onClick={() => { props.onSelect(r.id) }}
+              onKeyDown={(e) => { if (e.key == "Enter") { props.onSelect(r.id) } }}>
+              {`#${r.id} ${r.title} (${r.assignee == null ? "unassigned" : r.assignee})`}
+            </span>{" "}
+            <button data-testid="row-assign" onClick={() => { props.onAssign(r.id) }}>{`assign to ${props.user}`}</button>{" "}
+            {if props.filter == "open" {
+              <button data-testid="row-close" onClick={() => { props.onClose(r.id) }}>close</button>
+            }}
+          </li>
+        }}
+      </ul>
+    }}
+  }}
+}
+
+export component Issues(props: {
+  onOpenCount: (n: number) => void
+  onOpenHelp: (query: string, hit: number) => void
+}) {
+  source user := "guest"
+  source log: Log := { tick: 0, writes: [] }
+  source rowError := ""
+  source failures: Failure[] := []        // the detail's errors, each with the issue it is about
+
+  // One row each, replaced as a whole: a list is asked anew each time the filter switches, a detail each time an issue
+  // is selected, and neither waits for what the last one had out.
+  source lists: ListVisit[] key n := [{ n: 0, filter: "open" }]
+  source selections: Selection[] key n := []
+
+  action show(filter: string) {
+    lists := vs => vs[0].filter == filter ? vs : [{ n: vs[0].n + 1, filter: filter }]
+  }
+  action select(id: number) {
+    if (!selections.some(s => s.id == id)) {
+      selections := ss => [{ n: ss.length == 0 ? 0 : ss[0].n + 1, id: id }]
+      failures := []
+    }
+  }
+
+  // A write shows, and the error it clears goes, in an instant of its own: the rest waits for the server.
+  action begin(key: number, kind: string, id: number, value: string, author: string, early: boolean, inRow: boolean) {
+    log := l => sent(l, { n: key, kind: kind, id: id, value: value, author: author, done: 0, early: early, labels: null })
+    if (inRow) { rowError := "" } else { failures := fs => fs.filter(f => f.kind != errorOf(kind) || f.id != id) }
+  }
+  action fail(key: number, kind: string, id: number, message: string, inRow: boolean) {
+    log := l => declined(l, key)
+    if (inRow) { rowError := message } else {
+      failures := fs => [...fs.filter(f => f.kind != errorOf(kind) || f.id != id), { kind: errorOf(kind), id: id, message: message }]
+    }
+  }
+  fn errorOf(kind: string): string => kind == "add-label" || kind == "remove-label" ? "label" : kind
+
+  action assignTo(id: number, name: string, inRow: boolean) {
+    let key = log.tick + 1
+    onFlush(() => { begin(key, "assign", id, name, "", false, inRow) })
+    try {
+      let r = await assign(id, name)
+      log := l => accepted(l, key, { value: r.assignee })
+    } catch (e) { fail(key, "assign", id, e.message, inRow) }
+  }
+  action close(id: number, inRow: boolean) {
+    let key = log.tick + 1
+    onFlush(() => { begin(key, "close", id, "", "", false, inRow) })
+    try {
+      await closeIssue(id)
+      log := l => accepted(l, key, {})
+    } catch (e) { fail(key, "close", id, e.message, inRow) }
+  }
+  action rename(id: number, title: string) {
+    let key = log.tick + 1
+    onFlush(() => { begin(key, "rename", id, title, "", false, false) })
+    try {
+      let r = await renameIssue(id, title)
+      log := l => accepted(l, key, { value: r.title })
+    } catch (e) { fail(key, "rename", id, e.message, false) }
+  }
+  action post(id: number, author: string, text: string, early: boolean) {
+    let key = log.tick + 1
+    onFlush(() => { begin(key, "comment", id, text, author, early, false) })
+    try {
+      let r = await addComment(id, author, text)
+      log := l => accepted(l, key, { value: r.text, author: r.author })
+    } catch (e) { fail(key, "comment", id, e.message, false) }
+  }
+  action putLabel(id: number, label: string) {
+    let key = log.tick + 1
+    onFlush(() => { begin(key, "add-label", id, label, "", false, false) })
+    try {
+      let r = await addLabel(id, label)
+      log := l => accepted(l, key, { labels: r })
+    } catch (e) { fail(key, "add-label", id, e.message, false) }
+  }
+  action dropLabel(id: number, label: string) {
+    let key = log.tick + 1
+    onFlush(() => { begin(key, "remove-label", id, label, "", false, false) })
+    try {
+      let r = await removeLabel(id, label)
+      log := l => accepted(l, key, { labels: r })
+    } catch (e) { fail(key, "remove-label", id, e.message, false) }
+  }
+
+  <main>
+    <p><label>Current user <input data-testid="user" value={user} onInput={(e) => { user := e.target.value }} /></label></p>
+    <p>
+      <button data-testid="filter-open" aria-pressed={lists[0].filter == "open" ? "true" : "false"} onClick={() => { show("open") }}>open</button>{" "}
+      <button data-testid="filter-closed" aria-pressed={lists[0].filter == "closed" ? "true" : "false"} onClick={() => { show("closed") }}>closed</button>
+    </p>
+    <section data-testid="list">
+      {for v in lists {
+        <IssueList filter={v.filter} log={log} user={user} onSelect={(id) => { select(id) }}
+          onAssign={(id) => { assignTo(id, user, true) }} onClose={(id) => { close(id, true) }}
+          onOpenCount={(n) => { props.onOpenCount(n) }} />
+      }}
+    </section>
+    {if rowError != "" { <p data-testid="row-error" role="alert">{`row error: ${rowError}`}</p> }}
+    <section data-testid="detail">
+      {if selections.length == 0 { <p>select an issue</p> }}
+      {for s in selections {
+        errorsHere = failures.filter(f => f.id == s.id)
+        <Detail id={s.id} log={log} user={user}
+          onAssign={() => { assignTo(s.id, user, false) }}
+          onClose={() => { close(s.id, false) }}
+          onRename={(title) => { rename(s.id, title) }}
+          onPost={(text, early) => { post(s.id, user, text, early) }}
+          onAddLabel={(label) => { putLabel(s.id, label) }}
+          onRemoveLabel={(label) => { dropLabel(s.id, label) }}
+          onOpenHelp={(query, hit) => { props.onOpenHelp(query, hit) }} />
+        {for f in errorsHere {
+          <p role="alert">{f.kind == "assign" ? f.message : `${f.kind == "comment" ? "post" : f.kind} error: ${f.message}`}</p>
+        }}
+      }}
+    </section>
+  </main>
+}

@@ -1,0 +1,8 @@
+/** A card as the board shows it; `adding` marks one the server has not answered with an id yet. */
+export type Row = { id: number; title: string; done: number; total: number; adding?: boolean }
+export fn indexOf(rows: Row[], id: number): number => rows.findIndex(r => r.id == id)
+export fn without(rows: Row[], id: number): Row[] => rows.filter(r => r.id != id)
+/** `rows` with card `card` at `index`, moved there if it is already in the list */
+export fn placed(rows: Row[], card: Row, index: number): Row[] =>
+  without(rows, card.id).toSpliced(index, 0, rows.find(r => r.id == card.id) ?? card)
+export fn nameOf(column: string): string => column == "todo" ? "To do" : column == "doing" ? "Doing" : "Done"

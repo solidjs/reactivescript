@@ -1,0 +1,5 @@
+desk9-rx-opus-3: numbered its settings saves (values), says the guide advises against it
+board-rx-haiku-5: first run saw Ryan's messages (queued_command), moved to tainted/, rerun
+desk9-rx-opus-5: page ran out of memory on two overlapping renames (guess on a nested title field + related help on the title). Possible Solid hang: recover the earlier issues.rx from its transcript and reduce, on main too
+board-rx-haiku-5 (rerun): UNFINISHED, 12/26 visible fail, move/toggle buttons not clickable; trace why (compiler?)
+desk9-rx-opus-4: hand write log instead of guess+refresh (departure from guide)

@@ -1,0 +1,10 @@
+== hidden
+✗ base: selecting after not found shows loading, not the old message
+76/77 passed
+== overlap
+✗ base: a declined assignment keeps a rename in flight on the same issue
+✗ base: a declined rename keeps an assignment in flight on the same issue
+✗ base: comments that load while a post is out keep the post
+35/38 passed
+== fuzz
+desk9-rx-haiku-3: 0/20 seeds found a hole

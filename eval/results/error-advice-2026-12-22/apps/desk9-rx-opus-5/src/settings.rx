@@ -1,0 +1,74 @@
+import pure { loadSettings } from "./api"
+import { saveSettings, Settings } from "./api"
+
+// The settings as the saved line shows them. `n` is the save they came from (0: the load), so of two saves out
+// together the later one stands, whichever is answered first.
+type Saved = { name: string; theme: string; density: string; n: number; saving: boolean }
+
+fn asSaved(s: Settings, n: number, saving: boolean): Saved =>
+  ({ name: s.name, theme: s.theme, density: s.density, n: n, saving: saving })
+
+fn nameProblem(name: string): string =>
+  name == "" ? "Display name is required"
+  : name.length > 20 ? `Display name must be at most 20 characters, not ${name.length}`
+  : ""
+
+export component SettingsPage() {
+  source settings: Saved = asSaved(await loadSettings(), 0, false)
+  source saveError: string := ""
+  source saves: number := 0
+
+  action save(draft: Settings, n: number) {
+    guess settings := asSaved(draft, n, true)
+    try {
+      let answer = await saveSettings(draft)
+      settings := s => s.n > n ? asSaved(s, s.n, false) : asSaved(answer, n, false)
+    } catch (e) {
+      saveError := `Save failed: ${e.message}`
+    }
+  }
+
+  <section>
+    {loading fallback { <p data-testid="load">Loading settings…</p> } {
+      {errored fallback(e) {
+        <div data-testid="load">
+          <p>Could not load settings: {e.message}</p>
+          <button data-testid="retry-load" onClick={() => { refresh settings }}>retry</button>
+        </div>
+      } {
+        <div>
+          <p data-testid="saved">{`Saved: ${settings.name} · ${settings.theme} · ${settings.density}${settings.saving ? " (saving…)" : ""}`}</p>
+          <SettingsForm initial={settings} onSave={(draft) => {
+            let n = latest saves + 1
+            saves := n
+            onFlush(() => { saveError := "" })
+            save(draft, n)
+          }} />
+          {if saveError != "" { <p data-testid="save-error" role="alert">{saveError}</p> }}
+        </div>
+      }}
+    }}
+  </section>
+}
+
+component SettingsForm(props: { initial: Saved; onSave: (draft: Settings) => void }) {
+  source name: string := peek(props.initial.name)
+  source theme: string := peek(props.initial.theme)
+  source density: string := peek(props.initial.density)
+  problem = nameProblem(name)
+
+  <div>
+    <input data-testid="name" aria-label="Display name" value={name} onInput={(e) => { name := e.target.value }} />{" "}
+    <span data-testid="name-count">{`${name.length}/20`}</span>
+    {if problem != "" { <p data-testid="name-error" role="alert">{problem}</p> }}
+    <div>
+      <button data-testid="theme-light" aria-pressed={theme == "light"} onClick={() => { theme := "light" }}>light</button>{" "}
+      <button data-testid="theme-dark" aria-pressed={theme == "dark"} onClick={() => { theme := "dark" }}>dark</button>{" "}
+      <button data-testid="density-toggle" onClick={() => { density := d => d == "compact" ? "comfortable" : "compact" }}>switch density</button>
+    </div>
+    <p data-testid="preview">{`Preview: ${theme} / ${density}`}</p>
+    <button data-testid="save" onClick={() => {
+      if (problem == "") { props.onSave({ name: name, theme: theme, density: density }) }
+    }}>save</button>
+  </div>
+}

@@ -1,0 +1,16 @@
+import { Card } from "./api"
+
+export type Column = "todo" | "doing" | "done"
+export type Place = { card: Card; column: Column; index: number }
+
+export fn columnName(c: Column): string => c == "todo" ? "To do" : c == "doing" ? "Doing" : "Done"
+
+export fn without(rows: Card[], id: number): Card[] => rows.filter(r => r.id != id)
+/** `rows` with `card` at `index`, wherever it was before */
+export fn placed(rows: Card[], card: Card, index: number): Card[] => without(rows, card.id).toSpliced(index, 0, card)
+
+fn placeAt(rows: Card[], column: Column, index: number): Place | null =>
+  index < 0 ? null : { card: rows[index], column: column, index: index }
+/** where card `id` is in a column as shown, or null */
+export fn placeIn(rows: Card[], column: Column, id: number | null): Place | null =>
+  id == null ? null : placeAt(rows, column, rows.findIndex(r => r.id == id))

@@ -1,0 +1,61 @@
+import { Card, Item } from "./api"
+import { ColumnName, isAdding, titleOf } from "./cards.rx"
+
+export type CardError = { id: number; message: string }
+
+// The selected card, in the column that shows it. The drafts belong to the selection, so they are given from above and
+// survive a move to another column.
+export component CardDetail(props: {
+  id: number
+  column: ColumnName
+  cards: Card[]
+  items: Item[]
+  renameError: CardError | null
+  itemError: CardError | null
+  title: string
+  text: string
+  onTitle: (v: string) => void
+  onText: (v: string) => void
+  onRename: (id: number, title: string, column: ColumnName, i: number) => void
+  onArchive: (id: number, column: ColumnName) => void
+  onToggle: (id: number, itemId: number, checked: boolean, k: number, column: ColumnName, i: number) => void
+  onAddItem: (id: number, text: string, column: ColumnName, i: number) => void
+}) {
+  at = props.cards.findIndex(c => c.id == props.id)
+  <div>
+    <h2>#{props.id} {props.cards[at]?.title}</h2>
+    <p>in {titleOf(props.column)}</p>
+    <input data-testid="title-input" aria-label="new title" value={props.title} onInput={(e) => { props.onTitle(e.target.value) }} />{" "}
+    <button data-testid="rename" onClick={() => {
+      let t = props.title.trim()
+      if (t != "") { props.onRename(props.id, t, props.column, at) }
+    }}>rename</button>{" "}
+    <button data-testid="archive" onClick={() => { props.onArchive(props.id, props.column) }}>archive</button>
+    {if props.renameError != null && props.renameError.id == props.id { <p role="alert">rename error: {props.renameError.message}</p> }}
+    {if props.itemError != null && props.itemError.id == props.id { <p role="alert">item error: {props.itemError.message}</p> }}
+    <div data-testid="checklist">
+      {errored fallback(e) { <p role="alert">checklist error: {e.message}</p> } {
+        {loading on(props.id) fallback { <p>loading checklist</p> } {
+          <p data-testid="progress">{props.items.filter(x => x.done).length}/{props.items.length} done</p>
+          <ul>
+            {for it in props.items {
+              <li>
+                <span data-testid="item">{it.done ? "[x]" : "[ ]"} {it.text}{isAdding(it.id) ? " (adding…)" : ""}</span>
+                {if !isAdding(it.id) {
+                  <button data-testid="toggle" disabled={pending? props.items} onClick={() => {
+                    props.onToggle(props.id, it.id, !it.done, props.items.findIndex(x => x.id == it.id), props.column, at)
+                  }}>toggle</button>
+                }}
+              </li>
+            }}
+          </ul>
+          <input data-testid="item-input" aria-label="new item" value={props.text} onInput={(e) => { props.onText(e.target.value) }} />{" "}
+          <button data-testid="add-item" disabled={pending? props.items} onClick={() => {
+            let t = props.text.trim()
+            if (t != "") { props.onAddItem(props.id, t, props.column, at) }
+          }}>add item</button>
+        }}
+      }}
+    </div>
+  </div>
+}

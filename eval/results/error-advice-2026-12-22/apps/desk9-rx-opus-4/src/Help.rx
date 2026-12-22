@@ -1,0 +1,57 @@
+import pure { search, fetchItem } from "./api"
+
+fn askHits(q: string) => search(q).then(hits => ({ q: q, hits: hits }))
+
+component ItemPane(props: { id: number }) {
+  source attempt := 0
+  item = await askItem(props.id, attempt)
+  {loading on(attempt) fallback { <p>loading…</p> } {
+    {errored fallback(e) {
+      <p role="alert">failed: {e.message}</p>
+      <button data-testid="retry-item" onClick={() => { attempt := n => n + 1 }}>retry</button>
+    } {
+      {if item == null { <p>{`item ${props.id} not found`}</p> } else {
+        <h2>{item.name}</h2>
+        <p>{item.blurb}</p>
+      }}
+    }}
+  }}
+}
+fn askItem(id: number, attempt: number) => fetchItem(id)
+
+export component Help(props: { query: string; hit: number | null }) {
+  source query := peek(props.query)
+  source selected: number | null := peek(props.hit)
+  // The answer carries its question, so the count line always names the query its hits are for.
+  answer = query.length < 2 ? null : await askHits(query)
+  picked = selected == null ? [] : [selected]
+
+  <main>
+    <p><label>Search help <input data-testid="query" value={latest query} onInput={(e) => { query := e.target.value }} /></label></p>
+    <section data-testid="results">
+      {if (latest query).length == 1 {
+        <p>{`too short: ${latest query}`}</p>
+      } else if (latest query).length > 1 {
+        {loading fallback { <p>searching…</p> } {
+          {if pending? answer { <p>searching…</p> }}
+          {errored fallback(e) { {if !(pending? answer) { <p role="alert">search failed: {e.message}</p> }} } {
+            {if answer != null {
+              <p>{`${answer.hits.length} results for ${answer.q}`}</p>
+              <ul>
+                {for h in answer.hits {
+                  <li data-testid="hit" role="button" tabindex="0"
+                    onClick={() => { selected := h.id }}
+                    onKeyDown={(e) => { if (e.key == "Enter") { selected := h.id } }}>{`${selected == h.id ? "> " : ""}${h.name}`}</li>
+                }}
+              </ul>
+            }}
+          }}
+        }}
+      }}
+    </section>
+    <section data-testid="item">
+      {if selected == null { <p>pick a result</p> }}
+      {for id in picked { <ItemPane id={id} /> }}
+    </section>
+  </main>
+}

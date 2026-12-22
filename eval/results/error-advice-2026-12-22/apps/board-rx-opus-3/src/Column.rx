@@ -1,0 +1,68 @@
+import { Card } from "./api"
+import { Column, columnName } from "./cards.rx"
+
+// The most cards Doing holds. The server enforces it too.
+fn closed(to: Column, count: number | null): boolean => count == null || (to == "doing" && count >= 3)
+
+// A button to the next column over. It reads that column, so that column's failure (or its first load) disables it and
+// nothing else.
+component SideButton(props: { name: "left" | "right"; to: Column; count: number | null; onMove: (to: Column, index: number) => void }) {
+  {errored fallback { <button type="button" data-testid={props.name} disabled={true}>{props.name}</button> } {
+    <button type="button" data-testid={props.name} disabled={closed(props.to, props.count)} onClick={() => {
+      if (!closed(props.to, props.count) && props.count != null) { props.onMove(props.to, props.count) }
+    }}>{props.name}</button>
+  }}
+}
+
+export component ColumnView(props: {
+  column: Column
+  answer: Card[] | null                  // null until the column's first answer
+  cards: Card[]
+  selectedId: number | null
+  leftCount: number | null               // how many cards the next columns over show; null while they load
+  rightCount: number | null
+  onRetry: () => void
+  onSelect: (id: number) => void
+  onMove: (card: Card, to: Column, index: number) => void
+}) {
+  <div data-testid={`col-${props.column}`}>
+    <h2 data-testid={`head-${props.column}`}>
+      {errored fallback { {columnName(props.column)} } {
+        {props.answer == null ? columnName(props.column) : `${columnName(props.column)} (${props.cards.length})`}
+      }}
+    </h2>
+    {errored fallback(e) {
+      <p role="alert">error: {e.message}</p>
+      <button type="button" data-testid={`retry-${props.column}`} onClick={() => { props.onRetry() }}>retry</button>
+    } {
+      {if props.answer == null {
+        <p>loading</p>
+      } else {
+        <ul>
+          {for c in props.cards {
+            index = props.cards.findIndex(x => x.id == c.id)
+            <li>
+              {if c.id < 0 {
+                <span data-testid="card">{c.title} (adding…)</span>
+              } else {
+                <button type="button" data-testid="card" aria-pressed={props.selectedId == c.id ? "true" : "false"} onClick={() => { props.onSelect(c.id) }}>#{c.id} {c.title} · {c.done}/{c.total}</button>
+                {if props.column != "todo" {
+                  <SideButton name="left" to={props.column == "done" ? "doing" : "todo"} count={props.leftCount} onMove={(to, i) => { props.onMove({ ...c }, to, i) }} />
+                }}
+                {if props.column != "done" {
+                  <SideButton name="right" to={props.column == "todo" ? "doing" : "done"} count={props.rightCount} onMove={(to, i) => { props.onMove({ ...c }, to, i) }} />
+                }}
+                {if index > 0 {
+                  <button type="button" data-testid="up" onClick={() => { props.onMove({ ...c }, props.column, index - 1) }}>up</button>
+                }}
+                {if index < props.cards.length - 1 {
+                  <button type="button" data-testid="down" onClick={() => { props.onMove({ ...c }, props.column, index + 1) }}>down</button>
+                }}
+              }}
+            </li>
+          }}
+        </ul>
+      }}
+    }}
+  </div>
+}

@@ -1,0 +1,25 @@
+== hidden
+✗ base: a declined assignment reverts the row and shows the message
+✗ base: selecting after not found shows loading, not the old message
+✗ base: a failing list leaves the detail alone
+✗ base: a declined rename reverts the row and the heading and shows the message
+✗ base: a declined close brings the row back in place and shows the message
+✗ base: a declined post removes the row and shows the message
+✗ base: a new post clears the previous error at once
+✗ a new label change clears the previous error at once
+✗ a declined close puts the count back
+✗ related help landing out of order shows the selected issue's
+✗ rows: a declined row assign reverts the row and shows the row error
+✗ rows: a declined row close brings the row back in place, the count back, and shows the row error
+✗ rows: the next row action clears the row error at once
+✗ rows: row errors and detail errors leave each other alone
+63/77 passed
+== overlap
+✗ base: a declined assignment keeps a rename in flight on the same issue
+✗ base: a declined rename keeps an assignment in flight on the same issue
+✗ base: a post declined while an assignment is out leaves the assignment
+✗ a label added on one issue does not show on another
+✗ rows: a declined row close leaves a rename out on another issue
+33/38 passed
+== fuzz
+desk9-rx-haiku-5: 0/20 seeds found a hole

@@ -1,0 +1,38 @@
+import pure { fetchArchived } from "./api"
+import { restoreCard } from "./api"
+
+export component Archive() {
+  archived key id = await fetchArchived()
+  source restoreError := ""
+
+  action restore(id: number) {
+    restoreError := ""
+    guess restoreError := ""
+    try {
+      guess archived := rs => rs.filter(r => r.id != id)
+      await restoreCard(id)
+    } catch (e) {
+      restoreError := e.message
+    }
+    refresh archived
+  }
+
+  <section>
+    <h1>Archive</h1>
+    {if restoreError != "" { <p role="alert" data-testid="restore-error">restore error: {restoreError}</p> }}
+    <div data-testid="archived">
+      {errored fallback(e) { <p role="alert">archive error: {e.message}</p> } {
+        {loading fallback { <p>loading archive</p> } {
+          <ul>
+            {for r in archived {
+              <li>
+                <span data-testid="archived-card">#{r.id} {r.title}</span>{" "}
+                <button data-testid="restore" onClick={() => { restore(r.id) }}>restore</button>
+              </li>
+            }}
+          </ul>
+        }}
+      }}
+    </div>
+  </section>
+}

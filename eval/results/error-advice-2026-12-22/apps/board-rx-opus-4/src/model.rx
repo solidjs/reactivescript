@@ -1,0 +1,24 @@
+/** The most cards Doing holds. */
+export fn wipLimit(): number => 3
+
+/** A card as the board shows it; `adding` marks a placeholder the server has not answered yet. */
+export type Row = { id: number; title: string; done: number; total: number; adding?: boolean }
+
+/** A column's answer: null until the first one. */
+export type Answer = Row[] | null
+/** One opening of the detail. Selecting a card again is a new visit. `col`: the column it was clicked in. */
+export type Visit = { id: number; col: string; visit: number }
+/** A failed write in the detail, shown only during the visit it belongs to. */
+export type Failure = { visit: number; message: string }
+
+export fn rowsOf(a: Answer): Row[] => a == null ? [] : a
+
+/** Where a card moved into this column lands (its bottom), or -1 when the column is loading or full. */
+export fn bottom(a: Answer, rows: Row[], max: number): number => a != null && rows.length < max ? rows.length : -1
+
+/** `rows` with `row` at `index`, and nowhere else; an index below 0 takes it out. */
+export fn placed(rows: Row[], row: Row, index: number): Row[] =>
+  index < 0 ? rows.filter(r => r.id != row.id) : rows.filter(r => r.id != row.id).toSpliced(index, 0, row)
+
+export fn indexIn(rows: { id: number }[], id: number): number => rows.findIndex(r => r.id == id)
+export fn columnName(col: string): string => col == "todo" ? "To do" : col == "doing" ? "Doing" : "Done"

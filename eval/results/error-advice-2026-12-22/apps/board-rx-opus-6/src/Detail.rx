@@ -1,0 +1,97 @@
+import { Row, indexOf, nameOf } from "./cards.rx"
+
+/** A checklist item as shown; `adding` marks one the server has not answered with an id yet. */
+export type ItemRow = { id: number; text: string; done: boolean; adding?: boolean }
+
+/** The selected card, mounted anew for each selection, so its inputs start empty. The card is looked for in each
+    column on its own: a column that failed to load doesn't take down a card that is in another. */
+export component Detail(props: {
+  id: number
+  todo: Row[]
+  doing: Row[]
+  done: Row[]
+  loaded: boolean
+  items: ItemRow[]
+  renameError: string
+  itemError: string
+  onRename: (id: number, title: string, column: string, i: number) => void
+  onArchive: (id: number, column: string) => void
+  onToggle: (id: number, itemId: number, done: boolean, j: number, column: string, i: number) => void
+  onAddItem: (id: number, text: string, column: string, i: number) => void
+}) {
+  source title := ""
+  source text := ""
+  {errored fallback { <></> } {
+    <CardPane {...props} rows={props.todo} column="todo" title={title} text={text} onTitle={(t) => { title := t }} onText={(t) => { text := t }} />
+  }}
+  {errored fallback { <></> } {
+    <CardPane {...props} rows={props.doing} column="doing" title={title} text={text} onTitle={(t) => { title := t }} onText={(t) => { text := t }} />
+  }}
+  {errored fallback { <></> } {
+    <CardPane {...props} rows={props.done} column="done" title={title} text={text} onTitle={(t) => { title := t }} onText={(t) => { text := t }} />
+  }}
+  {errored fallback { <></> } {
+    {if props.loaded && indexOf(props.todo, props.id) < 0 && indexOf(props.doing, props.id) < 0 && indexOf(props.done, props.id) < 0 {
+      <p>select a card</p>
+    }}
+  }}
+}
+
+/** The detail of card `id` while it is in `rows`; nothing while it isn't. */
+component CardPane(props: {
+  id: number
+  rows: Row[]
+  column: string
+  items: ItemRow[]
+  title: string
+  text: string
+  renameError: string
+  itemError: string
+  onTitle: (t: string) => void
+  onText: (t: string) => void
+  onRename: (id: number, title: string, column: string, i: number) => void
+  onArchive: (id: number, column: string) => void
+  onToggle: (id: number, itemId: number, done: boolean, j: number, column: string, i: number) => void
+  onAddItem: (id: number, text: string, column: string, i: number) => void
+}) {
+  {if indexOf(props.rows, props.id) >= 0 {
+    <div>
+      <h2>#{props.id} {props.rows.find(r => r.id == props.id)?.title}</h2>
+      <p>in {nameOf(props.column)}</p>
+      <input data-testid="title-input" aria-label="New title" value={props.title} onInput={(e) => { props.onTitle(e.target.value) }} />
+      <button data-testid="rename" onClick={() => {
+        let t = props.title.trim()
+        if (t != "") { props.onRename(props.id, t, props.column, indexOf(props.rows, props.id)) }
+      }}>rename</button>{" "}
+      <button data-testid="archive" onClick={() => { props.onArchive(props.id, props.column) }}>archive</button>
+      {if props.renameError != "" { <p role="alert">rename error: {props.renameError}</p> }}
+      <div data-testid="checklist">
+        {loading on(props.id) fallback { <p>loading checklist</p> } {
+          {errored fallback(e) { <p role="alert">checklist error: {e.message}</p> } {
+            {for it in props.items {
+              <div>
+                <span data-testid="item">{it.done ? "[x]" : "[ ]"} {it.text}{it.adding ? " (adding…)" : ""}</span>{" "}
+                {if !it.adding {
+                  <button data-testid="toggle" onClick={() => {
+                    let j = props.items.findIndex(x => x.id == it.id)
+                    props.onToggle(props.id, it.id, !it.done, j, props.column, indexOf(props.rows, props.id))
+                  }}>toggle</button>
+                }}
+              </div>
+            }}
+            <p data-testid="progress">{props.items.filter(it => it.done).length}/{props.items.length} done</p>
+            <input data-testid="item-input" aria-label="New item" value={props.text} onInput={(e) => { props.onText(e.target.value) }} />
+            <button data-testid="add-item" onClick={() => {
+              let t = props.text.trim()
+              if (t != "") {
+                onFlush(() => { props.onText("") })
+                props.onAddItem(props.id, t, props.column, indexOf(props.rows, props.id))
+              }
+            }}>add item</button>
+          }}
+        }}
+      </div>
+      {if props.itemError != "" { <p role="alert">item error: {props.itemError}</p> }}
+    </div>
+  }}
+}

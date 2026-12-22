@@ -1,0 +1,49 @@
+import pure { search, fetchItem } from "./api"
+
+export component HelpPage(props: { query: string; pick: number | null }) {
+  source query: string := peek(props.query)
+  source selected: number | null := peek(props.pick)
+  searching = query.length >= 2
+  hits key id = searching ? await search(query) : []
+  item = selected == null ? null : await fetchItem(selected)
+
+  <section>
+    <input data-testid="query" aria-label="Search help" value={latest query} onInput={(e) => { query := e.target.value }} />
+    <div data-testid="results">
+      {loading on(searching) fallback { <p>searching…</p> } {
+        {if pending? hits { <p>searching…</p> }}
+        {errored fallback(e) { <p>search failed: {e.message}</p> } {
+          {if query.length == 1 {
+            <p>too short: {query}</p>
+          } else if query.length >= 2 {
+            <p>{hits.length} results for {query}</p>
+            <ul>
+              {for h in hits {
+                <li data-testid="hit" onClick={() => { selected := h.id }}>{h.id == selected ? "> " : ""}{h.name}</li>
+              }}
+            </ul>
+          }}
+        }}
+      }}
+    </div>
+    <div data-testid="item">
+      {if selected == null {
+        <p>pick a result</p>
+      } else {
+        {loading on(selected) fallback { <p>loading…</p> } {
+          {errored fallback(e) {
+            <p>failed: {e.message}</p>
+            <button data-testid="retry-item" onClick={() => { refresh item }}>retry</button>
+          } {
+            {if item == null {
+              <p>item {selected} not found</p>
+            } else {
+              <h2>{item.name}</h2>
+              <p>{item.blurb}</p>
+            }}
+          }}
+        }}
+      }}
+    </div>
+  </section>
+}

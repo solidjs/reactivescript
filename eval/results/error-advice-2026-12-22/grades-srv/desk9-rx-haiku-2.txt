@@ -1,0 +1,13 @@
+== hidden
+✗ base: a new assignment clears the previous error at once
+✗ base: a new rename clears the previous error at once
+✗ base: a new close clears the previous error at once
+✗ base: a new post clears the previous error at once
+✗ base: settings: a new save hides the previous error at once
+✗ a new label change clears the previous error at once
+✗ rows: the next row action clears the row error at once
+70/77 passed
+== overlap
+✗ base: a declined assignment keeps a rename in flight on the same issue
+✗ base: a declined rename keeps an assignment in flight on the same issue
+36/38 passed

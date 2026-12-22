@@ -1,0 +1,69 @@
+import { Row, indexOf, nameOf } from "./cards.rx"
+
+/** Doing holds at most this many cards; the server enforces it too. */
+fn full(column: string | null, rows: Row[]): boolean => column == "doing" && rows.length >= 3
+
+/** One column. `left…` and `right…` are its neighbours: a card moves to the bottom of one, once it has loaded. */
+export component Column(props: {
+  name: string
+  loaded: boolean
+  retrying: boolean
+  rows: Row[]
+  left: string | null
+  leftLoaded: boolean
+  leftRows: Row[]
+  right: string | null
+  rightLoaded: boolean
+  rightRows: Row[]
+  onSelect: (id: number) => void
+  onMove: (card: Row, to: string, index: number) => void
+  onRetry: () => void
+}) {
+  <section data-testid={`col-${props.name}`} style="flex: 1; min-width: 0">
+    <h2 data-testid={`head-${props.name}`}>
+      {errored fallback { {nameOf(props.name)} } {
+        {props.loaded ? `${nameOf(props.name)} (${props.rows.length})` : nameOf(props.name)}
+      }}
+    </h2>
+    {errored fallback(e) {
+      {if props.retrying {
+        <p>loading</p>
+      } else {
+        <p role="alert">error: {e.message}</p>
+        <button data-testid={`retry-${props.name}`} onClick={() => { props.onRetry() }}>retry</button>
+      }}
+    } {
+      {if !props.loaded {
+        <p>loading</p>
+      } else {
+        {for c in props.rows {
+          <div>
+            {if c.adding {
+              <div data-testid="card">{c.title} (adding…)</div>
+            } else {
+              <div data-testid="card" style="cursor: pointer" onClick={() => { props.onSelect(c.id) }}>#{c.id} {c.title} · {c.done}/{c.total}</div>
+              {if props.left != null {
+                {errored fallback { <button data-testid="left" disabled={true}>left</button> } {
+                  <button data-testid="left" disabled={!props.leftLoaded || full(props.left, props.leftRows)}
+                    onClick={() => { props.onMove({ ...c }, props.left, props.leftRows.length) }}>left</button>
+                }}
+              }}
+              {if props.right != null {
+                {errored fallback { <button data-testid="right" disabled={true}>right</button> } {
+                  <button data-testid="right" disabled={!props.rightLoaded || full(props.right, props.rightRows)}
+                    onClick={() => { props.onMove({ ...c }, props.right, props.rightRows.length) }}>right</button>
+                }}
+              }}
+              {if indexOf(props.rows, c.id) > 0 {
+                <button data-testid="up" onClick={() => { props.onMove({ ...c }, props.name, indexOf(props.rows, c.id) - 1) }}>up</button>
+              }}
+              {if indexOf(props.rows, c.id) < props.rows.length - 1 {
+                <button data-testid="down" onClick={() => { props.onMove({ ...c }, props.name, indexOf(props.rows, c.id) + 1) }}>down</button>
+              }}
+            }}
+          </div>
+        }}
+      }}
+    }}
+  </section>
+}

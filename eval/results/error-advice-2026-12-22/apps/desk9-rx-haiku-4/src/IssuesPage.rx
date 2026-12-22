@@ -1,0 +1,244 @@
+import pure { fetchIssues, fetchIssue, fetchComments, fetchLabels, search } from "./api"
+import { assign, renameIssue, closeIssue, addComment, addLabel, removeLabel } from "./api"
+import { IssueDetail } from "./api"
+
+error IssueMissing(id: number) => `issue #${id} not found`
+
+fn found(it: IssueDetail | null, id: number): IssueDetail => it == null ? throw IssueMissing(id) : it
+
+// Related help for the selected issue. Its query is the title as the server first gave it, so a rename
+// does not ask again; it is mounted again for each selection.
+component Related(props: { title: string; onOpen: (q: string, id: number) => void }) {
+  source q: string := peek(props.title)
+  hits = await search(q)
+
+  <div data-testid="related">
+    {errored fallback(e) { <p>{`related help failed: ${e.message}`}</p> } {
+      loading fallback { <p>finding related help</p> } {
+        if hits.length == 0 { <p>no related help</p> } else {
+          <ul>
+            {for h in hits.slice(0, 3) {
+              <li><button data-testid="related-hit" onClick={() => { props.onOpen(q, h.id) }}>{h.name}</button></li>
+            }}
+          </ul>
+        }
+      }
+    }}
+  </div>
+}
+
+// Reports the open count to the tab while the open list is on screen (it is mounted under the list's region).
+component OpenCount(props: { n: number; show: boolean; onCount: (n: number) => void }) {
+  effect (props.show ? props.n : -1) {
+    if ($0 >= 0) { props.onCount($0) }
+  }
+  <span hidden />
+}
+
+export component IssuesPage(props: { onCount: (n: number) => void; onOpenHelp: (q: string, id: number) => void }) {
+  source user := "guest"
+  source filter := "open"
+  source selected: number | null := null
+  source titleDraft := ""
+  source commentText := ""
+  source labelDraft := ""
+  source assignErr := ""
+  source renameErr := ""
+  source closeErr := ""
+  source postErr := ""
+  source labelErr := ""
+  source rowErr := ""
+
+  issues key id = await fetchIssues(filter)
+  detail = selected == null ? { id: 0, title: "", body: "" } : found(await fetchIssue(selected), selected)
+  comments = selected == null ? [] : await fetchComments(selected)
+  labels = selected == null ? [] : await fetchLabels(selected)
+
+  action pick(id: number) {
+    selected := id
+    titleDraft := ""
+    assignErr := ""
+    renameErr := ""
+    closeErr := ""
+    postErr := ""
+    labelErr := ""
+  }
+
+  action assignIt(id: number, who: string, row: boolean) {
+    guess issues := rs => rs.map(x => x.id == id ? { ...x, assignee: who } : x)
+    if (row) { rowErr := ""; guess rowErr := "" } else { assignErr := ""; guess assignErr := "" }
+    try {
+      await assign(id, who)
+    } catch (e) {
+      if (row) { rowErr := e.message } else if (selected == id) { assignErr := e.message }
+    }
+    refresh issues
+  }
+
+  action closeIt(id: number, row: boolean, inOpen: boolean) {
+    if (inOpen) { guess issues := rs => rs.filter(x => x.id != id) }
+    if (row) { rowErr := ""; guess rowErr := "" } else { closeErr := ""; guess closeErr := "" }
+    try {
+      await closeIssue(id)
+    } catch (e) {
+      if (row) { rowErr := e.message } else if (selected == id) { closeErr := e.message }
+    }
+    refresh issues
+  }
+
+  action renameIt(id: number, t: string) {
+    if (selected == id) { guess detail.title := t }
+    guess issues := rs => rs.map(x => x.id == id ? { ...x, title: t } : x)
+    renameErr := ""
+    guess renameErr := ""
+    try {
+      await renameIssue(id, t)
+    } catch (e) {
+      if (selected == id) { renameErr := e.message }
+    }
+    refresh issues
+    refresh detail
+  }
+
+  action postIt(id: number, who: string, text: string) {
+    if (selected == id) { guess comments := cs => [...cs, { author: who, text: text, sending: true }] }
+    postErr := ""
+    guess postErr := ""
+    try {
+      await addComment(id, who, text)
+    } catch (e) {
+      if (selected == id) { postErr := e.message }
+    }
+    refresh comments
+  }
+
+  action addLabelIt(id: number, l: string) {
+    if (selected == id) { guess labels := ls => [...ls, l] }
+    labelErr := ""
+    guess labelErr := ""
+    try {
+      await addLabel(id, l)
+    } catch (e) {
+      if (selected == id) { labelErr := e.message }
+    }
+    refresh labels
+  }
+
+  action removeLabelIt(id: number, l: string) {
+    if (selected == id) { guess labels := ls => ls.filter(x => x != l) }
+    labelErr := ""
+    guess labelErr := ""
+    try {
+      await removeLabel(id, l)
+    } catch (e) {
+      if (selected == id) { labelErr := e.message }
+    }
+    refresh labels
+  }
+
+  <section>
+    <div>
+      <input data-testid="user" value={user} onInput={(e) => { user := e.target.value }} />
+      <button data-testid="filter-open" onClick={() => { filter := "open" }}>open</button>{" "}
+      <button data-testid="filter-closed" onClick={() => { filter := "closed" }}>closed</button>
+    </div>
+
+    <section data-testid="list">
+      {errored fallback(e) { <p>{`list error: ${e.message}`}</p> } {
+        loading on(filter) fallback { <p>{`loading ${filter} issues`}</p> } {
+          <div>
+            <ul>
+              {for it in issues {
+                <li>
+                  <span data-testid="issue" onClick={() => { pick(it.id) }}>{`#${it.id} ${it.title} (${it.assignee == null ? "unassigned" : it.assignee})`}</span>{" "}
+                  <button data-testid="row-assign" onClick={() => { assignIt(it.id, user, true) }}>{`assign to ${user}`}</button>{" "}
+                  {if filter == "open" {
+                    <button data-testid="row-close" onClick={() => { closeIt(it.id, true, true) }}>close</button>
+                  }}
+                </li>
+              }}
+            </ul>
+            <OpenCount n={issues.length} show={filter == "open"} onCount={props.onCount} />
+          </div>
+        }
+      }}
+    </section>
+    {if rowErr != "" { <p data-testid="row-error">{`row error: ${rowErr}`}</p> }}
+
+    <section data-testid="detail">
+      {if selected == null {
+        <p>select an issue</p>
+      } else {
+        <div>
+          <button data-testid="retry" onClick={() => { refresh detail }}>retry</button>
+          {errored fallback(e) { <p>{`detail error: ${e.message}`}</p> } {
+            loading on(selected) fallback { <p>{`loading #${selected}`}</p> } {
+              <div>
+                <h2>{`#${detail.id} ${detail.title}`}</h2>
+                <p>{detail.body}</p>
+                <button data-testid="assign" disabled={pending? issues} onClick={() => { assignIt(selected, user, false) }}>{`assign to ${user}`}</button>
+                {if assignErr != "" { <p data-testid="assign-error">{`assign error: ${assignErr}`}</p> }}
+                <input data-testid="title-input" value={titleDraft} onInput={(e) => { titleDraft := e.target.value }} />
+                <button data-testid="rename" onClick={() => { if (titleDraft.trim() != "") { renameIt(selected, titleDraft) } }}>rename</button>
+                {if renameErr != "" { <p data-testid="rename-error">{`rename error: ${renameErr}`}</p> }}
+                <button data-testid="close" disabled={pending? issues} onClick={() => { closeIt(selected, false, filter == "open") }}>close</button>
+                {if closeErr != "" { <p data-testid="close-error">{`close error: ${closeErr}`}</p> }}
+
+                <section data-testid="comments">
+                  {errored fallback(e) { <p>{`comments error: ${e.message}`}</p> } {
+                    loading on(selected) fallback { <p>loading comments</p> } {
+                      <div>
+                        <ul>
+                          {for c in comments {
+                            <li data-testid="comment">{`${c.author}: ${c.text}${c.sending ? " (sending…)" : ""}`}</li>
+                          }}
+                        </ul>
+                        <input data-testid="comment-input" value={commentText} onInput={(e) => { commentText := e.target.value }} />
+                        <button data-testid="post" onClick={() => {
+                          if (commentText.trim() != "") {
+                            let t = commentText
+                            onFlush(() => { commentText := "" })
+                            postIt(selected, user, t)
+                          }
+                        }}>post</button>
+                        {if postErr != "" { <p data-testid="post-error">{`post error: ${postErr}`}</p> }}
+                      </div>
+                    }
+                  }}
+                </section>
+
+                <section data-testid="labels">
+                  {errored fallback(e) { <p>{`labels error: ${e.message}`}</p> } {
+                    loading on(selected) fallback { <p>loading labels</p> } {
+                      <div>
+                        <ul>
+                          {for l in labels {
+                            <li>
+                              <span data-testid="label">{l}</span>{" "}
+                              <button data-testid="remove-label" onClick={() => { removeLabelIt(selected, l) }}>{`remove ${l}`}</button>
+                            </li>
+                          }}
+                        </ul>
+                        <input data-testid="label-input" value={labelDraft} onInput={(e) => { labelDraft := e.target.value }} />
+                        <button data-testid="add-label" onClick={() => {
+                          let l = labelDraft.trim()
+                          if (l != "" && !labels.includes(l)) {
+                            onFlush(() => { labelDraft := "" })
+                            addLabelIt(selected, l)
+                          }
+                        }}>add label</button>
+                        {if labelErr != "" { <p data-testid="label-error">{`label error: ${labelErr}`}</p> }}
+                      </div>
+                    }
+                  }}
+                </section>
+
+                <Related title={detail.title} onOpen={props.onOpenHelp} />
+              </div>
+            }
+          }}
+        </div>
+      }}
+    </section>
+  </section>
+}

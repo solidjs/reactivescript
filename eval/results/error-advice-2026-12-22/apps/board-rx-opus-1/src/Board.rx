@@ -1,0 +1,303 @@
+import pure { fetchCards, fetchChecklist } from "./api"
+import { addCard, addItem, archiveCard, moveCard, renameCard, toggleItem, Card } from "./api"
+import { ColumnName, reordered, withAt, without } from "./cards.rx"
+import { Column } from "./Column.rx"
+import { CardDetail, CardError } from "./Detail.rx"
+
+// The work-in-progress limit. The other columns have none.
+fn isFull(doing: Card[]): boolean => doing.length >= 3
+
+fn inc(done: boolean): number => done ? 1 : -1
+
+// What the detail says when no column shows the selected card. The columns are looked at one by one, each in a region of
+// its own, so one that failed doesn't hide that another has the card.
+component Missing(props: { id: number; todo: Card[]; doing: Card[]; done: Card[]; loaded: boolean }) {
+  <div>
+    {errored fallback(e) { <MissingIn id={props.id} first={props.doing} second={props.done} loaded={props.loaded} /> } {
+      {if !props.todo.some(c => c.id == props.id) {
+        <MissingIn id={props.id} first={props.doing} second={props.done} loaded={props.loaded} />
+      }}
+    }}
+  </div>
+}
+component MissingIn(props: { id: number; first: Card[]; second: Card[]; loaded: boolean }) {
+  <div>
+    {errored fallback(e) { <MissingLast id={props.id} cards={props.second} loaded={props.loaded} /> } {
+      {if !props.first.some(c => c.id == props.id) {
+        <MissingLast id={props.id} cards={props.second} loaded={props.loaded} />
+      }}
+    }}
+  </div>
+}
+component MissingLast(props: { id: number; cards: Card[]; loaded: boolean }) {
+  <div>
+    {errored fallback(e) { <p>#{props.id} can't be shown until every column has loaded</p> } {
+      {if !props.cards.some(c => c.id == props.id) {
+        {errored fallback(e) { <p>#{props.id} can't be shown until every column has loaded</p> } {
+          <p>{props.loaded ? `#${props.id} is no longer on the board: select a card` : `#${props.id} can't be shown until every column has loaded`}</p>
+        }}
+      }}
+    }}
+  </div>
+}
+
+export component Board() {
+  // The server's answers, null until the first one lands, and over each the cards the page shows and every write guesses
+  // on. A column fails on its own: whatever reads it does so in an `errored` region of its own.
+  source todoAns = await fetchCards("todo") -> null
+  source doingAns = await fetchCards("doing") -> null
+  source doneAns = await fetchCards("done") -> null
+  todo key id = todoAns ?? []
+  doing key id = doingAns ?? []
+  done key id = doneAns ?? []
+
+  source selected: number | null := null
+  checklistAns = selected == null ? null : await fetchChecklist(selected)
+  checklist key id = checklistAns ?? []
+
+  source tempId := 0
+  source newCard := ""
+  source moveError := ""
+  source addError := ""
+  source archiveError := ""
+  // These two belong to a card: the detail shows them only for the card they happened to.
+  source renameError: CardError | null := null
+  source itemError: CardError | null := null
+
+  // A re-ask is quiet, so each retry also counts up what the column's `loading` region is keyed on, to show it again.
+  source todoTries := 0
+  source doingTries := 0
+  source doneTries := 0
+  action retryTodo() { todoTries := n => n + 1; refresh todoAns }
+  action retryDoing() { doingTries := n => n + 1; refresh doingAns }
+  action retryDone() { doneTries := n => n + 1; refresh doneAns }
+
+  // After any write, accepted or declined, all three columns are asked again: another write, or another person, may have
+  // put the card in any of them.
+  action reorder(id: number, column: ColumnName, index: number) {
+    moveError := ""
+    guess moveError := ""
+    try {
+      if (column == "todo") { guess todo := rs => reordered(rs, id, index) }
+      if (column == "doing") { guess doing := rs => reordered(rs, id, index) }
+      if (column == "done") { guess done := rs => reordered(rs, id, index) }
+      await moveCard(id, column, index)
+    } catch (e) {
+      moveError := e.message
+    }
+    refresh todoAns
+    refresh doingAns
+    refresh doneAns
+  }
+
+  action move(card: Card, from: ColumnName, to: ColumnName, index: number) {
+    moveError := ""
+    guess moveError := ""
+    try {
+      if (from == "todo") { guess todo := rs => without(rs, card.id) }
+      if (from == "doing") { guess doing := rs => without(rs, card.id) }
+      if (from == "done") { guess done := rs => without(rs, card.id) }
+      if (to == "todo") { guess todo := rs => withAt(rs, card, index) }
+      if (to == "doing") { guess doing := rs => withAt(rs, card, index) }
+      if (to == "done") { guess done := rs => withAt(rs, card, index) }
+      await moveCard(card.id, to, index)
+    } catch (e) {
+      moveError := e.message
+    }
+    refresh todoAns
+    refresh doingAns
+    refresh doneAns
+  }
+
+  action add(temp: number, title: string) {
+    addError := ""
+    guess addError := ""
+    try {
+      guess todo := rs => [...rs, { id: temp, title: title, done: 0, total: 0 }]
+      await addCard("todo", title)
+    } catch (e) {
+      addError := e.message
+    }
+    refresh todoAns
+  }
+
+  action rename(id: number, title: string, column: ColumnName, i: number) {
+    renameError := null
+    guess renameError := null
+    try {
+      if (column == "todo") { guess todo[i].title := title }
+      if (column == "doing") { guess doing[i].title := title }
+      if (column == "done") { guess done[i].title := title }
+      await renameCard(id, title)
+    } catch (e) {
+      renameError := { id: id, message: e.message }
+    }
+    refresh todoAns
+    refresh doingAns
+    refresh doneAns
+  }
+
+  action archive(id: number, column: ColumnName) {
+    archiveError := ""
+    guess archiveError := ""
+    try {
+      if (column == "todo") { guess todo := rs => without(rs, id) }
+      if (column == "doing") { guess doing := rs => without(rs, id) }
+      if (column == "done") { guess done := rs => without(rs, id) }
+      await archiveCard(id)
+    } catch (e) {
+      archiveError := e.message
+    }
+    refresh todoAns
+    refresh doingAns
+    refresh doneAns
+  }
+
+  action toggle(id: number, itemId: number, checked: boolean, k: number, column: ColumnName, i: number) {
+    itemError := null
+    guess itemError := null
+    try {
+      guess checklist[k].done := checked
+      if (column == "todo") { guess todo[i].done := n => n + inc(checked) }
+      if (column == "doing") { guess doing[i].done := n => n + inc(checked) }
+      if (column == "done") { guess done[i].done := n => n + inc(checked) }
+      await toggleItem(id, itemId, checked)
+    } catch (e) {
+      itemError := { id: id, message: e.message }
+    }
+    refresh checklistAns
+    refresh todoAns
+    refresh doingAns
+    refresh doneAns
+  }
+
+  action addToChecklist(id: number, temp: number, text: string, column: ColumnName, i: number) {
+    itemError := null
+    guess itemError := null
+    try {
+      guess checklist := rs => [...rs, { id: temp, text: text, done: false }]
+      if (column == "todo") { guess todo[i].total := n => n + 1 }
+      if (column == "doing") { guess doing[i].total := n => n + 1 }
+      if (column == "done") { guess done[i].total := n => n + 1 }
+      await addItem(id, text)
+    } catch (e) {
+      itemError := { id: id, message: e.message }
+    }
+    refresh checklistAns
+    refresh todoAns
+    refresh doingAns
+    refresh doneAns
+  }
+
+  // Leaving a card clears its errors, in their own instant: a write still out must not hold the selection.
+  action select(id: number) {
+    let from = selected
+    if (from != id) {
+      if (renameError != null && renameError.id == from) { onFlush(() => { renameError := null }) }
+      if (itemError != null && itemError.id == from) { onFlush(() => { itemError := null }) }
+    }
+    selected := id
+  }
+
+  action archiveSelected(id: number, column: ColumnName) {
+    onFlush(() => { selected := null })
+    archive(id, column)
+  }
+
+  <div>
+    <h1>Sprint board</h1>
+    {if moveError != "" { <p role="alert" data-testid="move-error">move error: {moveError}</p> }}
+    {if archiveError != "" { <p role="alert" data-testid="archive-error">archive error: {archiveError}</p> }}
+    <div style="display: flex; gap: 24px; align-items: flex-start">
+      <div>
+        <Column name="todo" loaded={todoAns != null} tries={todoTries} cards={todo} selected={selected}
+          left={null} leftReady={false} leftCount={0} leftFull={false}
+          right="doing" rightReady={doingAns != null} rightCount={doing.length} rightFull={isFull(doing)}
+          onRetry={() => { retryTodo() }} onSelect={id => { select(id) }}
+          onReorder={(id, column, index) => { reorder(id, column, index) }}
+          onMove={(card, from, to, index) => { move(card, from, to, index) }} />
+        <input data-testid="new-card" aria-label="new card" value={newCard} onInput={(e) => { newCard := e.target.value }} />{" "}
+        {errored fallback(e) { <button data-testid="add-card" disabled={true}>add card</button> } {
+          <button data-testid="add-card" disabled={todoAns == null} onClick={() => {
+            let title = newCard.trim()
+            if (title != "") {
+              let temp = latest tempId - 1
+              tempId := temp
+              onFlush(() => { newCard := "" })
+              add(temp, title)
+            }
+          }}>add card</button>
+        }}
+        {if addError != "" { <p role="alert" data-testid="add-error">add error: {addError}</p> }}
+      </div>
+      <div>
+        <Column name="doing" loaded={doingAns != null} tries={doingTries} cards={doing} selected={selected}
+          left="todo" leftReady={todoAns != null} leftCount={todo.length} leftFull={false}
+          right="done" rightReady={doneAns != null} rightCount={done.length} rightFull={false}
+          onRetry={() => { retryDoing() }} onSelect={id => { select(id) }}
+          onReorder={(id, column, index) => { reorder(id, column, index) }}
+          onMove={(card, from, to, index) => { move(card, from, to, index) }} />
+      </div>
+      <div>
+        <Column name="done" loaded={doneAns != null} tries={doneTries} cards={done} selected={selected}
+          left="doing" leftReady={doingAns != null} leftCount={doing.length} leftFull={isFull(doing)}
+          right={null} rightReady={false} rightCount={0} rightFull={false}
+          onRetry={() => { retryDone() }} onSelect={id => { select(id) }}
+          onReorder={(id, column, index) => { reorder(id, column, index) }}
+          onMove={(card, from, to, index) => { move(card, from, to, index) }} />
+      </div>
+      <section data-testid="detail">
+        {if selected == null { <p>select a card</p> }}
+        {for id in (selected == null ? [] : [selected]) {
+          // One region per selected card, so its inputs start empty. A column that failed says nothing about where the
+          // card is, so it doesn't take down the detail of a card another column shows.
+          source title := ""
+          source text := ""
+          {errored fallback(e) { } {
+            {if todo.some(c => c.id == id) {
+              <CardDetail id={id} column="todo" cards={todo} items={checklist} renameError={renameError} itemError={itemError}
+                    title={title} text={text} onTitle={v => { title := v }} onText={v => { text := v }}
+                    onRename={(id, t, column, i) => { rename(id, t, column, i) }} onArchive={(id, column) => { archiveSelected(id, column) }}
+                    onToggle={(id, itemId, checked, k, column, i) => { toggle(id, itemId, checked, k, column, i) }}
+                    onAddItem={(id, t, column, i) => {
+                      let temp = latest tempId - 1
+                      tempId := temp
+                      onFlush(() => { text := "" })
+                      addToChecklist(id, temp, t, column, i)
+                    }} />
+            }}
+          }}
+          {errored fallback(e) { } {
+            {if doing.some(c => c.id == id) {
+              <CardDetail id={id} column="doing" cards={doing} items={checklist} renameError={renameError} itemError={itemError}
+                    title={title} text={text} onTitle={v => { title := v }} onText={v => { text := v }}
+                    onRename={(id, t, column, i) => { rename(id, t, column, i) }} onArchive={(id, column) => { archiveSelected(id, column) }}
+                    onToggle={(id, itemId, checked, k, column, i) => { toggle(id, itemId, checked, k, column, i) }}
+                    onAddItem={(id, t, column, i) => {
+                      let temp = latest tempId - 1
+                      tempId := temp
+                      onFlush(() => { text := "" })
+                      addToChecklist(id, temp, t, column, i)
+                    }} />
+            }}
+          }}
+          {errored fallback(e) { } {
+            {if done.some(c => c.id == id) {
+              <CardDetail id={id} column="done" cards={done} items={checklist} renameError={renameError} itemError={itemError}
+                    title={title} text={text} onTitle={v => { title := v }} onText={v => { text := v }}
+                    onRename={(id, t, column, i) => { rename(id, t, column, i) }} onArchive={(id, column) => { archiveSelected(id, column) }}
+                    onToggle={(id, itemId, checked, k, column, i) => { toggle(id, itemId, checked, k, column, i) }}
+                    onAddItem={(id, t, column, i) => {
+                      let temp = latest tempId - 1
+                      tempId := temp
+                      onFlush(() => { text := "" })
+                      addToChecklist(id, temp, t, column, i)
+                    }} />
+            }}
+          }}
+          <Missing id={id} todo={todo} doing={doing} done={done} loaded={todoAns != null && doingAns != null && doneAns != null} />
+        }}
+      </section>
+    </div>
+  </div>
+}

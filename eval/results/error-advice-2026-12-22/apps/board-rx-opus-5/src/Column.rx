@@ -1,0 +1,46 @@
+import { Card } from "./api"
+
+// One column: its heading, its cards and their move buttons. `children` goes under the cards.
+export component Column(props: {
+  name: string
+  label: string
+  loaded: boolean
+  error: string | null
+  cards: Card[]
+  canLeft: boolean        // the column on that side can take a card now
+  canRight: boolean
+  onSelect: (id: number) => void
+  onLeft: (card: Card) => void
+  onRight: (card: Card) => void
+  onPlace: (card: Card, index: number) => void
+  onRetry: () => void
+  children?: View
+}) {
+  <section data-testid={`col-${props.name}`}>
+    <h2 data-testid={`head-${props.name}`}>{props.loaded ? `${props.label} (${props.cards.length})` : props.label}</h2>
+    {if props.error != null {
+      <p role="alert">error: {props.error}</p>
+      <button data-testid={`retry-${props.name}`} onClick={() => { props.onRetry() }}>retry</button>
+    } else if !props.loaded {
+      <p>loading</p>
+    } else {
+      <ul>
+        {for c in props.cards {
+          i = props.cards.findIndex(x => x.id == c.id)
+          <li>
+            {if c.id < 0 {
+              <span data-testid="card">{c.title} (adding…)</span>
+            } else {
+              <button data-testid="card" onClick={() => { props.onSelect(c.id) }}>{`#${c.id} ${c.title} · ${c.done}/${c.total}`}</button>{" "}
+              {if props.name != "todo" { <button data-testid="left" disabled={!props.canLeft} onClick={() => { props.onLeft(c) }}>left</button> }}
+              {if props.name != "done" { <button data-testid="right" disabled={!props.canRight} onClick={() => { props.onRight(c) }}>right</button> }}
+              {if i > 0 { <button data-testid="up" onClick={() => { props.onPlace(c, i - 1) }}>up</button> }}
+              {if i < props.cards.length - 1 { <button data-testid="down" onClick={() => { props.onPlace(c, i + 1) }}>down</button> }}
+            }}
+          </li>
+        }}
+      </ul>
+    }}
+    {props.children}
+  </section>
+}

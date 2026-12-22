@@ -1,0 +1,63 @@
+import pure { search, fetchItem } from "./api"
+
+// What a related help hit hands to the help page: the query to show and the hit to select.
+export type HelpSeed = { q: string; id: number }
+
+export component HelpPage(props: { seed: HelpSeed | null }) {
+  source query := peek(props.seed == null ? "" : props.seed.q)
+  source picked: number | null := peek(props.seed == null ? null : props.seed.id)
+
+  // Nothing is asked for an empty or one-character query. Stale results stay on screen while a new search is out.
+  results = query.length < 2 ? [] : await search(query)
+  searching = pending? results
+  // What is typed, read ahead of the answers, so the branches below follow the typing at once.
+  typed = latest query
+  item = picked == null ? null : await fetchItem(picked)
+
+  <section>
+    <input data-testid="query" value={latest query} onInput={(e) => { query := e.target.value }} />
+
+    <section data-testid="results">
+      {if typed.length == 1 {
+        <p>too short: {typed}</p>
+      } else if typed.length >= 2 {
+        {loading fallback { <p>searching…</p> } {
+          {errored fallback(e) { <p>search failed: {e.message}</p> } {
+            <div>
+              <p>{searching ? "searching…" : `${results.length} results for ${query}`}</p>
+              <ul>
+                {for h in results {
+                  <li data-testid="hit" onClick={() => { picked := h.id }}>{picked == h.id ? "> " : ""}{h.name}</li>
+                }}
+              </ul>
+            </div>
+          }}
+        }}
+      }}
+    </section>
+
+    <section data-testid="item">
+      {if picked == null {
+        <p>pick a result</p>
+      } else {
+        {loading on(picked) fallback { <p>loading…</p> } {
+          {errored fallback(e) {
+            <div>
+              <p>failed: {e.message}</p>
+              <button data-testid="retry-item" onClick={() => { refresh item }}>retry</button>
+            </div>
+          } {
+            {if item == null {
+              <p>item {picked} not found</p>
+            } else {
+              <div>
+                <h3>{item.name}</h3>
+                <p>{item.blurb}</p>
+              </div>
+            }}
+          }}
+        }}
+      }}
+    </section>
+  </section>
+}

@@ -1,0 +1,19 @@
+== hidden
+✗ the move error is cleared when the next move starts
+✗ the add error is cleared when the next add starts
+✗ the rename error is cleared when the next rename starts
+✗ the item error is cleared when the next item action starts
+41/45 passed
+== overlap
+✗ a rename and a move out together, the move declined: the card goes back with its new title
+✗ a declined archive of a card whose rename is out brings it back with the new title
+24/26 passed
+== fuzz
+board-rx-haiku-2: 0/20 seeds found a hole
+== limit
+3/3 passed
+== fuzz limit
+board-rx-haiku-2: 1/20 seeds found a hole
+  (the server's Doing limit declined 1 move(s))
+  seed 12 step 24: detail column: #3 shows in Done, the detail says "#3 Review PRReview PRin Doingrenamearchiveloading checklist"
+    land fetchCards:doing ; land fetchCards:done ; select #5 ; add Delta 1 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; land fetchChecklist:5 ; land fetchCards:todo ; other: #1 into Doing ; left #4 ; right #3 ; land moveCard:4,todo,2 ; land fetchCards:doing ; land fetchCards:done ; land moveCard:3,done,1 ; other: #5 into Doing ; fail fetchCards:doing ; land fetchCards:todo ; land fetc

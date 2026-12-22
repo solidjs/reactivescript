@@ -1,0 +1,56 @@
+import pure { loadSettings } from "./api"
+import { saveSettings } from "./api"
+import { Settings } from "./api"
+
+component SettingsForm(props: { init: Settings; onSave: (s: Settings) => void }) {
+  source name: string := peek(props.init.name)
+  source theme: string := peek(props.init.theme)
+  source density: string := peek(props.init.density)
+  nameErr = name.length == 0 ? "Display name is required" : name.length > 20 ? `Display name must be at most 20 characters, not ${name.length}` : ""
+
+  <div>
+    <input data-testid="name" value={name} onInput={(e) => { name := e.target.value }} />
+    <span data-testid="name-count">{`${name.length}/20`}</span>
+    {if nameErr != "" { <p data-testid="name-error">{nameErr}</p> }}
+    <button data-testid="theme-light" onClick={() => { theme := "light" }}>light</button>{" "}
+    <button data-testid="theme-dark" onClick={() => { theme := "dark" }}>dark</button>{" "}
+    <button data-testid="density-toggle" onClick={() => { density := density == "compact" ? "comfortable" : "compact" }}>density</button>
+    <p data-testid="preview">{`Preview: ${theme} / ${density}`}</p>
+    <button data-testid="save" onClick={() => { if (nameErr == "") { props.onSave({ name: name, theme: theme, density: density }) } }}>save</button>
+  </div>
+}
+
+export component SettingsPage() {
+  source saved: Settings = await loadSettings()
+  source saveErr: string := ""
+
+  action saveIt(s: Settings) {
+    guess saveErr := ""
+    saveErr := ""
+    guess saved := s
+    affects saved
+    try {
+      let r = await saveSettings(s)
+      saved := r
+    } catch (e) {
+      saveErr := e.message
+    }
+  }
+
+  <section>
+    {errored fallback(e) {
+      <div data-testid="load">
+        <p>{`Could not load settings: ${e.message}`}</p>
+        <button data-testid="retry-load" onClick={() => { refresh saved }}>retry</button>
+      </div>
+    } {
+      loading fallback { <p data-testid="load">Loading settings…</p> } {
+        <div>
+          <p data-testid="saved">{`Saved: ${saved.name} · ${saved.theme} · ${saved.density}${(pending? saved) ? " (saving…)" : ""}`}</p>
+          {if saveErr != "" { <p data-testid="save-error">{`Save failed: ${saveErr}`}</p> }}
+          <SettingsForm init={saved} onSave={(s) => { saveIt(s) }} />
+        </div>
+      }
+    }}
+  </section>
+}

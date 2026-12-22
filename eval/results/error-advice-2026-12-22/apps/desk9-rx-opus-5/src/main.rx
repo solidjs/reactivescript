@@ -1,0 +1,38 @@
+import { IssuesPage } from "./issues.rx"
+import { HelpPage } from "./help.rx"
+import { SettingsPage } from "./settings.rx"
+
+type Page = "issues" | "help" | "settings"
+type Opened = { query: string; id: number }
+
+export default component App() {
+  source page: Page := "issues"
+  source openCount: number | null := null       // rows in the open list, as last shown
+  source opened: Opened | null := null           // what a related hit opened the help page on
+
+  <main>
+    <nav>
+      <button data-testid="tab-issues" aria-pressed={page == "issues"} onClick={() => { page := "issues" }}>{openCount == null ? "Issues" : `Issues (${openCount})`}</button>{" "}
+      <button data-testid="tab-help" aria-pressed={page == "help"} onClick={() => {
+        if (page != "help") {
+          opened := null
+          page := "help"
+        }
+      }}>Help</button>{" "}
+      <button data-testid="tab-settings" aria-pressed={page == "settings"} onClick={() => { page := "settings" }}>Settings</button>
+    </nav>
+    {if page == "issues" {
+      <IssuesPage
+        onOpenCount={(n) => { openCount := n }}
+        onOpenHelp={(query, id) => {
+          opened := { query: query, id: id }
+          page := "help"
+        }}
+      />
+    } else if page == "help" {
+      <HelpPage query={opened == null ? "" : opened.query} selected={opened == null ? null : opened.id} />
+    } else {
+      <SettingsPage />
+    }}
+  </main>
+}

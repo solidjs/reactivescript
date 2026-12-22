@@ -1,0 +1,13 @@
+import { BoardPage } from "./Board.rx"
+import { ArchivePage } from "./Archive.rx"
+
+export default component App() {
+  source page: "board" | "archive" := "board"
+  <main>
+    <nav>
+      <button type="button" data-testid="tab-board" aria-pressed={page == "board" ? "true" : "false"} onClick={() => { page := "board" }}>Board</button>{" "}
+      <button type="button" data-testid="tab-archive" aria-pressed={page == "archive" ? "true" : "false"} onClick={() => { page := "archive" }}>Archive</button>
+    </nav>
+    {if page == "board" { <BoardPage /> } else { <ArchivePage /> }}
+  </main>
+}

@@ -1,0 +1,49 @@
+import pure { search, fetchItem } from "./api"
+
+// `query` and `picked` seed the page when it opens; from then on both belong to the user.
+export component HelpPage(props: { query: string; picked: number | null }) {
+  source query: string := peek(props.query)
+  source picked: number | null := peek(props.picked)
+  hits = query.length < 2 ? [] : await search(query)
+  item = picked == null ? null : await fetchItem(picked)
+
+  <section>
+    <label>Search help <input data-testid="query" value={latest query} onInput={(e) => { query := e.target.value }} /></label>
+    <div data-testid="results">
+      {if (latest query).length == 1 {
+        <p>too short: {latest query}</p>
+      } else if (latest query).length > 1 {
+        {loading fallback { <p>searching…</p> } {
+          {if pending? hits { <p>searching…</p> }}
+          {errored fallback(e) { <p>search failed: {e.message}</p> } {
+            <p>{hits.length} results for {query}</p>
+            <ul>
+              {for h in hits {
+                <li><button data-testid="hit" onClick={() => { picked := h.id }}>{picked == h.id ? "> " : ""}{h.name}</button></li>
+              }}
+            </ul>
+          }}
+        }}
+      }}
+    </div>
+    <div data-testid="item">
+      {if picked == null {
+        <p>pick a result</p>
+      } else {
+        {loading on(picked) fallback { <p>loading…</p> } {
+          {errored fallback(e) {
+            <p>failed: {e.message}</p>
+            <button data-testid="retry-item" onClick={() => { refresh item }}>retry</button>
+          } {
+            {if item == null {
+              <p>item {picked} not found</p>
+            } else {
+              <h2>{item.name}</h2>
+              <p>{item.blurb}</p>
+            }}
+          }}
+        }}
+      }}
+    </div>
+  </section>
+}

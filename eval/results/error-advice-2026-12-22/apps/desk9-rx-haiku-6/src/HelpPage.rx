@@ -1,0 +1,66 @@
+import pure { search, fetchItem } from "./api"
+
+export component HelpPage(props: { seedQ: string; seedHit: number | null }) {
+  source query := peek(props.seedQ)
+  source sel: number | null := peek(props.seedHit)
+
+  tagged = query.length < 2 ? null : { q: query, hits: await search(query) }
+  hits = tagged == null ? [] : tagged.hits
+  shownQ = tagged == null ? "" : tagged.q
+  itemAns = sel == null ? null : await fetchItem(sel)
+
+  <main>
+    <input data-testid="query" value={latest query} onInput={(e) => { query := e.target.value }} />
+    <div data-testid="results">
+      {if query.length == 1 {
+        <p>too short: {query}</p>
+      }}
+      {if query.length >= 2 {
+        {errored fallback(e) {
+          <p>search failed: {e.message}</p>
+        } {
+          {loading fallback {
+            <p>searching…</p>
+          } {
+            <div>
+              {if (pending? tagged) {
+                <p>searching…</p>
+              }}
+              <p>{hits.length} results for {shownQ}</p>
+              <ul>
+                {for h in hits {
+                  <li>
+                    <button data-testid="hit" onClick={() => { sel := h.id }}>{sel == h.id ? "> " : ""}{h.name}</button>
+                  </li>
+                }}
+              </ul>
+            </div>
+          }}
+        }}
+      }}
+    </div>
+    <section data-testid="item">
+      {if sel == null {
+        <p>pick a result</p>
+      } else {
+        {errored fallback(e) {
+          <p>failed: {e.message}</p>
+          <button data-testid="retry-item" onClick={() => { refresh itemAns }}>retry</button>
+        } {
+          {loading on(sel) fallback {
+            <p>loading…</p>
+          } {
+            {if itemAns == null {
+              <p>item {sel} not found</p>
+            } else {
+              <div>
+                <h2>{itemAns?.name}</h2>
+                <p>{itemAns?.blurb}</p>
+              </div>
+            }}
+          }}
+        }}
+      }}
+    </section>
+  </main>
+}

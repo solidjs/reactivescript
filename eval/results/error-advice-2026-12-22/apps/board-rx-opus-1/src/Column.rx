@@ -1,0 +1,75 @@
+import { Card } from "./api"
+import { ColumnName, isAdding, titleOf } from "./cards.rx"
+
+// Moves a card to the bottom of a neighboring column. While that column hasn't loaded there is no bottom to move to.
+component MoveButton(props: { label: string; ready: boolean; count: number; full: boolean; onMove: (index: number) => void }) {
+  errored fallback(e) { <button data-testid={props.label} disabled={true}>{props.label}</button> } {
+    <button data-testid={props.label} disabled={!props.ready || props.full} onClick={() => { props.onMove(props.count) }}>{props.label}</button>
+  }
+}
+
+// `leftReady`, `leftCount` and the right ones are the neighboring columns', and can fail on their own.
+export component Column(props: {
+  name: ColumnName
+  loaded: boolean
+  tries: number
+  cards: Card[]
+  selected: number | null
+  left: ColumnName | null
+  leftReady: boolean
+  leftCount: number
+  leftFull: boolean
+  right: ColumnName | null
+  rightReady: boolean
+  rightCount: number
+  rightFull: boolean
+  onRetry: () => void
+  onSelect: (id: number) => void
+  onReorder: (id: number, column: ColumnName, index: number) => void
+  onMove: (card: Card, from: ColumnName, to: ColumnName, index: number) => void
+}) {
+  <section data-testid={`col-${props.name}`}>
+    <h2 data-testid={`head-${props.name}`}>
+      {errored fallback(e) { <span>{titleOf(props.name)}</span> } {
+        <span>{props.loaded ? `${titleOf(props.name)} (${props.cards.length})` : titleOf(props.name)}</span>
+      }}
+    </h2>
+    {loading on(props.tries) fallback { <p>loading</p> } {
+      {errored fallback(e) {
+        <p role="alert">error: {e.message}</p>
+        <button data-testid={`retry-${props.name}`} onClick={() => { props.onRetry() }}>retry</button>
+      } {
+        {if props.loaded {
+          <ul>
+            {for c in props.cards {
+              at = props.cards.findIndex(x => x.id == c.id)
+              <li>
+                {if isAdding(c.id) {
+                  <span data-testid="card">{c.title} (adding…)</span>
+                } else {
+                  <button data-testid="card" aria-pressed={props.selected == c.id} onClick={() => { props.onSelect(c.id) }}>#{c.id} {c.title} · {c.done}/{c.total}</button>
+                  {if props.left != null {
+                    <MoveButton label="left" ready={props.leftReady} count={props.leftCount} full={props.leftFull}
+                      onMove={index => { props.onMove({ id: c.id, title: c.title, done: c.done, total: c.total }, props.name, props.left, index) }} />
+                  }}
+                  {if props.right != null {
+                    <MoveButton label="right" ready={props.rightReady} count={props.rightCount} full={props.rightFull}
+                      onMove={index => { props.onMove({ id: c.id, title: c.title, done: c.done, total: c.total }, props.name, props.right, index) }} />
+                  }}
+                  {if at > 0 {
+                    <button data-testid="up" onClick={() => { props.onReorder(c.id, props.name, at - 1) }}>up</button>
+                  }}
+                  {if at < props.cards.length - 1 {
+                    <button data-testid="down" onClick={() => { props.onReorder(c.id, props.name, at + 1) }}>down</button>
+                  }}
+                }}
+              </li>
+            }}
+          </ul>
+        } else {
+          <p>loading</p>
+        }}
+      }}
+    }}
+  </section>
+}

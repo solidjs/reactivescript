@@ -1,0 +1,16 @@
+== hidden
+77/77 passed
+== overlap
+✗ base: comments that load while a post is out keep the post
+✗ labels that load while an add is out keep the add
+36/38 passed
+== fuzz
+desk9-rx-opus-5: 4/20 seeds found a hole
+  seed 1 step 10: row assignee: #3 shows null, server bob
+    user bob ; focus ; land fetchIssues:open ; row-assign 2 ; row-close 0 ; row-assign 0 ; select #3 ; rename Alpha ; (move failed: locator.click: Timeout 2000ms exceeded.) ; land assign:3,bob
+  seed 5 step 9: row assignee: #4 shows dana, server guest
+    focus ; fail fetchIssues:open ; tab help ; tab issues ; focus ; land fetchIssues:open ; row-close 0 ; row-assign 1 ; land assign:4,guest
+  seed 17 step 10: row assignee: #1 shows null, server bob
+    user bob ; land fetchIssues:open ; row-assign 1 ; land assign:3,bob ; land fetchIssues:open ; row-close 2 ; land closeIssue:4 ; row-close 1 ; row-assign 0 ; land assign:1,bob
+  seed 19 step 5: row assignee: #3 shows null, server guest
+    land fetchIssues:open ; user guest ; row-assign 1 ; row-close 2 ; land assign:3,guest

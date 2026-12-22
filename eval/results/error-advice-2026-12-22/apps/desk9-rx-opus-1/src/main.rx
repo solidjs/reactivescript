@@ -1,0 +1,33 @@
+import { IssuesPage } from "./issues.rx"
+import { HelpPage } from "./help.rx"
+import { SettingsPage } from "./settings.rx"
+
+export default component App() {
+  source page: string := "issues"
+  // What the help page opens with: empty from its tab, a title and a hit from an issue's related help.
+  source helpQuery: string := ""
+  source helpPick: number | null := null
+  // Outlives the issues page: the last count its open list showed.
+  source openCount: number | null := null
+
+  action openHelp(query: string, pick: number | null) {
+    helpQuery := query
+    helpPick := pick
+    page := "help"
+  }
+
+  <main>
+    <nav>
+      <button data-testid="tab-issues" onClick={() => { page := "issues" }}>{openCount == null ? "Issues" : `Issues (${openCount})`}</button>
+      <button data-testid="tab-help" onClick={() => { openHelp("", null) }}>Help</button>
+      <button data-testid="tab-settings" onClick={() => { page := "settings" }}>Settings</button>
+    </nav>
+    {if page == "issues" {
+      <IssuesPage onCount={n => { openCount := n }} onOpenHelp={(title, id) => { openHelp(title, id) }} />
+    } else if page == "help" {
+      <HelpPage query={helpQuery} pick={helpPick} />
+    } else {
+      <SettingsPage />
+    }}
+  </main>
+}

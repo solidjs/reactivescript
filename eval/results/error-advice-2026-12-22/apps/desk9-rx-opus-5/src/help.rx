@@ -1,0 +1,66 @@
+import pure { search, fetchItem } from "./api"
+import { Hit, Item } from "./api"
+
+error ItemNotFound(id: number) => `item ${id} not found`
+
+fn foundItem(it: Item | null, id: number): Item => it == null ? throw ItemNotFound(id) : it
+
+// `query` and `selected` are where the page starts; from then on they are the user's.
+export component HelpPage(props: { query: string; selected: number | null }) {
+  source query: string := peek(props.query)
+  source selected: number | null := peek(props.selected)
+  source results = query.length < 2 ? null : { q: query, hits: await search(query) }
+  source item = selected == null ? null : foundItem(await fetchItem(selected), selected)
+
+  <section>
+    <input data-testid="query" aria-label="Search help" value={latest query} onInput={(e) => { query := e.target.value }} />
+    <div data-testid="results">
+      {if (latest query).length == 1 {
+        <p>too short: {latest query}</p>
+      } else if (latest query).length > 1 {
+        {loading fallback { <p>searching…</p> } {
+          <div>
+            {errored fallback(e) { <p>search failed: {e.message}</p> } {
+              {if results != null {
+                <div>
+                  <p>{results.hits.length} results for {results.q}</p>
+                  <ul>
+                    {for h in results.hits {
+                      <li><button data-testid="hit" aria-pressed={selected == h.id} onClick={() => { selected := h.id }}>{selected == h.id ? "> " : ""}{h.name}</button></li>
+                    }}
+                  </ul>
+                </div>
+              }}
+            }}
+            {errored fallback { <span></span> } {
+              {if pending? results { <p>searching…</p> }}
+            }}
+          </div>
+        }}
+      }}
+    </div>
+    <div data-testid="item">
+      {if selected == null {
+        <p>pick a result</p>
+      } else {
+        {loading on(selected) fallback { <p>loading…</p> } {
+          {errored fallback(e: ItemNotFound) { <p>{e.message}</p> } {
+            {errored fallback(e: Error) {
+              <div>
+                <p>failed: {e.message}</p>
+                <button data-testid="retry-item" onClick={() => { refresh item }}>retry</button>
+              </div>
+            } {
+              {if item != null {
+                <div>
+                  <h2>{item.name}</h2>
+                  <p>{item.blurb}</p>
+                </div>
+              }}
+            }}
+          }}
+        }}
+      }}
+    </div>
+  </section>
+}

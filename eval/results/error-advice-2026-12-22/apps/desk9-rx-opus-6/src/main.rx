@@ -1,0 +1,31 @@
+import { IssuesPage } from "./issues.rx"
+import { HelpPage } from "./help.rx"
+import { SettingsPage } from "./settings.rx"
+
+export default component App() {
+  source page: "issues" | "help" | "settings" := "issues"
+  // The number of open issues the list last showed: it outlives the issues page.
+  source openCount: number | null := null
+  // What the help page starts with: empty from its tab, a query and its picked hit from a related hit.
+  source helpStart: { query: string; picked: number | null } := { query: "", picked: null }
+
+  action openHelp(query: string, picked: number | null) {
+    helpStart := { query: query, picked: picked }
+    page := "help"
+  }
+
+  <main>
+    <nav>
+      <button data-testid="tab-issues" aria-current={page == "issues" ? "page" : undefined} onClick={() => { page := "issues" }}>{openCount == null ? "Issues" : `Issues (${openCount})`}</button>{" "}
+      <button data-testid="tab-help" aria-current={page == "help" ? "page" : undefined} onClick={() => { if (page != "help") { openHelp("", null) } }}>Help</button>{" "}
+      <button data-testid="tab-settings" aria-current={page == "settings" ? "page" : undefined} onClick={() => { page := "settings" }}>Settings</button>
+    </nav>
+    {if page == "issues" {
+      <IssuesPage onOpenCount={(n) => { openCount := n }} onOpenHelp={(title, id) => { openHelp(title, id) }} />
+    } else if page == "help" {
+      <HelpPage query={helpStart.query} picked={helpStart.picked} />
+    } else {
+      <SettingsPage />
+    }}
+  </main>
+}

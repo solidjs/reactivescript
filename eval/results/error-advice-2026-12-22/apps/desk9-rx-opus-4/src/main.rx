@@ -1,0 +1,33 @@
+import { Issues } from "./Issues.rx"
+import { Help } from "./Help.rx"
+import { SettingsPage } from "./Settings.rx"
+
+export default component App() {
+  source page := "issues"
+  source openIssues := -1                                              // -1 until the open issues have loaded once
+  source helpStart: { query: string; hit: number | null } := { query: "", hit: null }
+
+  action openHelp(query: string, hit: number) {
+    helpStart := { query: query, hit: hit }
+    page := "help"
+  }
+  action openTab(name: string) {
+    if (name != page) {
+      helpStart := { query: "", hit: null }
+      page := name
+    }
+  }
+
+  <nav>
+    <button data-testid="tab-issues" aria-pressed={page == "issues" ? "true" : "false"} onClick={() => { openTab("issues") }}>{openIssues < 0 ? "Issues" : `Issues (${openIssues})`}</button>{" "}
+    <button data-testid="tab-help" aria-pressed={page == "help" ? "true" : "false"} onClick={() => { openTab("help") }}>Help</button>{" "}
+    <button data-testid="tab-settings" aria-pressed={page == "settings" ? "true" : "false"} onClick={() => { openTab("settings") }}>Settings</button>
+  </nav>
+  {if page == "issues" {
+    <Issues onOpenCount={(n) => { openIssues := n }} onOpenHelp={(query, hit) => { openHelp(query, hit) }} />
+  } else if page == "help" {
+    <Help query={helpStart.query} hit={helpStart.hit} />
+  } else {
+    <SettingsPage />
+  }}
+}

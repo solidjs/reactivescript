@@ -1,0 +1,6 @@
+== hidden
+✗ base: an accepted rename survives switching filters and back
+76/77 passed
+== overlap
+✗ rows: open issues that load while a row close is out keep the row out
+37/38 passed

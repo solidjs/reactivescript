@@ -1,0 +1,44 @@
+import pure { fetchArchived } from "./api"
+import { restoreCard } from "./api"
+
+export component ArchivePage() {
+  // The answer, a failed load included; null until the first one.
+  source answer = await fetchArchived().then(rows => ({ rows: rows, error: null }), e => ({ rows: [], error: e.message })) -> null
+  cards key id = answer == null ? [] : answer.rows
+  source restoreError: string | null := null
+
+  action restore(id: number) {
+    onFlush(() => { restoreError := null })
+    guess cards := cs => cs.filter(c => c.id != id)
+    try {
+      await restoreCard(id)
+    } catch (e) {
+      restoreError := e.message
+    }
+    refresh answer
+  }
+
+  // A failed load is an answer shown where it is read; only a bug gets here.
+  errored fallback(e) { <p role="alert">something went wrong: {e.message}</p> } {
+    <section>
+      <h2>Archive</h2>
+      {if restoreError != null { <p role="alert" data-testid="restore-error">restore error: {restoreError}</p> }}
+      <div data-testid="archived">
+        {if answer == null {
+          <p>loading archive</p>
+        } else if answer.error != null {
+          <p role="alert">archive error: {answer.error}</p>
+        } else {
+          <ul>
+            {for c in cards {
+              <li>
+                <span data-testid="archived-card">#{c.id} {c.title}</span>{" "}
+                <button data-testid="restore" onClick={() => { restore(c.id) }}>restore</button>
+              </li>
+            }}
+          </ul>
+        }}
+      </div>
+    </section>
+  }
+}

@@ -1,0 +1,201 @@
+import pure { fetchCards, fetchChecklist } from "./api"
+import { moveCard, renameCard, addCard, archiveCard, toggleItem, addItem } from "./api"
+import { Row, without, placed } from "./cards.rx"
+import { Column } from "./Column.rx"
+import { Detail } from "./Detail.rx"
+
+/** An error of the detail, and the selection (`visit`) it was made in: it shows in that one only. */
+type Failure = { visit: number; message: string }
+fn shown(f: Failure | null, visit: number): string => f != null && f.visit == visit ? f.message : ""
+
+export component Board() {
+  // The server's answers. Each reader sits in an `errored` region of its own, so one column's failure stays in it.
+  source todoAns = await fetchCards("todo") -> null
+  source doingAns = await fetchCards("doing") -> null
+  source doneAns = await fetchCards("done") -> null
+  // The stores the page reads, and the guesses go on.
+  source todo key id = todoAns == null ? [] : todoAns
+  source doing key id = doingAns == null ? [] : doingAns
+  source done key id = doneAns == null ? [] : doneAns
+
+  source selected: number | null := null
+  source visit := 0
+  source listAns = selected == null ? null : await fetchChecklist(selected)
+  source items key id = listAns == null ? [] : listAns
+
+  source moveError := ""
+  source addError := ""
+  source archiveError := ""
+  source renameError: Failure | null := null
+  source itemError: Failure | null := null
+  source title := ""
+  source seq := 0        // placeholders' ids: negative, so never a server's
+
+  action select(id: number) {
+    if (latest selected != id) {
+      selected := id
+      visit := v => v + 1
+    }
+  }
+
+  action move(card: Row, from: string, to: string, index: number) {
+    moveError := ""
+    guess moveError := ""
+    try {
+      if (from != to) {
+        if (from == "todo") { guess todo := rs => without(rs, card.id) }
+        if (from == "doing") { guess doing := rs => without(rs, card.id) }
+        if (from == "done") { guess done := rs => without(rs, card.id) }
+      }
+      if (to == "todo") { guess todo := rs => placed(rs, card, index) }
+      if (to == "doing") { guess doing := rs => placed(rs, card, index) }
+      if (to == "done") { guess done := rs => placed(rs, card, index) }
+      await moveCard(card.id, to, index)
+    } catch (e) {
+      moveError := e.message
+    }
+    refresh todoAns
+    refresh doingAns
+    refresh doneAns
+  }
+
+  action add(name: string, temp: number) {
+    addError := ""
+    guess addError := ""
+    try {
+      guess todo := rs => [...rs, { id: temp, title: name, done: 0, total: 0, adding: true }]
+      let r = await addCard("todo", name)
+      guess todo := rs => rs.map(c => c.id == temp ? { id: r.id, title: r.title, done: 0, total: 0, adding: false } : c)
+    } catch (e) {
+      addError := e.message
+    }
+    refresh todoAns
+  }
+
+  // `col` and `i` are where the card is on screen, `v` the selection the click was made in.
+  action rename(id: number, name: string, col: string, i: number, v: number) {
+    renameError := null
+    guess renameError := null
+    try {
+      if (col == "todo") { guess todo[i].title := name }
+      if (col == "doing") { guess doing[i].title := name }
+      if (col == "done") { guess done[i].title := name }
+      await renameCard(id, name)
+    } catch (e) {
+      renameError := { visit: v, message: e.message }
+    }
+    refresh todoAns
+    refresh doingAns
+    refresh doneAns
+  }
+
+  action archive(id: number, col: string) {
+    archiveError := ""
+    guess archiveError := ""
+    try {
+      if (col == "todo") { guess todo := rs => without(rs, id) }
+      if (col == "doing") { guess doing := rs => without(rs, id) }
+      if (col == "done") { guess done := rs => without(rs, id) }
+      await archiveCard(id)
+    } catch (e) {
+      archiveError := e.message
+    }
+    refresh todoAns
+    refresh doingAns
+    refresh doneAns
+  }
+
+  action toggle(id: number, itemId: number, on: boolean, j: number, col: string, i: number, v: number) {
+    itemError := null
+    guess itemError := null
+    try {
+      let by = on ? 1 : -1
+      guess items[j].done := on
+      if (col == "todo") { guess todo[i].done := n => n + by }
+      if (col == "doing") { guess doing[i].done := n => n + by }
+      if (col == "done") { guess done[i].done := n => n + by }
+      await toggleItem(id, itemId, on)
+    } catch (e) {
+      itemError := { visit: v, message: e.message }
+    }
+    refresh listAns
+    refresh todoAns
+    refresh doingAns
+    refresh doneAns
+  }
+
+  action append(id: number, text: string, temp: number, col: string, i: number, v: number) {
+    itemError := null
+    guess itemError := null
+    try {
+      guess items := rs => [...rs, { id: temp, text: text, done: false, adding: true }]
+      if (col == "todo") { guess todo[i].total := n => n + 1 }
+      if (col == "doing") { guess doing[i].total := n => n + 1 }
+      if (col == "done") { guess done[i].total := n => n + 1 }
+      let r = await addItem(id, text)
+      guess items := rs => rs.map(it => it.id == temp ? { id: r.id, text: r.text, done: r.done, adding: false } : it)
+    } catch (e) {
+      itemError := { visit: v, message: e.message }
+    }
+    refresh listAns
+    refresh todoAns
+    refresh doingAns
+    refresh doneAns
+  }
+
+  <main>
+    {if moveError != "" { <p role="alert" data-testid="move-error">move error: {moveError}</p> }}
+    {if archiveError != "" { <p role="alert" data-testid="archive-error">archive error: {archiveError}</p> }}
+    <div style="display: flex; gap: 1rem; align-items: flex-start">
+      <div style="flex: 1; min-width: 0">
+        <Column name="todo" loaded={todoAns != null} retrying={pending? todoAns} rows={todo}
+          left={null} leftLoaded={false} leftRows={[]} right="doing" rightLoaded={doingAns != null} rightRows={doing}
+          onSelect={(id) => { select(id) }}
+          onMove={(c, to, i) => { move(c, "todo", to, i) }}
+          onRetry={() => { affects todoAns; refresh todoAns }} />
+        <input data-testid="new-card" aria-label="New card" value={title} onInput={(e) => { title := e.target.value }} />
+        {errored fallback { <button data-testid="add-card" disabled={true}>add card</button> } {
+          <button data-testid="add-card" disabled={todoAns == null} onClick={() => {
+            let t = title.trim()
+            if (t != "") {
+              let n = latest seq - 1
+              seq := n
+              onFlush(() => { title := "" })
+              add(t, n)
+            }
+          }}>add card</button>
+        }}
+        {if addError != "" { <p role="alert" data-testid="add-error">add error: {addError}</p> }}
+      </div>
+      <Column name="doing" loaded={doingAns != null} retrying={pending? doingAns} rows={doing}
+        left="todo" leftLoaded={todoAns != null} leftRows={todo} right="done" rightLoaded={doneAns != null} rightRows={done}
+        onSelect={(id) => { select(id) }}
+        onMove={(c, to, i) => { move(c, "doing", to, i) }}
+        onRetry={() => { affects doingAns; refresh doingAns }} />
+      <Column name="done" loaded={doneAns != null} retrying={pending? doneAns} rows={done}
+        left="doing" leftLoaded={doingAns != null} leftRows={doing} right={null} rightLoaded={false} rightRows={[]}
+        onSelect={(id) => { select(id) }}
+        onMove={(c, to, i) => { move(c, "done", to, i) }}
+        onRetry={() => { affects doneAns; refresh doneAns }} />
+    </div>
+    <aside data-testid="detail">
+      {for v in (selected == null ? [] : [visit]) {
+        <Detail id={selected} todo={todo} doing={doing} done={done} items={items}
+          loaded={todoAns != null && doingAns != null && doneAns != null}
+          renameError={shown(renameError, v)} itemError={shown(itemError, v)}
+          onRename={(id, t, col, i) => { rename(id, t, col, i, v) }}
+          onArchive={(id, col) => {
+            onFlush(() => { selected := null })
+            archive(id, col)
+          }}
+          onToggle={(id, itemId, on, j, col, i) => { toggle(id, itemId, on, j, col, i, v) }}
+          onAddItem={(id, t, col, i) => {
+            let n = latest seq - 1
+            seq := n
+            append(id, t, n, col, i, v)
+          }} />
+      }}
+      {if selected == null { <p>select a card</p> }}
+    </aside>
+  </main>
+}

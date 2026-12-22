@@ -1,0 +1,132 @@
+import pure { search } from "./api"
+import { Log, CommentsAnswer } from "./writes.rx"
+import { askIssue, askComments, askLabels, titleOf, labelsOf, postsOf, missingFrom, mustReask } from "./writes.rx"
+
+component Related(props: { title: string; onOpen: (hit: number) => void }) {
+  hits = await search(props.title)
+  <div data-testid="related">
+    {errored fallback(e) { <p>related help failed: {e.message}</p> } {
+      {loading fallback { <p>finding related help</p> } {
+        {if hits.length == 0 { <p>no related help</p> }}
+        {for h in hits.slice(0, 3) {
+          <button data-testid="related-hit" onClick={() => { props.onOpen(h.id) }}>{h.name}</button>
+        }}
+      }}
+    }}
+  </div>
+}
+
+// One selected issue. `id` never changes: each selection is a Detail of its own.
+export component Detail(props: {
+  id: number
+  log: Log
+  user: string
+  onAssign: () => void
+  onClose: () => void
+  onRename: (title: string) => void
+  onPost: (text: string, early: boolean) => void
+  onAddLabel: (label: string) => void
+  onRemoveLabel: (label: string) => void
+  onOpenHelp: (query: string, hit: number) => void
+}) {
+  source titleDraft := ""
+  source commentDraft := ""
+  source labelDraft := ""
+
+  // `detail` and `comments` can be asked again while they are on screen, and an equation over them would wait for that
+  // answer. The page's writes are laid over the last answer that landed instead, so they show at once.
+  detail = await askIssue(props.id, peek(props.log.tick))
+  source landed: { title: string; body: string; tick: number } | null := null
+  effect (detail.issue == null ? null : detail.issue.title, detail.issue == null ? null : detail.issue.body, detail.tick) {
+    landed := $0 == null || $1 == null ? null : { title: $0, body: $1, tick: $2 }
+  }
+  titles = landed == null ? [] : [titleOf(props.log, props.id, landed.title, landed.tick)]
+
+  comments = await askComments(props.id, peek(props.log.tick))
+  source landedComments: CommentsAnswer | null := null
+  effect (comments.comments, comments.tick) {
+    landedComments := { comments: $0.map(c => ({ author: c.author, text: c.text })), tick: $1 }
+  }
+  posts key n = postsOf(props.log, props.id)
+  missing key n = landedComments == null ? posts : missingFrom(posts, landedComments)
+  // A comment accepted while its answer was on the way: ask again for one that surely holds it.
+  effect (landedComments != null && mustReask(posts, landedComments)) { if ($0) { refresh comments } }
+
+  labelAnswer = await askLabels(props.id, peek(props.log.tick))
+  labels = labelsOf(props.log, props.id, labelAnswer)
+
+  <article>
+    {errored fallback(e) { <p role="alert">detail error: {e.message}</p> } {
+      {loading fallback { <p>{`loading #${props.id}`}</p> } {
+        {if detail.issue == null {
+          <p role="alert">{`detail error: issue #${props.id} not found`}</p>
+        } else {
+          {for t in titles { <h2>{`#${props.id} ${t}`}</h2> }}
+          {if landed != null { <p>{landed.body}</p> }}
+          {for t in titles { <Related title={t} onOpen={(hit) => { props.onOpenHelp(t, hit) }} /> }}
+        }}
+      }}
+    }}
+    <p>
+      <button data-testid="retry" onClick={() => { refresh detail }}>retry</button>{" "}
+      <button data-testid="assign" onClick={() => { props.onAssign() }}>{`assign to ${props.user}`}</button>{" "}
+      <button data-testid="close" onClick={() => { props.onClose() }}>close</button>
+    </p>
+    <p>
+      <input data-testid="title-input" aria-label="New title" value={titleDraft} onInput={(e) => { titleDraft := e.target.value }} />{" "}
+      <button data-testid="rename" onClick={() => { let t = titleDraft.trim(); if (t != "") { props.onRename(t) } }}>rename</button>
+    </p>
+
+    <h3>Labels</h3>
+    <div data-testid="labels">
+      {errored fallback(e) { <p>labels error: {e.message}</p> } {
+        {loading fallback { <p>loading labels</p> } {
+          <ul>
+            {for l in labels {
+              <li>
+                <span data-testid="label">{l}</span>{" "}
+                <button data-testid="remove-label" onClick={() => { props.onRemoveLabel(l) }}>{`remove ${l}`}</button>
+              </li>
+            }}
+          </ul>
+        }}
+      }}
+    </div>
+    <p>
+      <input data-testid="label-input" aria-label="New label" value={labelDraft} onInput={(e) => { labelDraft := e.target.value }} />{" "}
+      {errored fallback { <button data-testid="add-label" disabled>add label</button> } {
+        {loading fallback { <button data-testid="add-label" disabled>add label</button> } {
+          <button data-testid="add-label" data-count={labels.length} onClick={() => {
+            let l = labelDraft.trim()
+            if (l != "" && !labels.includes(l)) {
+              onFlush(() => { labelDraft := "" })
+              props.onAddLabel(l)
+            }
+          }}>add label</button>
+        }}
+      }}
+    </p>
+
+    <h3>Comments</h3>
+    <div data-testid="comments">
+      {errored fallback(e) { <p>comments error: {e.message}</p> } {
+        {loading fallback { <p>loading comments</p> } {
+          {if comments.tick >= 0 && landedComments != null {
+            {for c in landedComments.comments { <p data-testid="comment">{`${c.author}: ${c.text}`}</p> }}
+          }}
+        }}
+      }}
+      {for w in missing { <p data-testid="comment">{`${w.author}: ${w.value}${w.done > 0 ? "" : " (sending…)"}`}</p> }}
+    </div>
+    <p>
+      <input data-testid="comment-input" aria-label="New comment" value={commentDraft} onInput={(e) => { commentDraft := e.target.value }} />{" "}
+      <button data-testid="post" onClick={() => {
+        let text = commentDraft.trim()
+        if (text != "") {
+          onFlush(() => { commentDraft := "" })
+          props.onPost(text, landedComments == null)
+        }
+      }}>post</button>
+    </p>
+  </article>
+}

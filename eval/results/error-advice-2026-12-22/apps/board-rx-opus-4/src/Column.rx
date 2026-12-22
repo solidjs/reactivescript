@@ -1,0 +1,61 @@
+import { Row, Answer, columnName, indexIn } from "./model.rx"
+
+/** A move into a neighbouring column, `at` its bottom. It reads that column, whose failure only disables the button. */
+component MoveOver(props: { name: string; at: number; onMove: (index: number) => void }) {
+  errored fallback(e) { <button data-testid={props.name} disabled>{props.name}</button> } {
+    <button data-testid={props.name} disabled={props.at < 0} onClick={() => { props.onMove(props.at) }}>{props.name}</button>
+  }
+}
+
+/** `leftAt`/`rightAt`: the index a card gets in the neighbouring column, or -1 while that column is loading or full. */
+export component Column(props: {
+  col: string; answer: Answer; rows: Row[]; retrying: boolean; selectedId: number;
+  leftAt: number; rightAt: number;
+  onSelect: (id: number) => void; onRetry: () => void;
+  onMove: (row: Row, to: string, index: number) => void
+}) {
+  <section data-testid={`col-${props.col}`} style="flex: 1 1 16rem; min-width: 0">
+    <h2 data-testid={`head-${props.col}`}>
+      {errored fallback(e) { {columnName(props.col)} } {
+        {props.answer == null ? columnName(props.col) : `${columnName(props.col)} (${props.rows.length})`}
+      }}
+    </h2>
+    {errored fallback(e) {
+      {if props.retrying {
+        <p>loading</p>
+      } else {
+        <p role="alert">error: {e.message}</p>
+        <button data-testid={`retry-${props.col}`} onClick={() => { props.onRetry() }}>retry</button>
+      }}
+    } {
+      {if props.answer == null {
+        <p>loading</p>
+      } else {
+        <ul style="list-style: none; padding: 0">
+          {for row in props.rows {
+            i = indexIn(props.rows, row.id)
+            <li style="margin-bottom: 0.75rem; overflow-wrap: anywhere">
+              {if row.adding {
+                <span data-testid="card">{row.title} (adding…)</span>
+              } else {
+                <button data-testid="card" style="display: block; width: 100%; text-align: left" aria-pressed={props.selectedId == row.id ? "true" : "false"} onClick={() => { props.onSelect(row.id) }}>{`#${row.id} ${row.title} · ${row.done}/${row.total}`}</button>
+                {if props.col != "todo" {
+                  <MoveOver name="left" at={props.leftAt} onMove={index => { props.onMove({ ...row }, props.col == "done" ? "doing" : "todo", index) }} />
+                }}
+                {if props.col != "done" {
+                  <MoveOver name="right" at={props.rightAt} onMove={index => { props.onMove({ ...row }, props.col == "todo" ? "doing" : "done", index) }} />
+                }}
+                {if i > 0 {
+                  <button data-testid="up" onClick={() => { props.onMove({ ...row }, props.col, i - 1) }}>up</button>
+                }}
+                {if i < props.rows.length - 1 {
+                  <button data-testid="down" onClick={() => { props.onMove({ ...row }, props.col, i + 1) }}>down</button>
+                }}
+              }}
+            </li>
+          }}
+        </ul>
+      }}
+    }}
+  </section>
+}

@@ -1,0 +1,19 @@
+import { Card } from "./api"
+
+export type ColumnName = "todo" | "doing" | "done"
+/** a card on the board; `adding` while the server hasn't given it its id yet */
+export type BoardCard = { id: number; title: string; done: number; total: number; adding?: boolean }
+/** what a load answered: its rows, or why it failed, which the section shows. null until the first answer lands */
+export type CardsAnswer = { rows: Card[]; failed: string | null } | null
+
+export fn failureOf(answer: { failed: string | null } | null): string | null => answer?.failed ?? null
+export fn isReady(answer: CardsAnswer): boolean => answer != null && answer.failed == null
+/** the column to ask for, asked again when `attempt` changes */
+export fn asked(column: ColumnName, attempt: number): ColumnName => attempt >= 0 ? column : column
+
+export fn labelOf(column: ColumnName): string => column == "todo" ? "To do" : column == "doing" ? "Doing" : "Done"
+
+export fn without(cards: BoardCard[], id: number): BoardCard[] => cards.filter(c => c.id != id)
+/** `cards` with `card` at `index`; the list's own version of the card wins if it already has it */
+export fn placed(cards: BoardCard[], card: BoardCard, index: number): BoardCard[] =>
+  without(cards, card.id).toSpliced(index, 0, cards.find(c => c.id == card.id) ?? card)
