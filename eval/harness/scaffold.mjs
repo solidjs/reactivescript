@@ -23,6 +23,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, sym
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { copyContractReference, exact2, newContractDesk, startHere } from "./contract.mjs";
+import { contract3Bin, copyExact3Reference, exact3, exact3Bin, newExact3Desk, startHere3 } from "./exact3.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const evalDir = path.resolve(here, "..");
@@ -45,6 +46,7 @@ export function scaffold(task, arm, dir, { reference = false, brief = null, base
   const t = path.join(evalDir, "tasks", task);
   dir = path.resolve(dir);
   if (arm === "contract") newContractDesk(dir);
+  if (arm === "exact3") newExact3Desk(dir, path.basename(dir));
   mkdirSync(path.join(dir, "src"), { recursive: true }); mkdirSync(path.join(dir, "tests"), { recursive: true });
   writeFileSync(path.join(dir, "arm"), `${arm}\n`);
   cpSync(path.join(t, brief ? `brief-${brief}.md` : "brief.md"), path.join(dir, "BRIEF.md"));
@@ -95,6 +97,7 @@ export function scaffold(task, arm, dir, { reference = false, brief = null, base
   // Solid's own docs ship in its package: the agent can read them there before its first build
   if (arm === "solid" && !existsSync(path.join(dir, "node_modules"))) symlinkSync(path.join(evalDir, "node_modules"), path.join(dir, "node_modules"));
   if (reference && arm === "contract") copyContractReference(path.join(evalDir, "reference", task, arm), dir);
+  else if (reference && arm === "exact3") copyExact3Reference(path.join(evalDir, "reference", task, arm), dir);
   else if (reference) cpSync(path.join(evalDir, "reference", task, arm), path.join(dir, "src"), { recursive: true });
   if (base) {
     cpSync(path.join(t, "BASE.md"), path.join(dir, "BASE.md"));
@@ -114,6 +117,7 @@ export function prompt(arm, dir, { plain = false, change = false, inline = false
   const docs = inline && arm !== "react" && arm !== "vanilla";
   const fill = { ...JSON.parse(readFileSync(path.join(here, "prompt-arms.json"), "utf8"))[docs ? `${arm}-inline` : arm] };
   if (arm === "contract") fill.EXACT2 = exact2();
+  if (arm === "exact3") Object.assign(fill, { EXACT3: exact3(), EXACT3_BIN: exact3Bin(), CONTRACT3_BIN: contract3Bin() });
   fill.BACKEND_NOTE = plain ? "" : " whose answers the tests control";
   let text = readFileSync(path.join(here, change ? "prompt-change.md" : "prompt.md"), "utf8");
   for (let i = 0; i < 2; i++) for (const k of [...Object.keys(fill), "DIR"]) text = text.replaceAll(`{{${k}}}`, k === "DIR" ? dir : fill[k]);
@@ -121,6 +125,7 @@ export function prompt(arm, dir, { plain = false, change = false, inline = false
   if (docs && arm === "foldkit") text += `\n---\n\n${readFileSync(path.join(foldkitRepo, "packages/create-foldkit-app/templates/base/FOLDKIT.md"), "utf8")}`;
   if (docs && arm === "effectui") text += `\n---\n\n${effectUiSection()}\n\n---\n\n${readFileSync(path.join(effectPkg, "ai-docs/src/90_ui/01_basics/LLMS.md"), "utf8")}`;
   if (docs && arm === "contract") text += `\n---\n\n${startHere()}`;
+  if (docs && arm === "exact3") text += `\n---\n\n${startHere3()}`;
   if (docs && arm === "xstate") text += `\n---\n\n${readFileSync(path.join(statelyDocs, "content/docs/cheatsheet.mdx"), "utf8").replace(/^---\n[\s\S]*?\n---\n+/, "")}\n---\n\n${readFileSync(path.join(evalDir, "node_modules/@xstate/react/README.md"), "utf8")}`;
   if (docs && arm === "solid") text += `\n---\n\n${readFileSync(path.join(evalDir, "node_modules/solid-js/skills/solid-2.0/SKILL.md"), "utf8").replace(/^---\n[\s\S]*?\n---\n+/, "")}`;
   return text;

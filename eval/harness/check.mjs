@@ -13,6 +13,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { RXC, armOf } from "./build.mjs";
 import { checkContract } from "./contract.mjs";
+import { checkExact3 } from "./exact3.mjs";
 import { modulesOf } from "./scaffold.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -26,6 +27,7 @@ const run = (cmd, args, cwd) => {
 export function check(dir) {
   dir = path.resolve(dir);
   if (armOf(dir) === "contract") return checkContract(dir);
+  if (armOf(dir) === "exact3") return checkExact3(dir);
   if (!existsSync(path.join(dir, "node_modules"))) symlinkSync(modulesOf(armOf(dir)), path.join(dir, "node_modules"));
   if (armOf(dir) === "rx") return run(RXC, ["check", "src/main.rx"], dir);
   const bin = n => path.join(evalDir, "node_modules/.bin", n);

@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync,
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildContract } from "./contract.mjs";
+import { buildExact3 } from "./exact3.mjs";
 import { modulesOf } from "./scaffold.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -41,6 +42,7 @@ async function solidPlugin() {
 export async function build(dir, arm = armOf(dir)) {
   dir = realpathSync(path.resolve(dir));
   if (arm === "contract") return buildContract(dir);
+  if (arm === "exact3") return buildExact3(dir);
   const work = path.join(dir, ".build");
   rmSync(work, { recursive: true, force: true }); mkdirSync(work, { recursive: true });
   // the app's bare imports resolve from the harness's packages

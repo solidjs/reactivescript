@@ -1,0 +1,475 @@
+// The issue desk: issues, help and settings behind three tabs.
+//
+// Every resource is the root's, so a page's state lives here too, and opening a page resets it. A resource asks only
+// while its page is open and it has something to ask (`when`), and asks again when that turns true; "loading" is
+// `!current(…)`, so a refresh keeps what shows. Each kind of write is a `parallel` mutation: every send is asked at
+// once. `writes` keeps every write this page sent, and `outcomes` the ones that have answered; app.ts lays the writes
+// still out over each answer (`shownIssues`…), so each shows at once and until an answer has it.
+
+type Row = {
+  id: number,
+  title: string,
+  assignee: string?,
+}
+
+type IssueAnswer = {
+  loaded: bool,
+  rows: Row[256],
+  covers: number[],
+}
+
+type IssueList = {
+  loaded: bool,
+  rows: Row[256],
+}
+
+type Detail = {
+  found: bool,
+  title: string,
+  body: string,
+  covers: number[],
+}
+
+type Comment = {
+  author: string,
+  text: string,
+  sending: bool,
+}
+
+type CommentAnswer = {
+  rows: Comment[256],
+  covers: number[],
+}
+
+type LabelAnswer = {
+  rows: string[256],
+  covers: number[],
+}
+
+type Hit = {
+  id: number,
+  name: string,
+}
+
+type Item = {
+  found: bool,
+  name: string,
+  blurb: string,
+}
+
+type Settings = {
+  name: string,
+  theme: string,
+  density: string,
+  saving: bool,
+}
+
+type SettingsAnswer = {
+  name: string,
+  theme: string,
+  density: string,
+  saving: bool,
+  covers: number[],
+}
+
+type Write = {
+  n: number,
+  kind: string,
+  id: number,
+  a: string,
+  b: string,
+  c: string,
+}
+
+type Outcome = {
+  n: number,
+  ok: bool,
+  a: string,
+  b: string,
+  c: string,
+}
+
+fn rowText(r: Row) -> string = `#${r.id} ${r.title} (${r.assignee ?? "unassigned"})`
+// an error's message: the web host prefixes it with the source's name
+fn message(f: Failure?, source: string) -> string = match f {
+  case some(x) => x.message.startsWith(`${source}: `) ? x.message.slice(source.length + 2) : x.message,
+  case none => "",
+}
+
+component Desk:
+  state page = "issues"
+
+  // The issues page. The tab's count reads the open list, which keeps its last answer while the closed list shows,
+  // while it loads again, and while another page is open.
+  state filter = "open"
+  state user = "guest"
+  state selected = 0
+  state titleDraft = ""
+  state commentDraft = ""
+  state labelDraft = ""
+  state sends = 0
+  state writes: Write[256] = []
+
+  // The help page.
+  state query = ""
+  state hit = 0
+
+  derive onIssues = page == "issues"
+  derive chosen = onIssues && selected != 0
+
+  resource openIssues = fetchIssues("open") when onIssues && filter == "open" as shape IssueAnswer else empty()
+  resource closedIssues = fetchIssues("closed") when onIssues && filter == "closed" as shape IssueAnswer else empty()
+  resource detail = fetchIssue(selected) when chosen as shape Detail else empty()
+  resource comments = fetchComments(selected) when chosen as shape CommentAnswer else empty()
+  resource labels = fetchLabels(selected) when chosen as shape LabelAnswer else empty()
+  resource related = search(shownTitle) when chosen && current(detail) && detail.found as shape Hit[256] else empty()
+  resource results = search(query) when page == "help" && query.length >= 2 as shape Hit[256] else empty()
+  resource item = fetchItem(hit) when page == "help" && hit != 0 as shape Item else empty()
+  resource settings = loadSettings() when page == "settings" as shape SettingsAnswer else empty()
+  // the writes that have answered, one read per kind: a reply refreshes only its own kind's
+  resource assignsDone = settled("assign") as shape Outcome[256] else empty()
+  resource renamesDone = settled("rename") as shape Outcome[256] else empty()
+  resource closesDone = settled("close") as shape Outcome[256] else empty()
+  resource commentsDone = settled("comment") as shape Outcome[256] else empty()
+  resource labelsDone = settled("label") as shape Outcome[256] else empty()
+  resource savesDone = settled("save") as shape Outcome[256] else empty()
+  derive outcomes = assignsDone.concat(renamesDone).concat(closesDone).concat(commentsDone).concat(labelsDone).concat(savesDone)
+
+  mutation assigned as shape Outcome parallel refreshes openIssues, closedIssues, assignsDone
+  mutation renamed as shape Outcome parallel refreshes openIssues, closedIssues, detail, renamesDone
+  mutation closed as shape Outcome parallel refreshes openIssues, closedIssues, closesDone
+  mutation rowAssigned as shape Outcome parallel refreshes openIssues, closedIssues, assignsDone
+  mutation rowClosed as shape Outcome parallel refreshes openIssues, closedIssues, closesDone
+  mutation posted as shape Outcome parallel refreshes comments, commentsDone
+  mutation labelAdded as shape Outcome parallel refreshes labels, labelsDone
+  mutation labelRemoved as shape Outcome parallel refreshes labels, labelsDone
+  mutation saved as shape Outcome parallel refreshes settings, savesDone
+
+  // the answers with the writes still out laid over them
+  resource openShown = shownIssues("open", openIssues, writes, outcomes) as shape IssueList else empty()
+  resource closedShown = shownIssues("closed", closedIssues, writes, outcomes) as shape IssueList else empty()
+  resource shownTitle = shownTitle(selected, detail, writes, outcomes) as shape string else empty()
+  resource commentsShown = shownComments(selected, comments, writes, outcomes) as shape Comment[256] else empty()
+  resource labelsShown = shownLabels(selected, labels, writes, outcomes) as shape string[256] else empty()
+  resource settingsShown = shownSettings(settings, writes, outcomes) as shape Settings else empty()
+
+  derive open = filter == "open"
+  derive rows = open ? openShown.rows : closedShown.rows
+  derive listLoading = open ? !current(openIssues) : !current(closedIssues)
+  derive listError = open ? message(failure(openIssues), "fetchIssues") : message(failure(closedIssues), "fetchIssues")
+  derive issuesTab = openIssues.loaded ? `Issues (${openShown.rows.length})` : "Issues"
+  derive rowError = message(failure(rowAssigned), "assign") != "" ? message(failure(rowAssigned), "assign") : message(failure(rowClosed), "closeIssue")
+  derive labelError = message(failure(labelAdded), "addLabel") != "" ? message(failure(labelAdded), "addLabel") : message(failure(labelRemoved), "removeLabel")
+
+  action openIssuesPage:
+    if page != "issues":
+      page = "issues"
+      filter = "open"
+      user = "guest"
+      selected = 0
+      titleDraft = ""
+      commentDraft = ""
+      labelDraft = ""
+      assigned = none
+      renamed = none
+      closed = none
+      posted = none
+      labelAdded = none
+      labelRemoved = none
+      rowAssigned = none
+      rowClosed = none
+  action openHelpPage:
+    if page != "help":
+      page = "help"
+      query = ""
+      hit = 0
+  action openSettingsPage:
+    if page != "settings":
+      page = "settings"
+      saved = none
+
+  action setUser(v: string):
+    user = v
+  action showOpen:
+    filter = "open"
+  action showClosed:
+    filter = "closed"
+  action select(id: number):
+    selected = id
+    titleDraft = ""
+    commentDraft = ""
+    labelDraft = ""
+    assigned = none
+    renamed = none
+    closed = none
+    posted = none
+    labelAdded = none
+    labelRemoved = none
+  action retry:
+    refresh detail
+
+  action assign:
+    let n = sends + 1
+    sends = n
+    writes = writes.concat([Write(n=n, kind="assign", id=selected, a=user, b="", c="")]).slice(-256)
+    send assigned = assign(n, selected, user)
+  action setTitle(v: string):
+    titleDraft = v
+  action rename:
+    if titleDraft != "":
+      let n = sends + 1
+      sends = n
+      writes = writes.concat([Write(n=n, kind="rename", id=selected, a=titleDraft, b="", c="")]).slice(-256)
+      send renamed = renameIssue(n, selected, titleDraft)
+  action close:
+    let n = sends + 1
+    sends = n
+    writes = writes.concat([Write(n=n, kind="close", id=selected, a="", b="", c="")]).slice(-256)
+    send closed = closeIssue(n, selected)
+  action rowAssign(id: number):
+    let n = sends + 1
+    sends = n
+    writes = writes.concat([Write(n=n, kind="assign", id=id, a=user, b="", c="")]).slice(-256)
+    send rowAssigned = assign(n, id, user)
+    rowClosed = none
+  action rowClose(id: number):
+    let n = sends + 1
+    sends = n
+    writes = writes.concat([Write(n=n, kind="close", id=id, a="", b="", c="")]).slice(-256)
+    send rowClosed = closeIssue(n, id)
+    rowAssigned = none
+
+  action setComment(v: string):
+    commentDraft = v
+  action post:
+    if commentDraft != "":
+      let n = sends + 1
+      sends = n
+      writes = writes.concat([Write(n=n, kind="comment", id=selected, a=user, b=commentDraft, c="")]).slice(-256)
+      send posted = addComment(n, selected, user, commentDraft)
+      commentDraft = ""
+  action setLabel(v: string):
+    labelDraft = v
+  action addLabel:
+    if labelDraft != "" && !labelsShown.includes(labelDraft):
+      let n = sends + 1
+      sends = n
+      writes = writes.concat([Write(n=n, kind="addLabel", id=selected, a=labelDraft, b="", c="")]).slice(-256)
+      send labelAdded = addLabel(n, selected, labelDraft)
+      labelRemoved = none
+      labelDraft = ""
+  action removeLabel(label: string):
+    let n = sends + 1
+    sends = n
+    writes = writes.concat([Write(n=n, kind="removeLabel", id=selected, a=label, b="", c="")]).slice(-256)
+    send labelRemoved = removeLabel(n, selected, label)
+    labelAdded = none
+
+  action openRelated(id: number):
+    let title = shownTitle
+    page = "help"
+    query = title
+    hit = id
+
+  action setQuery(v: string):
+    query = v
+    hit = 0
+  action pick(id: number):
+    hit = id
+  action retryItem:
+    refresh item
+
+  action retryLoad:
+    refresh settings
+  action save(name: string, theme: string, density: string):
+    let n = sends + 1
+    sends = n
+    writes = writes.concat([Write(n=n, kind="save", id=0, a=name, b=theme, c=density)]).slice(-256)
+    send saved = saveSettings(n, name, theme, density)
+
+  view:
+    column gap=12 padding=12:
+      row gap=8:
+        button press=openIssuesPage testId="tab-issues":
+          text issuesTab
+        button press=openHelpPage testId="tab-help":
+          text "Help"
+        button press=openSettingsPage testId="tab-settings":
+          text "Settings"
+      if page == "issues":
+        column gap=8:
+          input value=user input=setUser aria-label="Current user" testId="user"
+          row gap=8:
+            button press=showOpen testId="filter-open":
+              text "open"
+            button press=showClosed testId="filter-closed":
+              text "closed"
+          column gap=4 testId="list":
+            if listError != "":
+              text `list error: ${listError}`
+            elif listLoading:
+              text `loading ${filter} issues`
+            else:
+              for r in rows key=r.id:
+                row gap=8:
+                  button press=select(r.id) testId="issue":
+                    text rowText(r)
+                  button press=rowAssign(r.id) testId="row-assign":
+                    text `assign to ${user}`
+                  if open:
+                    button press=rowClose(r.id) testId="row-close":
+                      text "close"
+          if rowError != "":
+            text `row error: ${rowError}` testId="row-error"
+          column gap=6 testId="detail":
+            if selected == 0:
+              text "select an issue"
+            else:
+              if failed(detail):
+                text `detail error: ${message(failure(detail), "fetchIssue")}`
+              elif !current(detail):
+                text `loading #${selected}`
+              elif !detail.found:
+                text `detail error: issue #${selected} not found`
+              else:
+                text `#${selected} ${shownTitle}` role="heading" aria-level=2
+                text detail.body
+              button press=retry testId="retry":
+                text "retry"
+              button press=assign testId="assign":
+                text `assign to ${user}`
+              if message(failure(assigned), "assign") != "":
+                text message(failure(assigned), "assign")
+              row gap=8:
+                input value=titleDraft input=setTitle aria-label="New title" testId="title-input"
+                button press=rename testId="rename":
+                  text "rename"
+              if message(failure(renamed), "renameIssue") != "":
+                text `rename error: ${message(failure(renamed), "renameIssue")}`
+              button press=close testId="close":
+                text "close"
+              if message(failure(closed), "closeIssue") != "":
+                text `close error: ${message(failure(closed), "closeIssue")}`
+              column gap=4 testId="comments":
+                if failed(comments):
+                  text `comments error: ${message(failure(comments), "fetchComments")}`
+                elif !current(comments):
+                  text "loading comments"
+                else:
+                  for c, i in commentsShown key=i:
+                    text `${c.author}: ${c.text}${c.sending ? " (sending…)" : ""}` testId="comment"
+              row gap=8:
+                input value=commentDraft input=setComment aria-label="Comment" testId="comment-input"
+                button press=post testId="post":
+                  text "post"
+              if message(failure(posted), "addComment") != "":
+                text `post error: ${message(failure(posted), "addComment")}`
+              column gap=4 testId="labels":
+                if failed(labels):
+                  text `labels error: ${message(failure(labels), "fetchLabels")}`
+                elif !current(labels):
+                  text "loading labels"
+                else:
+                  for l in labelsShown key=l:
+                    row gap=8:
+                      text l testId="label"
+                      button press=removeLabel(l) testId="remove-label":
+                        text `remove ${l}`
+              row gap=8:
+                input value=labelDraft input=setLabel aria-label="Label" testId="label-input"
+                button press=addLabel testId="add-label":
+                  text "add label"
+              if labelError != "":
+                text `label error: ${labelError}`
+              if current(detail) && detail.found:
+                column gap=4 testId="related":
+                  if failed(related):
+                    text `related help failed: ${message(failure(related), "search")}`
+                  elif !current(related):
+                    text "finding related help"
+                  elif related.length == 0:
+                    text "no related help"
+                  else:
+                    for h in related.slice(0, 3) key=h.id:
+                      button press=openRelated(h.id) testId="related-hit":
+                        text h.name
+      if page == "help":
+        column gap=8:
+          input value=query input=setQuery aria-label="Search help" testId="query"
+          column gap=4 testId="results":
+            if query.length == 1:
+              text `too short: ${query}`
+            elif query.length >= 2:
+              if failed(results):
+                text `search failed: ${message(failure(results), "search")}`
+              else:
+                if current(results):
+                  text `${results.length} results for ${query}`
+                else:
+                  text "searching…"
+                for h in results key=h.id:
+                  button press=pick(h.id) testId="hit":
+                    text `${h.id == hit ? "> " : ""}${h.name}`
+          column gap=4 testId="item":
+            if hit == 0:
+              text "pick a result"
+            elif failed(item):
+              text `failed: ${message(failure(item), "fetchItem")}`
+              button press=retryItem testId="retry-item":
+                text "retry"
+            elif !current(item):
+              text "loading…"
+            elif !item.found:
+              text `item ${hit} not found`
+            else:
+              text item.name role="heading" aria-level=2
+              text item.blurb
+      if page == "settings":
+        column gap=8:
+          if !current(settings):
+            column gap=4 testId="load":
+              if failed(settings):
+                text `Could not load settings: ${message(failure(settings), "loadSettings")}`
+                button press=retryLoad testId="retry-load":
+                  text "retry"
+              else:
+                text "Loading settings…"
+          else:
+            text `Saved: ${settingsShown.name} · ${settingsShown.theme} · ${settingsShown.density}${settingsShown.saving ? " (saving…)" : ""}` testId="saved"
+            if message(failure(saved), "saveSettings") != "":
+              text `Save failed: ${message(failure(saved), "saveSettings")}` testId="save-error"
+            SettingsForm(name0=settings.name, theme0=settings.theme, density0=settings.density, save=save)
+
+// The draft: filled from the settings loaded when it appears, then the person's own. A save never changes it.
+component SettingsForm(name0: string, theme0: string, density0: string, save: action(string, string, string)):
+  state name = name0
+  state theme = theme0
+  state density = density0
+  derive nameError = name == "" ? "Display name is required" : name.length > 20 ? `Display name must be at most 20 characters, not ${name.length}` : ""
+  action setName(v: string):
+    name = v
+  action light:
+    theme = "light"
+  action dark:
+    theme = "dark"
+  action toggleDensity:
+    density = density == "compact" ? "comfortable" : "compact"
+  action trySave:
+    if nameError == "":
+      save(name, theme, density)
+  view:
+    column gap=8:
+      input value=name input=setName aria-label="Display name" testId="name"
+      text `${name.length}/20` testId="name-count"
+      if nameError != "":
+        text nameError testId="name-error"
+      row gap=8:
+        button press=light testId="theme-light":
+          text "light"
+        button press=dark testId="theme-dark":
+          text "dark"
+        button press=toggleDensity testId="density-toggle":
+          text density
+      text `Preview: ${theme} / ${density}` testId="preview"
+      button press=trySave buttonStyle="filled" testId="save":
+        text "Save"
