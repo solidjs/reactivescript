@@ -6,7 +6,7 @@ import { classMap } from "../src/style.ts";
 import { inferredAction } from "../src/infer.ts";
 import type { Decl, Expr, Markup, Program, Stmt } from "../src/ast.ts";
 import { createRenderer } from "@solidjs/universal";
-import { Show, For, Loading, Errored } from "solid-js";
+import { Show, For, Loading, Errored, dynamicComponent } from "solid-js";
 import { getObserver } from "@solidjs/signals";
 import {
   createSignal, createMemo, createEffect, createOptimistic, createOptimisticStore, createStore, createProjection, createDeferred,
@@ -463,7 +463,7 @@ export class Oracle {
           }
           case "fn": { const f = b.decl, home = b.home; return (...args: unknown[]) => { const en = new Map<string, unknown>(); f.params.forEach((p, i) => en.set(p.name, args[i])); return this.ev(f.tail, home, en); }; }
           case "action": return b.run;
-          case "comp": throw new Error("component applied outside a view");
+          case "comp": { const comp = b.decl, home = b.home; return (p: any) => { const s2 = new Scope(home); s2.vars.set(comp.props, { k: "const", value: p }); return this.region(comp.decls, comp.view, s2); }; }   // RG-4e, MO-11c: a component as a value
         }
       }
       case "member": { const o = this.ev(e.o, scope, env) as any; noFlight(o); return o == null ? undefined : o[e.p]; }
@@ -657,9 +657,10 @@ export class Oracle {
       case "read": { const g = () => { const v = this.ev(m.e, scope); return isView(v) ? v : fmt(v); }; (g as { $read?: boolean }).$read = true; return g; }   // a view value (children) is inserted as structure
       case "el": {
         if (m.tag === "") return this.fragment(m.children, scope, inEl);     // `<>…</>`
-        if (/^[A-Z]/.test(m.tag)) {
-          const b = scope.lookup(m.tag); if (!b || b.k !== "comp") throw new Error(`unknown component ${m.tag}`);
-          const comp = b.decl, home = b.home;
+        const dyn = m.tag.includes(".") ? { k: "member" as const, o: { k: "id" as const, name: m.tag.slice(0, m.tag.indexOf(".")) }, p: m.tag.slice(m.tag.indexOf(".") + 1) } : /^[A-Z]/.test(m.tag) && scope.lookup(m.tag)?.k !== "comp" ? { k: "id" as const, name: m.tag } : null;
+        if (/^[A-Z]/.test(m.tag) || dyn) {
+          const b = dyn ? null : scope.lookup(m.tag); if (!dyn && (!b || b.k !== "comp")) throw new Error(`unknown component ${m.tag}`);
+          const comp = b?.k === "comp" ? b.decl : null, home = b?.k === "comp" ? b.home : null;
           const parts: unknown[] = []; let run: Record<string, unknown> | null = null;    // 07 §4: a spread is a function source of Solid's merge, between runs of named props
           for (const a of m.attrs) {
             if (a.name === "...") { run = null; parts.push(() => this.ev(a.e, scope)); continue; }
@@ -668,7 +669,8 @@ export class Oracle {
           }
           const kids = {}; Object.defineProperty(kids, "children", { enumerable: true, get: () => this.fragment(m.children, scope) }); parts.push(kids);
           const props = parts.length === 1 ? kids : (merge as (...xs: unknown[]) => Record<string, unknown>)(...parts);
-          return R.createComponent((p: any) => { const s2 = new Scope(home); s2.vars.set(comp.props, { k: "const", value: p }); return this.region(comp.decls, comp.view, s2); }, props);
+          if (dyn) return R.createComponent(dynamicComponent(() => this.ev(dyn, scope) as any) as any, props);   // RG-4e: the component the caller passed, applied here (Solid's dynamicComponent)
+          return R.createComponent((p: any) => { const s2 = new Scope(home!); s2.vars.set(comp!.props, { k: "const", value: p }); return this.region(comp!.decls, comp!.view, s2); }, props);
         }
         const el = R.createElement(m.tag);
         for (const a of m.attrs) { if (a.name === "...") { R.effect(() => this.ev(a.e, scope), (v: any) => { for (const k of v && typeof v === "object" ? Object.keys(v) : []) R.setProp(el, k, v[k]); }); continue; } if (/^on[A-Z:]/.test(a.name)) { const h = untrack(() => { this.imperative++; try { return this.ev(a.e, scope); } finally { this.imperative--; } }); R.setProp(el, a.name, h); } else R.effect(() => this.ev(a.e, scope), v => { R.setProp(el, a.name, v); }); }   // 07 §5: a handler is an imperative closure

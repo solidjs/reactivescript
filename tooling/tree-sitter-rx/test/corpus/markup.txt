@@ -429,3 +429,40 @@ component App() {
           (true))
         (jsx_attribute
           (property_identifier))))))
+
+========================================
+A component prop applied (RG-4e)
+========================================
+
+component Button(props: { icon: Component }) {
+  <button><props.icon size={2} /></button>
+}
+
+---
+
+(program
+  (component_declaration
+    (identifier)
+    (formal_parameters
+      (required_parameter
+        (identifier)
+        (type_annotation
+          (object_type
+            (property_signature
+              (property_identifier)
+              (type_annotation
+                (type_identifier)))))))
+    (view_block
+      (jsx_element
+        (jsx_opening_element
+          (identifier))
+        (jsx_self_closing_element
+          (member_expression
+            (identifier)
+            (property_identifier))
+          (jsx_attribute
+            (property_identifier)
+            (jsx_expression
+              (number))))
+        (jsx_closing_element
+          (identifier))))))

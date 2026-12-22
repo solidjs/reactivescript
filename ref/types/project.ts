@@ -52,6 +52,8 @@ type Bad<T> = 0 extends (1 & T) ? false : T extends string | number | boolean | 
 export declare function wire<A extends unknown[], R>(f: (...a: A) => Promise<R>, ok: true extends Bad<R> ? "WIRE_VALUE: its result is not data (a function, or an instance of a class, does not cross)" : true extends Bad<A[number]> ? "WIRE_VALUE: a parameter is not data" : true): void;
 /** 07 §6: a view (\`props.children: View\`); R-f-10: the class a panic is. */
 export type View = JSX.Element;
+/** RG-4e: a component value, for a prop the component applies (\`<props.icon />\`). */
+export type Component<P = any> = (props: P) => View;
 export type Panic = Error;
 /** CP-4a: an entry's default export, a function of the app (\`createApp\`'s, either build) giving the view \`app.mount\` takes. */
 export type Main = (app: object) => () => View;
@@ -134,7 +136,7 @@ class Proj {
     if (main) this.w.emit(`declare const __main: __.Main; export default __main;`, main.line);   // CP-4a: what JS imports from an entry
     this.w = saved;
     const prelude = [...this.used].filter(n => !this.declared.has(n));
-    const types = ["View", "Panic"].filter(n => !this.declared.has(n));
+    const types = ["View", "Component", "Panic"].filter(n => !this.declared.has(n));
     this.w.emit(`import * as __ from "${this.rel("__prelude.ts")}"; import type { ${types.join(", ")} } from "${this.rel("__prelude.ts")}";${prelude.length ? ` import { ${prelude.join(", ")} } from "${this.rel("__prelude.ts")}";` : ""}`, 0);
     this.w.out.push(...body.out); this.w.lines.push(...body.lines);
   }

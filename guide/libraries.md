@@ -117,8 +117,9 @@ export default component App() {
 }
 ```
 
-- **A component is a value only where JS takes one:** in a factory's arguments (`component: Home`), or on a JS
-  component's prop typed `Component` (`<Shell header={Title} />`). Anywhere else it is `COMPONENT_AS_VALUE`.
+- **A component is a value only where a prop or a factory takes one:** in a factory's arguments (`component: Home`), or
+  on a component's prop typed `Component` (`<Shell header={Title} />`, a JS component's or an `.rx` one's: RG-4e).
+  Anywhere else it is `COMPONENT_AS_VALUE`.
 - **Each component you hand over is checked as if it were applied there:** a route at the top of the table as a child
   of `<Router />`, and a child route inside its parent's `component`. Its failures need an `errored` above it, the
   contexts it uses need a `provide` above it, and in a client-only app its first load needs a `loading` above it: in

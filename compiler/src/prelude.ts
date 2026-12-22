@@ -29,6 +29,8 @@ type Bad<T> = 0 extends (1 & T) ? false : T extends string | number | boolean | 
 export declare function wire<A extends unknown[], R>(f: (...a: A) => Promise<R>, ok: true extends Bad<R> ? "WIRE_VALUE: its result is not data (a function, or an instance of a class, does not cross)" : true extends Bad<A[number]> ? "WIRE_VALUE: a parameter is not data" : true): void;
 /** 07 §6: a view (`props.children: View`); R-f-10: the class a panic is. */
 export type View = JSX.Element;
+/** RG-4e: a component value, for a prop the component applies (`<props.icon />`). */
+export type Component<P = any> = (props: P) => View;
 export type Panic = Error;
 /** CP-4a: an entry's default export, a function of the app (`createApp`'s, either build) giving the view `app.mount` takes. */
 export type Main = (app: object) => () => View;

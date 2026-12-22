@@ -596,6 +596,12 @@ class Gen {
       case "read": return `{__rt.show(${this.expr(m.e, env, re)})}`;
       case "el": {
         if (m.tag === "") return this.markup(m.children, env, ind);
+        const dot = m.tag.indexOf(".");
+        if (dot > 0 || (/^[A-Z]/.test(m.tag) && env.lookup(m.tag)?.kind !== "comp")) {      // RG-4e: a component the caller passed, applied here (Solid's dynamicComponent)
+          const e: Expr = dot > 0 ? { k: "member", o: { k: "id", name: m.tag.slice(0, dot) }, p: m.tag.slice(dot + 1) } : { k: "id", name: m.tag };
+          const attrs = m.attrs.map(a => " " + this.attr(a.name, a.e, env)).join("");
+          return `<__rt.Dyn $c={() => ${this.expr(e, env, re)}}${attrs}>${m.children.map(c => this.child(c, env, ind + 1)).join("")}</__rt.Dyn>`;
+        }
         if (/^[A-Z]/.test(m.tag)) {
           const b = env.lookup(m.tag); if (b?.kind !== "comp") throw new CompileError(`unknown component ${m.tag}`);
           const attrs = m.attrs.map(a => " " + this.attr(a.name, a.e, env)).join("");

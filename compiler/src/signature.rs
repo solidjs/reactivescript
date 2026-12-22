@@ -255,6 +255,10 @@ fn line(file: &str, name: &str, x: &ExportSig) -> String {
                     if let Some((af, an)) = &v.action {
                         parts.push(format!("action {} catches({})", an, cls(af)));
                     }
+                    // RG-4e: a prop declared `Component`
+                    if v.component {
+                        parts.insert(0, "component".to_string());
+                    }
                     format!("{}{}", if f == "*" { "...props" } else { f }, if parts.is_empty() { String::new() } else { format!(": {}", parts.join(" ")) })
                 })
                 .collect();
@@ -480,6 +484,10 @@ pub fn parse_signature(src: &str, file: &str) -> Result<ModSig, SignatureError> 
                     v.rendered = false;
                     v.f = Catch::All;
                     v.p = Catch::All;
+                }
+                // RG-4e
+                if crate::parse::js_trim(&rest).starts_with("component") && !crate::parse::js_trim(&rest)[9..].starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '$') {
+                    v.component = true;
                 }
                 if let Some(c) = P_CATCHES.captures(&rest) {
                     v.f = catch_of(&c[2]);
