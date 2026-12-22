@@ -97,6 +97,7 @@ module.exports = grammar(tsx, {
       $.server_function_declaration,
       $.action_declaration,
       $.component_declaration,
+      $.component_signature,
       $.error_declaration,
       $.context_declaration,
       $.provide_declaration,
@@ -190,9 +191,28 @@ module.exports = grammar(tsx, {
       field('parameters', $.formal_parameters),
       optional(field('return_type', $.type_annotation)),
       optional($.rejects_clause),
+      optional($.fails_row),
       optional('instantiates'),
       choice($._semicolon, $._function_signature_automatic_semicolon),
     ),
+
+    // MO-11a/f: what a declared JS component, or a factory's, fails with; `fails()` says it never does
+    fails_row: $ => seq('fails', '(', optional($._error_classes), ')'),
+
+    // MO-11a: a declaration file's Solid component, `component Link(props: { href: string }) fails() shape(roots a)`
+    component_signature: $ => seq(
+      'component',
+      field('name', $.identifier),
+      field('parameters', $.formal_parameters),
+      repeat(choice($.fails_row, $.shape_row)),
+      choice($._semicolon, $._function_signature_automatic_semicolon),
+    ),
+
+    // MO-9b's words, `shape(roots div; closes-p; children-at div)`
+    shape_row: $ => seq('shape', '(', optional(alias(token(prec(-1, /[^)]+/)), $.shape_words)), ')'),
+
+    // MO-11g: `children?: Route[] inside component`, the field whose components these render inside
+    property_signature: ($, previous) => seq(previous, optional(seq('inside', field('inside', alias($.identifier, $.property_identifier))))),
 
     rejects_clause: $ => seq('rejects', '(', $._error_classes, ')'),
 

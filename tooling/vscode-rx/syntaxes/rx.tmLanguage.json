@@ -290,6 +290,15 @@
           "name": "storage.modifier.row.rx"
         },
         {
+          "comment": "MO-11g: `children?: Route[] inside component`, after a field's type and before the field it names",
+          "match": "(?<=[\\w\\]>)])\\s+(inside)\\s+(?=[A-Za-z_$][\\w$]*\\s*(?:[;,}]|$))",
+          "captures": {
+            "1": {
+              "name": "storage.modifier.row.rx"
+            }
+          }
+        },
+        {
           "match": "\\b(loading)\\b(?:\\s+(on)\\b)?",
           "captures": {
             "1": {
