@@ -234,6 +234,13 @@ export type ExportSig =
 export type ModSig = { file: string; exports: Map<string, ExportSig> };
 type Opts = { sigs?: Map<string, ModSig>; file?: string; declarations?: Map<string, JsDecl[]> };
 
+/** AC-4: an equation's own expression awaits (a call it makes awaits, not a name it reads) */
+const ownAwait = (e: Expr): boolean => {
+  if (e.k === "fn" || e.k === "serverfn" || e.k === "peek") return false;
+  if (e.k === "await") return true;
+  return subExprs(e).some(ownAwait);
+};
+
 export function check(p: Program, opts: Opts = {}): Diagnostic[] { const c = new Checker(opts); c.run(p); return c.diags; }
 export function checkWithSignature(p: Program, opts: Opts = {}): { diags: Diagnostic[]; sig: ModSig; model: Model } { const c = new Checker(opts); c.run(p); return { diags: c.diags, sig: c.signature(p), model: c.model.build(opts.file ?? "main.rx") }; }
 /** CN-4b / MO-3: check every module of a program, dependencies first, each against its imports' signatures only. */
@@ -1120,7 +1127,7 @@ class Checker {
         case "refresh": case "affects": case "action": if (ctx.server) { this.err("SERVER_CAPTURE", "SF-3", `\`${s.k}${s.k === "action" ? " { … }" : ` ${(s as { name: string }).name}`}\` in a server function's body: it is the client's (do it in the action that awaited the call)`); break; }
           if (s.k === "action") { this.comp("action", env, { name: "(inline)" }, () => this.stmts(s.body, env, { scope: "imperative", inAction: true })); this.actions.push({ name: "(inline)", body: s.body, env, line: this.line }); this.runChecks(s.body, true, [], false, {}, env); break; }
           if (s.k === "affects") { const t = this.resolve(s.name, env, ctx); this.model.write(t, "affects"); if (t && !reactiveKinds.has(t.kind)) this.err("INVALID_AFFECTS_TARGET", "AC-5", `${s.name} is not reactive`); break; }
-          { const t = this.resolve(s.name, env, ctx); this.model.write(t, "refresh"); if (t && !(t.kind === "eq" || (t.kind === "source" && t.question))) this.err("INVALID_REFRESH_TARGET", "AC-4", `${s.name} has no question to re-ask`); break; }
+          { const t = this.resolve(s.name, env, ctx); this.model.write(t, "refresh"); if (t && !((t.kind === "eq" && (!t.eqDecl || ownAwait(t.eqDecl.e))) || (t.kind === "source" && t.question))) this.err("INVALID_REFRESH_TARGET", "AC-4", `${s.name} has no question to re-ask${t.kind === "eq" ? `: it awaits nothing itself, so refreshing it re-runs nothing — refresh the equation or source whose await it reads` : ""}`); break; }
         case "sif": this.expr(s.c, env, ctx); this.stmts(s.t, env, ctx); this.stmts(s.f, env, ctx); break;
         case "try": {
           this.stmts(s.body, env, ctx);

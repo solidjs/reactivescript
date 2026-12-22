@@ -595,8 +595,9 @@ export default component App() {
 
 ### INVALID_REFRESH_TARGET
 
-`refresh x` re-asks `x`'s question (AC-4), so `x` is an equation that awaits or a source declared with `=`. A source
-seeded with `:=` has nothing to re-ask: write it instead.
+`refresh x` re-asks `x`'s question (AC-4), so `x` is an equation whose own expression awaits or a source declared with
+`=`. A source seeded with `:=` has nothing to re-ask: write it instead. An equation that only reads another one
+(`detail = fetched`) has nothing to re-ask either: refresh the one that awaits (`refresh fetched`).
 
 ```rx before
 export default component App() {

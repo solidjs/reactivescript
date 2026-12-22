@@ -581,6 +581,22 @@ pub(crate) enum Node<'a> {
 }
 /// The children of a node in the order `Object.values` gives them; `paths`: also a write's target path (an object without
 /// `k`, which only a walk over every value reaches).
+/// AC-4: an equation's own expression awaits (a call it makes awaits, not a name it reads)
+fn own_await(e: &Expr) -> bool {
+    let mut stack = vec![Node::E(e)];
+    while let Some(n) = stack.pop() {
+        if let Node::E(x) = n {
+            match &x.k {
+                ExprKind::Fn { .. } | ExprKind::ServerFn { .. } | ExprKind::Peek(_) => continue,
+                ExprKind::Await { .. } => return true,
+                _ => {}
+            }
+        }
+        stack.extend(children(n, false));
+    }
+    false
+}
+
 pub(crate) fn children<'a>(n: Node<'a>, paths: bool) -> Vec<Node<'a>> {
     let mut out = vec![];
     let ss = |out: &mut Vec<Node<'a>>, ss: &'a [Stmt]| out.extend(ss.iter().map(Node::S));
@@ -2871,7 +2887,17 @@ impl<'a> Checker<'a> {
                         self.model.write(t, "refresh", false);
                         if let Some(t) = t {
                             let k = self.syms[t].kind;
-                            if !(k == SymKind::Eq || (k == SymKind::Source && self.syms[t].question)) {
+                            let reasks = match (self.syms[t].eq_decl, self.syms[t].expr) {
+                                (Some(_), Some((e, _))) => own_await(e),
+                                _ => true,
+                            };
+                            if k == SymKind::Eq && !reasks {
+                                self.err(
+                                    "INVALID_REFRESH_TARGET",
+                                    "AC-4",
+                                    format!("{} has no question to re-ask: it awaits nothing itself, so refreshing it re-runs nothing — refresh the equation or source whose await it reads", name),
+                                );
+                            } else if !(k == SymKind::Eq || (k == SymKind::Source && self.syms[t].question)) {
                                 self.err("INVALID_REFRESH_TARGET", "AC-4", format!("{} has no question to re-ask", name));
                             }
                         }
