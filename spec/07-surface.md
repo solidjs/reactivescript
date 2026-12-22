@@ -560,7 +560,9 @@ Expr      ::= TSExpr with §3's removals and additions
     choice; without it the error stays up until the action ends. Either
     way the plain writes show then: `err := ""` at the start, so that an
     earlier action's success does not wipe a later one's error, and
-    `err := e.message` in the catch (S-guess-error-1). `optimistic` is not reserved: Solid's primitive keeps its name, and the
+    `err := e.message` in the catch (S-guess-error-1). When tries
+    overlap, that shows the failure that arrived last; to show the newest
+    try's, the error carries its try's number (S-guess-error-2). `optimistic` is not reserved: Solid's primitive keeps its name, and the
     keyword need not. `source` was weighed against `state`
     and `signal` the same day and kept (decision 2): `signal` reads as atomic
     beside stores, and an equation is state too.

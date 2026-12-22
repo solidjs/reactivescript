@@ -127,6 +127,29 @@ that one, the old error comes back after a save that worked.
 Clear at the start, not after the `await`. With two saves out, the later one can fail first; an earlier save that then
 succeeds would wipe the newer error with a clear of its own (S-guess-error-1).
 
+**When two saves can be out at once and both can fail**, a plain write in the catch shows the failure that arrived last,
+which may be the older save's. Disable the save button while `pending? profile`, if one save at a time is fine.
+Otherwise number the saves, and let a failure replace only an older one (S-guess-error-2):
+
+```rx
+export source tries := 0
+export source saveError: { n: number, message: string } := { n: 0, message: "" }
+
+export action save(next: Profile) {
+  let n = latest tries + 1         // `latest`: counts the saves still out
+  tries := n
+  saveError := { n: 0, message: "" }
+  guess profile := next
+  affects profile
+  try {
+    let answer = await saveProfile(next)
+    profile := answer
+  } catch (e) {
+    saveError := last => last.n > n ? last : { n, message: e.message }
+  }
+}
+```
+
 A handler can be the action itself, with no keyword: an arrow that writes `guess`, declares `affects`, or both
 writes and awaits is an action (AC-1b). Declare a named `action` when you call it from more than one place.
 
