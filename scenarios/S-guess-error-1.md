@@ -60,7 +60,8 @@ guess clears the message while the save is out. Instant 4: the plain
 The two actions write one source, so they land together (H-2). The clears are
 written when the actions start, both before the message, so the message is the
 last write. A clear after the `await` would be the last write instead, and the
-user would not see that their last save failed.
+user would not see that their last save failed. This covers one failure and
+one success only: when both fail, the last to arrive shows (S-guess-error-2).
 
 ## Variant: the body fails before its first `await`
 

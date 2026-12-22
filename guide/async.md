@@ -116,8 +116,7 @@ export action save(next: Profile) {
 }
 ```
 
-**An error is what the last try left behind.** Clear it at the start of the action and write it in the catch. Both are
-plain writes, so they land when the action ends: the old error stays up until then, next to whatever `pending?` shows.
+**Clear the error at the start of the action, and write it in the catch.** Both are plain writes, so they land when the action ends: the old error stays up until then, next to whatever `pending?` shows.
 That can be what you want: Solid's todos example keeps a row's error and its retry button until the retry has an
 answer.
 
@@ -126,11 +125,12 @@ shows now and ends with the action, and then the plain writes show. So it doesn'
 that one, the old error comes back after a save that worked.
 
 Clear at the start, not after the `await`. With two saves out, the later one can fail first; an earlier save that then
-succeeds would wipe the newer error with a clear of its own (S-guess-error-1).
+succeeds would wipe the newer error with a clear of its own (S-guess-error-1). That is the only ordering problem this
+placement solves: it keeps a success from wiping an error. It doesn't put errors in order.
 
 **When two saves can be out at once and both can fail**, a plain write in the catch shows the failure that arrived last,
-which may be the older save's. Disable the save button while `pending? profile`, if one save at a time is fine.
-Otherwise number the saves, and let a failure replace only an older one (S-guess-error-2):
+which may be the older save's, wherever the clear is. Disable the save button while `pending? profile`, if one save at
+a time is fine. Otherwise number the saves, and let a failure replace only an older one (S-guess-error-2):
 
 ```rx
 export source tries := 0
