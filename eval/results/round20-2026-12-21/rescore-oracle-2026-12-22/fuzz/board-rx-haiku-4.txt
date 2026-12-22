@@ -1,0 +1,7 @@
+== fuzz
+board-rx-haiku-4: 1/20 seeds found a hole
+  seed 15 step 37: page error: declined
+    land fetchCards:doing ; select #4 ; left #3 ; land fetchCards:done ; fail moveCard:3,todo,0 ; land fetchCards:todo ; archive #4 ; land fetchChecklist:4 ; land fetchCards:done ; select #5 ; land archiveCard:4 ; land fetchCards:todo ; fail fetchCards:doing ; select #5 ; land fetchChecklist:5 ; select #5 ; land fetchCards:done ; up #2 ; right #2 ; land fetchCards:doing ; right #3 ; land moveCard:
+== fuzz limit
+board-rx-haiku-4: 0/20 seeds found a hole
+  (the server's Doing limit declined 2 move(s))

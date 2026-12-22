@@ -1,0 +1,21 @@
+== fuzz
+board-contract-haiku-3: 6/20 seeds found a hole
+  seed 1 step 20: card count: card "#10 Bravo 1 · 0/2", server 0/0 with 0 toggle(s) and 1 item add(s) of it in the air
+    add Bravo 1 ; tab archive ; land addCard:todo,Bravo 1 ; tab board ; right #10 ; select #10 ; select #10 ; left #10 ; land fetchCards:done ; left #5 ; add Delta 2 ; land fetchChecklist:10 ; add-item ship 3 ; select #10 ; left #5 ; add Alpha 4 ; land fetchCards:todo ; down #2 ; right #2 ; add-item qa 5
+  seed 3 step 31: card count: card "#4 Deploy · 0/1", server 0/2 with 0 toggle(s) and 0 item add(s) of it in the air
+    add Bravo 1 ; land addCard:todo,Bravo 1 ; select #10 ; right #10 ; right #10 ; left #10 ; land fetchChecklist:10 ; add Alpha 2 ; right #10 ; left #10 ; land fetchCards:doing ; land fetchCards:todo ; add Delta 3 ; add Bravo 4 ; land moveCard:10,doing,0 ; up #2 ; add Delta 5 ; tab archive ; land moveCard:10,done,0 ; tab board ; up #4 ; add Alpha 6 ; land fetchCards:doing ; land fetchCards:todo ;
+  seed 8 step 15: card count: card "#3 Bravo · 2/2", server 2/3 with 0 toggle(s) and 0 item add(s) of it in the air
+    land fetchCards:doing ; right #3 ; select #3 ; fail moveCard:3,done,0 ; left #3 ; rename Alpha ; land fetchCards:todo ; rename Delta ; land fetchCards:doing ; right #4 ; land renameCard:3,Alpha ; add-item docs 1 ; rename Bravo ; land fetchChecklist:3 ; land addItem:3,docs 1
+  seed 15 step 30: card count: card "#1 Bravo · 0/4", server 0/2 with 0 toggle(s) and 1 item add(s) of it in the air
+    land fetchCards:doing ; select #4 ; left #3 ; land fetchCards:done ; fail moveCard:3,todo,0 ; land fetchCards:todo ; archive #4 ; land fetchChecklist:4 ; land fetchCards:done ; select #3 ; land archiveCard:4 ; land fetchCards:todo ; fail fetchCards:doing ; rename Bravo ; archive #3 ; fail archiveCard:3 ; land fetchCards:todo ; land fetchCards:doing ; land fetchChecklist:3 ; left #3 ; right #1 
+  seed 16 step 42: card count: card "#10 Delta 1 · 0/0", server 0/1 with 0 toggle(s) and 0 item add(s) of it in the air
+    add Delta 1 ; fail fetchCards:doing ; land addCard:todo,Delta 1 ; land fetchCards:todo ; add Bravo 2 ; add Alpha 3 ; down #1 ; up #10 ; add Alpha 4 ; fail moveCard:1,todo,1 ; down #1 ; down #10 ; down #2 ; up #2 ; land addCard:todo,Bravo 2 ; select #10 ; land fetchCards:todo ; fail moveCard:10,todo,1 ; land addCard:todo,Alpha 3 ; add-item ship 5 ; land fetchChecklist:10 ; up #2 ; add Alpha 6 ;
+  seed 17 step 19: card count: card "#3 Alpha · 2/4", server 2/2 with 0 toggle(s) and 1 item add(s) of it in the air
+    add Bravo 1 ; land fetchCards:todo ; land fetchCards:done ; add Alpha 2 ; land fetchCards:doing ; right #3 ; up #2 ; right #1 ; land addCard:todo,Bravo 1 ; land fetchCards:todo ; select #10 ; select #3 ; land moveCard:3,done,1 ; land fetchChecklist:3 ; land fetchCards:done ; add-item docs 3 ; land fetchChecklist:10 ; rename Alpha ; add-item docs 4
+== fuzz limit
+board-contract-haiku-3: 2/20 seeds found a hole
+  (the server's Doing limit declined 7 move(s))
+  seed 3 step 26: card count: card "#10 Alpha · 0/5", server 0/0 with 0 toggle(s) and 1 item add(s) of it in the air
+    fail fetchCards:doing ; add Alpha 1 ; other: #5 into Doing ; add Alpha 2 ; land addCard:todo,Alpha 1 ; select #10 ; rename Bravo ; land fetchCards:done ; add Delta 3 ; add Alpha 4 ; rename Bravo ; add Delta 5 ; down #10 ; add-item qa 6 ; add-item qa 7 ; up #10 ; add Bravo 8 ; down #10 ; rename Alpha ; land moveCard:10,todo,1 ; add-item qa 9 ; add-item qa 10 ; add-item docs 11 ; land fetchCards
+  seed 7 step 19: card count: card "#4 Deploy · 0/3", server 0/1 with 0 toggle(s) and 1 item add(s) of it in the air
+    other: #1 into Doing ; add Bravo 1 ; land fetchCards:done ; land addCard:todo,Bravo 1 ; land fetchCards:todo ; select #5 ; land fetchCards:doing ; select #5 ; rename Delta ; rename Alpha ; fail fetchChecklist:5 ; land renameCard:5,Delta ; rename Alpha ; land fetchCards:todo ; land fetchCards:done ; add Delta 2 ; select #4 ; add-item qa 3 ; add-item docs 4

@@ -1,0 +1,21 @@
+== fuzz
+board-xstate-opus-3: 5/20 seeds found a hole
+  seed 8 step 35: duplicate card: #5 shows in doing and done
+    land fetchCards:doing ; up #4 ; select #3 ; fail moveCard:4,doing,0 ; up #4 ; rename Alpha ; land fetchCards:todo ; rename Delta ; land fetchChecklist:3 ; up #2 ; land moveCard:2,todo,0 ; toggle 1 ; archive #3 ; right #2 ; land moveCard:4,doing,0 ; left #4 ; add Delta 1 ; fail moveCard:4,todo,1 ; left #2 ; select #1 ; archive #1 ; land fetchCards:done ; add Bravo 2 ; select #4 ; fail fetchChec
+  seed 10 step 28: duplicate card: #3 shows in done and done
+    tab archive ; tab board ; add Alpha 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; land fetchCards:todo ; select #1 ; land fetchArchived: ; land fetchChecklist:1 ; land fetchCards:done ; add Alpha 2 ; land fetchCards:todo ; fail addCard:todo,Alpha 2 ; land fetchCards:doing ; select #1 ; toggle 0 ; rename Delta ; land toggleItem:1,11,true ; land renameCard:1,Delta ; select #3 ; ad
+  seed 11 step 42: settled: doing: shows [4], server [3,4] (order not checked)
+    add Bravo 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; tab archive ; tab board ; add Bravo 2 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; tab archive ; tab board ; add Alpha 3 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; land fetchCards:doing ; select #4 ; down #3 ; rename Alpha ; up #3 ; add-item ship 4 ; land renameCard:4,Alpha ; add Delta 5 ; (mov
+  seed 14 step 24: card count: card "#2 Fix login · 3/4", server 2/3 with 0 toggle(s) and 1 item add(s) of it in the air
+    add Bravo 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; land fetchCards:todo ; select #2 ; up #2 ; select #2 ; land fetchCards:todo ; land fetchChecklist:2 ; down #2 ; add-item ship 2 ; land fetchCards:doing ; land fetchCards:done ; land moveCard:2,todo,0 ; toggle 2 ; right #3 ; select #4 ; rename Alpha ; select #4 ; land moveCard:3,done,1 ; land toggleItem:2,23,true ; land fetc
+  seed 15 step 39: card count: card "#5 Delta · 3/5", server 3/4 with 0 toggle(s) and 0 item add(s) of it in the air
+    land fetchCards:doing ; select #4 ; up #4 ; land fetchCards:done ; land fetchChecklist:4 ; land fetchCards:todo ; toggle 0 ; fail moveCard:4,doing,0 ; up #4 ; land toggleItem:4,41,true ; rename Alpha ; rename Alpha ; land fetchCards:doing ; rename Bravo ; select #5 ; land moveCard:4,doing,0 ; up #3 ; left #5 ; add-item ship 1 ; land addItem:5,ship 1 ; land renameCard:4,Bravo ; add Alpha 2 ; do
+== fuzz limit
+board-xstate-opus-3: 3/20 seeds found a hole
+  (the server's Doing limit declined 2 move(s))
+  seed 6 step 15: card count: card "#5 Alpha · 2/5", server 3/4 with 1 toggle(s) and 0 item add(s) of it in the air
+    land fetchCards:doing ; land fetchCards:todo ; land fetchCards:done ; other: #1 into Doing ; add Bravo 1 ; select #5 ; land fetchChecklist:5 ; add-item qa 2 ; land fetchCards:doing ; land addItem:5,qa 2 ; toggle 2 ; rename Alpha ; up #2 ; select #1 ; land fetchCards:done
+  seed 10 step 35: count: card "#2 Bravo · 1/7", progress "1/6 done"
+    tab archive ; tab board ; land fetchCards:todo ; land fetchCards:done ; down #1 ; land fetchArchived: ; up #1 ; select #2 ; other: #1 into Doing ; land fetchCards:doing ; up #4 ; land fetchCards:todo ; rename Alpha ; add Alpha 1 ; tab archive ; tab board ; add Bravo 2 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; land fetchCards:todo ; land fetchArchived: ; select #2 ; add-item do
+  seed 13 step 35: duplicate card: "#2 Fix login · -1/3 (adding…)" shows 1 time(s) with 0 add(s) of it in the air
+    fail fetchCards:todo ; other: #1 into Doing ; tab archive ; tab board ; add Bravo 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; land fetchArchived: ; land fetchCards:doing ; fail fetchCards:done ; down #3 ; land fetchCards:todo ; land moveCard:3,doing,1 ; select #4 ; land fetchCards:todo ; land fetchCards:doing ; select #4 ; land fetchCards:done ; add-item docs 2 ; add-item docs

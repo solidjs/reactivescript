@@ -1,0 +1,5 @@
+== fuzz
+board-effectui-opus-1: 0/20 seeds found a hole
+== fuzz limit
+board-effectui-opus-1: 0/20 seeds found a hole
+  (the server's Doing limit declined 3 move(s))

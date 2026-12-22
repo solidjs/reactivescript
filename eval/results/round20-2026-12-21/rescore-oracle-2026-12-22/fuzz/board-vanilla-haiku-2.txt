@@ -1,0 +1,15 @@
+== fuzz
+board-vanilla-haiku-2: 4/20 seeds found a hole
+  seed 2 step 21: duplicate card: #10 shows in todo and todo
+    add Alpha 1 ; add-item docs 2 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; tab archive ; tab board ; add Delta 3 ; fail addCard:todo,Delta 3 ; fail fetchCards:todo ; add Bravo 4 ; fail addCard:todo,Alpha 1 ; land addCard:todo,Bravo 4 ; fail fetchArchived: ; right #10 ; select #10 ; rename Bravo ; select #10 ; rename Bravo ; select #10 ; retry-todo ; land fetchCards:todo ; left #10
+  seed 5 step 21: card count: card "#5 Bravo · 3/3", server 3/4 with 0 toggle(s) and 0 item add(s) of it in the air
+    add-item ship 1 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; add Bravo 2 ; add Bravo 3 ; land fetchCards:done ; left #5 ; left #5 ; select #5 ; land addCard:todo,Bravo 3 ; land fetchCards:todo ; land moveCard:5,doing,0 ; fail addCard:todo,Bravo 2 ; rename Delta ; rename Bravo ; land renameCard:5,Delta ; land renameCard:5,Bravo ; land fetchChecklist:5 ; fail moveCard:5,todo,2 ; lan
+  seed 8 step 42: settled: todo: shows [2,4,12,13,11,14], server [4,2,11,12,13,10,14] (order not checked)
+    land fetchCards:doing ; right #3 ; left #3 ; fail moveCard:3,done,0 ; left #4 ; add Alpha 1 ; land fetchCards:todo ; add Delta 2 ; land moveCard:4,todo,0 ; up #2 ; land moveCard:2,todo,0 ; add-item docs 3 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; add Bravo 4 ; fail moveCard:3,doing,1 ; land addCard:todo,Bravo 4 ; select #4 ; add-item ship 5 ; (move failed: locator.click: Timeou
+  seed 16 step 21: duplicate card: #11 shows in todo and doing
+    add Delta 1 ; fail fetchCards:doing ; land addCard:todo,Delta 1 ; land fetchCards:todo ; tab archive ; land fetchCards:done ; land fetchArchived: ; tab board ; tab archive ; tab board ; add Alpha 2 ; add Delta 3 ; land addCard:todo,Delta 3 ; right #11 ; land addCard:todo,Alpha 2 ; land fetchCards:doing ; land fetchArchived: ; select #3 ; up #4 ; left #3 ; land fetchCards:todo
+== fuzz limit
+board-vanilla-haiku-2: 1/20 seeds found a hole
+  (the server's Doing limit declined 2 move(s))
+  seed 6 step 30: full beside room: the screen says "move error: Doing is full" and Doing shows 2 card(s); the server's Doing holds 3
+    land fetchCards:doing ; land fetchCards:todo ; land fetchCards:done ; other: #1 into Doing ; add Bravo 1 ; select #5 ; land fetchChecklist:5 ; add-item qa 2 ; fail addItem:5,qa 2 ; land addCard:todo,Bravo 1 ; rename Delta ; rename Bravo ; toggle 0 ; fail renameCard:5,Bravo ; land renameCard:5,Delta ; land toggleItem:5,51,false ; add Alpha 3 ; select #10 ; land addCard:todo,Alpha 3 ; land fetch

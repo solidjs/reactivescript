@@ -1,0 +1,7 @@
+== fuzz
+board-contract-opus-4: 1/20 seeds found a hole
+  seed 8 step 25: card count: card "#3 Delta · 2/4", server 2/2 with 0 toggle(s) and 1 item add(s) of it in the air
+    land fetchCards:doing ; up #4 ; select #3 ; fail moveCard:4,doing,0 ; up #4 ; rename Alpha ; land fetchCards:todo ; rename Delta ; land fetchCards:doing ; up #2 ; land moveCard:2,todo,0 ; add-item docs 1 ; rename Bravo ; fail moveCard:4,doing,0 ; land renameCard:3,Bravo ; select #1 ; add-item ship 2 ; select #3 ; right #1 ; land fetchChecklist:3 ; left #3 ; rename Delta ; add Alpha 3 ; up #1 ;
+== fuzz limit
+board-contract-opus-4: 0/20 seeds found a hole
+  (the server's Doing limit declined 6 move(s))

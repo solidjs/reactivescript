@@ -1,0 +1,21 @@
+== hidden
+45/45 passed
+== overlap
+26/26 passed
+== fuzz
+board-react-opus-6: 4/20 seeds found a hole
+  seed 10 step 37: duplicate card: #4 shows in done and done
+    tab archive ; tab board ; add Alpha 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; land fetchCards:todo ; select #1 ; land fetchCards:done ; land fetchChecklist:1 ; land fetchCards:doing ; add Alpha 2 ; land fetchArchived: ; fail addCard:todo,Alpha 2 ; land fetchCards:todo ; land fetchCards:doing ; right #4 ; right #2 ; up #4 ; select #2 ; add Alpha 3 ; rename Bravo ; add Bravo 4
+  seed 15 step 40: duplicate card: #3 shows in todo and doing
+    land fetchCards:doing ; select #4 ; up #4 ; land fetchCards:done ; fail moveCard:4,doing,0 ; land fetchCards:todo ; archive #4 ; land fetchChecklist:4 ; land fetchCards:done ; select #3 ; land archiveCard:4 ; land fetchCards:todo ; fail fetchCards:doing ; rename Bravo ; archive #3 ; fail archiveCard:3 ; land renameCard:3,Bravo ; land fetchCards:doing ; land fetchChecklist:3 ; left #3 ; right #
+  seed 16 step 46: duplicate card: #4 shows in done and done
+    add Delta 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; fail fetchCards:doing ; add Alpha 2 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; add Alpha 3 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; land fetchCards:todo ; up #2 ; select #1 ; land moveCard:2,todo,0 ; retry-doing ; rename Alpha ; fail renameCard:1,Alpha ; tab archive ; tab board ; add Delta 
+  seed 18 step 10: duplicate card: #4 shows in done and done
+    land fetchCards:doing ; land fetchCards:done ; select #3 ; right #4 ; land fetchChecklist:3 ; land moveCard:4,done,1 ; add Alpha 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; down #5 ; land fetchCards:done
+== limit
+3/3 passed
+== fuzz limit
+board-react-opus-6: 1/20 seeds found a hole
+  (the server's Doing limit declined 3 move(s))
+  seed 16 step 16: duplicate card: #5 shows in doing and done
+    land fetchCards:done ; land fetchCards:doing ; left #5 ; down #3 ; add Alpha 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; land moveCard:5,doing,2 ; add Delta 2 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; fail moveCard:3,doing,1 ; up #4 ; add Bravo 3 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; up #3 ; land moveCard:3,doing,0 ; land fetchCards:doing

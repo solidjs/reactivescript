@@ -1,0 +1,7 @@
+== fuzz
+board-xstate-haiku-5: 1/20 seeds found a hole
+  seed 14 step 40: settled: todo: shows [10,12,11], server [10,11,12]
+    add Bravo 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; land fetchCards:todo ; select #2 ; right #1 ; select #2 ; land fetchCards:done ; land fetchChecklist:2 ; right #2 ; add-item ship 2 ; land fetchCards:doing ; land moveCard:1,doing,0 ; land moveCard:2,doing,1 ; add Delta 3 ; right #3 ; select #5 ; rename Alpha ; select #5 ; land addCard:todo,Delta 3 ; land moveCard:3,done,1 
+== fuzz limit
+board-xstate-haiku-5: 0/20 seeds found a hole
+  (the server's Doing limit declined 5 move(s))

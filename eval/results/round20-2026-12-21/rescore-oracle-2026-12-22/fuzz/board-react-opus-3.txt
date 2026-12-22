@@ -1,0 +1,5 @@
+== fuzz
+board-react-opus-3: 0/20 seeds found a hole
+== fuzz limit
+board-react-opus-3: 0/20 seeds found a hole
+  (the server's Doing limit declined 3 move(s))

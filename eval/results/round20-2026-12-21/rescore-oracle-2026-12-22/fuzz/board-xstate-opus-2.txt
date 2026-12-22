@@ -1,0 +1,9 @@
+== fuzz
+board-xstate-opus-2: 0/20 seeds found a hole
+== fuzz limit
+board-xstate-opus-2: 2/20 seeds found a hole
+  (the server's Doing limit declined 4 move(s))
+  seed 2 step 33: full beside room: the screen says "move error: Doing is full" and Doing shows 2 card(s); the server's Doing holds 3
+    land fetchCards:todo ; right #2 ; land fetchCards:done ; left #5 ; fail fetchCards:doing ; select #1 ; land fetchChecklist:1 ; add-item ship 1 ; land addItem:1,ship 1 ; other: #1 into Doing ; toggle 0 ; land toggleItem:1,11,true ; rename Alpha ; toggle 1 ; land toggleItem:1,12,true ; add Alpha 2 ; add Alpha 3 ; retry-doing ; land fetchCards:doing ; toggle 2 ; land addCard:todo,Alpha 3 ; right 
+  seed 6 step 30: full beside room: the screen says "move error: Doing is full" and Doing shows 2 card(s); the server's Doing holds 3
+    land fetchCards:doing ; land fetchCards:todo ; land fetchCards:done ; other: #1 into Doing ; add Bravo 1 ; select #5 ; land fetchChecklist:5 ; add-item qa 2 ; fail addItem:5,qa 2 ; land addCard:todo,Bravo 1 ; rename Delta ; rename Bravo ; toggle 0 ; fail renameCard:5,Bravo ; land renameCard:5,Delta ; land toggleItem:5,51,false ; add Alpha 3 ; select #10 ; land addCard:todo,Alpha 3 ; land fetch

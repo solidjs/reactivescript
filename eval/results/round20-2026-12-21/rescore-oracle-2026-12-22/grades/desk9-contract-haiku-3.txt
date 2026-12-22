@@ -1,0 +1,33 @@
+== hidden
+77/77 passed
+== overlap
+✗ base: an earlier rename declined after a later one was accepted keeps the later title
+✗ base: comments that load while a post is out keep the post
+✗ base: settings: a later save failing while an earlier one is out shows its error and then the earlier result
+✗ labels that load while an add is out keep the add
+✗ rows: a row assign and a newer detail assign on one issue: a declined older one leaves the newer
+33/38 passed
+== fuzz
+desk9-contract-haiku-3: 11/20 seeds found a hole
+  seed 1 step 6: row assignee: #3 shows bob, server null
+    user bob ; focus ; land fetchIssues:open ; row-assign 2 ; row-close 0 ; row-assign 0
+  seed 2 step 17: row assignee: #2 shows guest, server eve
+    filter closed ; land fetchIssues:closed ; row-assign 0 ; select #2 ; land fetchIssue:2 ; assign ; rename Delta ; fail renameIssue:2,Delta ; fail fetchIssues:open ; close ; focus ; land fetchComments:2 ; fail search:Old bug ; land closeIssue:2 ; fail fetchLabels:2 ; close ; fail assign:2,guest
+  seed 3 step 14: open row missing: #4
+    user bob ; land fetchIssues:open ; row-close 0 ; fail closeIssue:1 ; select #4 ; add-label p1 ; land fetchComments:4 ; row-assign 2 ; select #4 ; land assign:4,bob ; row-close 0 ; fail addLabel:4,p1 ; land fetchLabels:4 ; row-close 1
+  seed 7 step 4: open row missing: #1
+    land fetchIssues:open ; row-close 1 ; row-assign 0 ; row-close 0
+  seed 9 step 22: open row missing: #1
+    land fetchIssues:open ; filter closed ; tab help ; land fetchIssues:closed ; tab issues ; tab help ; land fetchIssues:open ; tab issues ; filter closed ; focus ; filter open ; user guest ; land fetchIssues:open ; land fetchIssues:closed ; select #4 ; assign ; land fetchLabels:4 ; rename Bravo ; row-assign 0 ; rename Bravo ; row-close 1 ; row-close 0
+  seed 11 step 14: row assignee: #1 shows ann, server null
+    tab help ; tab issues ; tab help ; land fetchIssues:open ; tab issues ; focus ; tab help ; tab issues ; land fetchIssues:open ; row-assign 1 ; land assign:3,guest ; row-assign 2 ; user ann ; row-assign 0
+  seed 14 step 14: row assignee: #3 shows guest, server null
+    filter closed ; filter open ; land fetchIssues:open ; land fetchIssues:closed ; row-assign 0 ; select #1 ; land fetchIssue:1 ; land fetchComments:1 ; close ; row-close 1 ; fail fetchLabels:1 ; rename Alpha ; rename Alpha ; row-assign 0
+  seed 15 step 16: row assignee: #4 shows guest, server dana
+    land fetchIssues:open ; row-assign 0 ; focus ; land assign:1,guest ; row-assign 0 ; fail assign:1,guest ; row-assign 0 ; focus ; row-assign 0 ; select #3 ; land fetchComments:3 ; close ; row-assign 0 ; row-close 0 ; land assign:1,guest ; row-assign 0
+  seed 17 step 9: open row missing: #1
+    user bob ; land fetchIssues:open ; row-assign 1 ; land assign:3,bob ; row-assign 0 ; land assign:1,bob ; row-assign 1 ; row-close 1 ; row-close 0
+  seed 18 step 6: open row missing: #3
+    land fetchIssues:open ; select #4 ; row-close 0 ; land fetchComments:4 ; assign ; row-close 0
+  seed 19 step 11: dropped guess: #3 title: showed "Alpha" while it was in flight, now "Delta"
+    land fetchIssues:open ; user guest ; row-assign 1 ; row-close 2 ; land assign:3,guest ; fail closeIssue:4 ; select #3 ; post fixed? ; land fetchIssue:3 ; rename Alpha ; rename Delta

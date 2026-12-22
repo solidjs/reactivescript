@@ -1,0 +1,9 @@
+== fuzz
+board-rx-haiku-3: 1/20 seeds found a hole
+  seed 17 step 31: detail column: #3 shows in Doing, the detail says "#-1 Delta 5in To dorenamearchiveloading checklist"
+    add Bravo 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; land fetchCards:todo ; land fetchCards:done ; tab archive ; land fetchCards:doing ; tab board ; land fetchCards:todo ; add Bravo 2 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; add Alpha 3 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; land fetchCards:done ; add Bravo 4 ; (move failed: locator.click
+== fuzz limit
+board-rx-haiku-3: 1/20 seeds found a hole
+  (the server's Doing limit declined 0 move(s))
+  seed 1 step 18: detail column: #4 shows in Doing, the detail says "[ ] outline toggle[ ] draft toggle[ ] qa 3 (adding…) 0/3 doneadd item"
+    land fetchCards:doing ; land fetchCards:done ; add Bravo 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; add Alpha 2 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; land fetchCards:todo ; select #1 ; rename Alpha ; land renameCard:1,Alpha ; land fetchCards:todo ; land fetchCards:done ; land fetchChecklist:1 ; land fetchCards:doing ; add-item qa 3 ; archive #1 ; land add

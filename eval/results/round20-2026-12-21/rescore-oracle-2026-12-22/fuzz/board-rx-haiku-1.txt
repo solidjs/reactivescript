@@ -1,0 +1,5 @@
+== fuzz
+board-rx-haiku-1: 0/20 seeds found a hole
+== fuzz limit
+board-rx-haiku-1: 0/20 seeds found a hole
+  (the server's Doing limit declined 8 move(s))

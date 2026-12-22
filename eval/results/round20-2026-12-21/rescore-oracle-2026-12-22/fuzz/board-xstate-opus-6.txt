@@ -1,0 +1,9 @@
+== fuzz
+board-xstate-opus-6: 1/20 seeds found a hole
+  seed 6 step 32: limit: Doing shows 3 cards and a Done card's left is enabled
+    add Bravo 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; fail fetchCards:todo ; land fetchCards:doing ; land fetchCards:done ; select #3 ; rename Bravo ; left #5 ; add-item ship 2 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; archive #3 ; retry-todo ; tab archive ; tab board ; add Alpha 3 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; land fetchCards:done
+== fuzz limit
+board-xstate-opus-6: 1/20 seeds found a hole
+  (the server's Doing limit declined 2 move(s))
+  seed 12 step 17: limit: Doing shows 3 cards and a Done card's left is enabled
+    land fetchCards:todo ; land fetchCards:doing ; select #4 ; rename Bravo ; add-item ship 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; right #2 ; fail fetchChecklist:4 ; land fetchCards:done ; right #2 ; land moveCard:2,doing,2 ; land moveCard:2,done,1 ; land fetchCards:done ; land renameCard:4,Bravo ; other: #2 into Doing ; fail fetchCards:todo ; land fetchCards:doing

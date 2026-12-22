@@ -1,0 +1,15 @@
+== fuzz
+board-react-haiku-6: 3/20 seeds found a hole
+  seed 11 step 44: settled: doing: shows [4], server [5,4] (order not checked)
+    add Bravo 1 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; tab archive ; tab board ; add Bravo 2 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; tab archive ; tab board ; add Alpha 3 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; land fetchCards:doing ; select #4 ; down #3 ; rename Alpha ; up #3 ; archive #4 ; land fetchCards:done ; land moveCard:3,doing,1 ; sel
+  seed 12 step 31: settled: card: "#5 Alpha · 3/3", server "#5 Kickoff · 3/3"
+    land fetchCards:todo ; select #1 ; add Bravo 1 ; select #2 ; land fetchChecklist:1 ; down #1 ; up #1 ; up #2 ; land fetchCards:doing ; fail addCard:todo,Bravo 1 ; land fetchCards:done ; right #3 ; land moveCard:1,todo,1 ; select #2 ; left #5 ; land moveCard:3,done,1 ; land moveCard:1,todo,0 ; select #5 ; land fetchChecklist:2 ; fail fetchChecklist:5 ; land moveCard:5,doing,1 ; left #3 ; land m
+  seed 18 step 38: card count: card "#3 Bravo · 2/3", server 2/2 with 0 toggle(s) and 0 item add(s) of it in the air
+    land fetchCards:doing ; land fetchCards:done ; select #3 ; right #4 ; land fetchChecklist:3 ; land moveCard:4,done,1 ; add Alpha 1 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; down #5 ; fail moveCard:5,done,1 ; land fetchCards:todo ; right #1 ; down #3 ; rename Delta ; land renameCard:3,Delta ; land moveCard:1,doing,1 ; left #4 ; add-item ship 2 ; rename Bravo ; fail moveCard:3,do
+== fuzz limit
+board-react-haiku-6: 2/20 seeds found a hole
+  (the server's Doing limit declined 4 move(s))
+  seed 6 step 30: full beside room: the screen says "move error: Doing is full" and Doing shows 2 card(s); the server's Doing holds 3
+    land fetchCards:doing ; land fetchCards:todo ; land fetchCards:done ; other: #1 into Doing ; add Bravo 1 ; select #5 ; land fetchChecklist:5 ; add-item qa 2 ; fail addItem:5,qa 2 ; land addCard:todo,Bravo 1 ; rename Delta ; rename Bravo ; toggle 0 ; fail renameCard:5,Bravo ; land renameCard:5,Delta ; land toggleItem:5,51,false ; add Alpha 3 ; select #10 ; land addCard:todo,Alpha 3 ; land fetch
+  seed 10 step 40: card count: card "#2 Fix login · 1/4", server 2/4 with 0 toggle(s) and 0 item add(s) of it in the air
+    tab archive ; tab board ; land fetchCards:todo ; land fetchCards:done ; down #1 ; land fetchArchived: ; up #1 ; select #2 ; other: #1 into Doing ; land fetchCards:doing ; up #4 ; land moveCard:1,todo,0 ; add Alpha 1 ; add Alpha 2 ; add Delta 3 ; land fetchChecklist:2 ; fail moveCard:4,doing,0 ; add Alpha 4 ; toggle 2 ; other: #1 into Doing ; add-item docs 5 ; land toggleItem:2,23,true ; left #

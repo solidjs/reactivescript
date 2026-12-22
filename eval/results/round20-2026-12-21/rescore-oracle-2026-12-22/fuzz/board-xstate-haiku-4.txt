@@ -1,0 +1,23 @@
+== fuzz
+board-xstate-haiku-4: 8/20 seeds found a hole
+  seed 2 step 32: duplicate card: #4 shows in todo and doing
+    add Alpha 1 ; tab archive ; tab board ; land fetchArchived: ; add Bravo 2 ; add Alpha 3 ; add Delta 4 ; fail fetchCards:done ; fail fetchCards:todo ; retry-done ; tab archive ; land fetchCards:done ; fail fetchArchived: ; land fetchCards:doing ; tab board ; add Delta 5 ; add Delta 6 ; land fetchCards:done ; left #5 ; land moveCard:5,doing,0 ; add Bravo 7 ; land fetchCards:done ; add Delta 8 ; 
+  seed 8 step 31: duplicate card: #10 shows in todo and todo
+    land fetchCards:doing ; right #3 ; select #4 ; fail moveCard:3,done,0 ; left #3 ; rename Alpha ; land fetchCards:todo ; rename Delta ; land fetchCards:doing ; right #4 ; land moveCard:4,done,0 ; add Bravo 1 ; add Bravo 2 ; fail moveCard:3,todo,0 ; land addCard:todo,Bravo 2 ; select #2 ; add-item ship 3 ; select #10 ; right #2 ; land fetchChecklist:4 ; left #3 ; add Delta 4 ; left #2 ; up #10 ;
+  seed 10 step 38: duplicate card: #11 shows in todo and todo
+    tab archive ; tab board ; add Alpha 1 ; land fetchCards:todo ; select #1 ; land fetchCards:done ; land fetchChecklist:1 ; land fetchCards:doing ; add Alpha 2 ; land fetchArchived: ; fail addCard:todo,Alpha 2 ; land fetchCards:todo ; land fetchCards:doing ; right #4 ; right #2 ; up #4 ; select #2 ; add Alpha 3 ; rename Bravo ; add Bravo 4 ; fail renameCard:2,Bravo ; fail moveCard:4,done,1 ; rig
+  seed 12 step 14: duplicate card: #10 shows in todo and todo
+    land fetchCards:todo ; select #1 ; tab archive ; tab board ; land fetchCards:todo ; up #2 ; add Delta 1 ; land fetchCards:done ; land fetchArchived: ; fail fetchChecklist:1 ; land fetchCards:doing ; land addCard:todo,Delta 1 ; land fetchCards:doing ; land fetchCards:todo
+  seed 13 step 16: duplicate card: #4 shows in done and done
+    add Alpha 1 ; fail fetchCards:todo ; land fetchCards:doing ; retry-todo ; left #3 ; right #4 ; add Bravo 2 ; add Bravo 3 ; land moveCard:3,todo,0 ; fail fetchCards:todo ; land fetchCards:done ; land fetchCards:doing ; land moveCard:4,done,0 ; fail fetchCards:doing ; land fetchCards:todo ; land fetchCards:done
+  seed 14 step 19: duplicate card: #2 shows in doing and doing
+    add Bravo 1 ; land fetchCards:todo ; select #2 ; right #1 ; select #2 ; land fetchCards:done ; land fetchChecklist:2 ; right #2 ; add Alpha 2 ; land fetchCards:doing ; land moveCard:1,doing,0 ; land moveCard:2,doing,0 ; toggle 2 ; right #3 ; select #4 ; rename Alpha ; select #4 ; land fetchCards:done ; land fetchCards:doing
+  seed 17 step 14: duplicate card: #2 shows in doing and doing
+    add Bravo 1 ; land fetchCards:todo ; land fetchCards:done ; add Alpha 2 ; land fetchCards:doing ; right #3 ; right #4 ; right #2 ; land addCard:todo,Alpha 2 ; land moveCard:2,doing,0 ; select #10 ; select #4 ; land moveCard:3,done,1 ; land fetchCards:doing
+  seed 18 step 9: duplicate card: #3 shows in done and done
+    land fetchCards:doing ; land fetchCards:done ; select #3 ; right #3 ; land fetchChecklist:3 ; land moveCard:3,done,1 ; add Alpha 1 ; down #5 ; land fetchCards:done
+== fuzz limit
+board-xstate-haiku-4: 1/20 seeds found a hole
+  (the server's Doing limit declined 8 move(s))
+  seed 16 step 16: duplicate card: #3 shows in todo and doing
+    land fetchCards:done ; land fetchCards:doing ; left #3 ; right #4 ; add Alpha 1 ; land moveCard:3,todo,0 ; add Delta 2 ; land fetchCards:done ; left #4 ; add Bravo 3 ; left #5 ; land moveCard:5,doing,1 ; land moveCard:4,done,1 ; fail moveCard:4,doing,0 ; left #4 ; land fetchCards:todo
