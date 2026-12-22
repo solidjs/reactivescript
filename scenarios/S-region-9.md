@@ -89,8 +89,8 @@ export default component App() {
 ```
 
 The provision a component value finds is the receiver's, where it applies
-the value: `Card` provides no `tone`. (`Button` also reads `props.icon` as a
-value, which is refused on its own.)
+the value: `Card` provides no `tone`. (`Button` only tests whether one was
+passed, which applies nothing there.)
 
 ```rx
 -- reject: COMPONENT_AS_VALUE

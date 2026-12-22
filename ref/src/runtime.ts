@@ -1262,7 +1262,7 @@ export class Runtime {
         const dyn = m.tag.includes(".") ? { k: "member" as const, o: { k: "id" as const, name: m.tag.slice(0, m.tag.indexOf(".")) }, p: m.tag.slice(m.tag.indexOf(".") + 1) } : /^[A-Z]/.test(m.tag) && (() => { const b = region.lookup(m.tag); return !!b && !("comp" in b); })() ? { k: "id" as const, name: m.tag } : null;
         if (dyn) {                                                                          // RG-4e: a component the caller passed, applied here — a row per component it is, so a new one replaces the old
           if (m.tag === "Dyn$") { const v = this.evalExpr(dyn, region); if (!(v instanceof CompValue)) throw new RuleError("RG-4e", `<${m.tag}> is not a component`); return this.apply(v.comp, v.home, m, region); }
-          return this.inst1({ k: "mfor", name: "Dyn$", xs: { k: "arr", items: [dyn] }, decls: [], body: [{ ...m, tag: "Dyn$" }], line: m.line }, region);
+          return this.inst1({ k: "mfor", name: "Dyn$", xs: { k: "if", c: dyn, t: { k: "arr", items: [dyn] }, f: { k: "arr", items: [] } }, decls: [], body: [{ ...m, tag: "Dyn$" }], line: m.line }, region);
         }
         if (/^[A-Z]/.test(m.tag)) {
           const b = region.lookup(m.tag);

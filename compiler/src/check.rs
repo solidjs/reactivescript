@@ -1115,6 +1115,8 @@ pub struct Checker<'a> {
     tag_exprs: &'a HashMap<String, Expr>,
     /// RG-4e: component props read where they may be — applied, passed on, bound by destructuring
     allowed: HashSet<*const Expr>,
+    /// RG-4e: presence tests of a component prop: not where it is applied
+    tests: HashSet<*const Expr>,
     /// MO-11f: the components in a factory call's arguments (values there, not reads), and each factory's, by its symbol
     value_ids: HashSet<*const Expr>,
     factory_trees: HashMap<SId, Vec<VTree>>,
@@ -1257,6 +1259,7 @@ impl<'a> Checker<'a> {
         Checker {
             tag_exprs,
             allowed: HashSet::new(),
+            tests: HashSet::new(),
             holds_mode: Cell::new(false),
             value_ids: HashSet::new(),
             factory_trees: HashMap::new(),
@@ -2698,6 +2701,7 @@ impl<'a> Checker<'a> {
                 self.expr(r, env, ctx, None);
             }
             ExprKind::If { c, t, f } => {
+                self.presence(c, env);
                 self.expr(c, env, ctx, None);
                 self.expr(t, env, ctx, None);
                 self.expr(f, env, ctx, None);
@@ -3485,6 +3489,7 @@ impl<'a> Checker<'a> {
                     self.markup(children, env, false);
                 }
                 MarkupKind::Mif { c, t, t_decls, f, f_decls } => {
+                    self.presence(c, env);
                     self.comp("reader", env, None, Some("if".into()), |cc| cc.expr(c, env, Ctx::reactive(), None));
                     self.readers.push(ReaderRec { region, e: c, env, line: self.line });
                     let r = self.region(Some(region), "then", false, None);
@@ -3640,6 +3645,31 @@ impl<'a> Checker<'a> {
     /// SV-7d: every element, text and component root of a view against the elements open above it.
     /// MO-11c: the components passed to a JS component's `Component` props (by attribute index) — each checked as applied,
     /// with no arguments, among the application's children (DV-24).
+    /// RG-4e: a condition may test whether an optional component prop was passed — `if props.icon`, `!icon`,
+    /// `props.icon != null` — and nothing more.
+    fn presence(&mut self, c: &'a Expr, env: EId) {
+        let nil = |e: &Expr| matches!(e.k, ExprKind::Lit(Lit::Null) | ExprKind::Lit(Lit::Undefined)) || matches!(&e.k, ExprKind::Id(n) if n == "undefined");
+        if self.comp_prop(c, env).is_some() {
+            self.allowed.insert(c as *const Expr);
+            self.tests.insert(c as *const Expr);
+            return;
+        }
+        match &c.k {
+            ExprKind::Un { op, e } if op == "!" => self.presence(e, env),
+            ExprKind::Bin { op, l, r } if op == "&&" || op == "||" => {
+                self.presence(l, env);
+                self.presence(r, env);
+            }
+            ExprKind::Bin { op, l, r } if ["==", "!=", "===", "!=="].contains(&op.as_str()) => {
+                if nil(r) {
+                    self.presence(l, env)
+                } else if nil(l) {
+                    self.presence(r, env)
+                }
+            }
+            _ => {}
+        }
+    }
     fn comp_props(&self, g: Option<RId>) -> IndexSet<String> {
         let Some(g) = g else { return IndexSet::new() };
         let r = &self.regions[g];
@@ -4841,6 +4871,8 @@ impl<'a> Checker<'a> {
     fn fails_node(&mut self, n: Node<'a>, env: EId, imp: bool, bound: &HashMap<String, IndexSet<String>>) -> Fails {
         let mut out = Fails::default();
         let e = match n {
+            // RG-4e: a presence test applies nothing
+            Node::E(e) if self.tests.contains(&(e as *const Expr)) => return out,
             Node::E(e) => e,
             Node::S(Stmt { k: StmtKind::Throw(x), .. }) => {
                 // a statement walked as an expression shares the expression's `throw` case

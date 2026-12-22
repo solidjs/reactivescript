@@ -1015,7 +1015,7 @@ class Checker {
         this.expr(e.alt, inner, ctx); return;
       }
       case "bin": go(e.l); go(e.r); return;
-      case "if": go(e.c); go(e.t); go(e.f); return;
+      case "if": this.presence(e.c, env); go(e.c); go(e.t); go(e.f); return;
       case "tpl": for (const p of e.parts) if (typeof p !== "string") go(p); return;
       case "member": if (e.o.k === "id") { if (!this.allowed.has(e) && this.compProp(e, env)) this.err("COMPONENT_AS_VALUE", "RG-4e", `props.${e.p} is a component: apply it, \`<props.${e.p} />\`, or pass it to a \`Component\` prop`); this.expr(e.o, env, ctx, e.p); } else go(e.o); return;
       case "index": go(e.o); go(e.i); return;
@@ -1307,6 +1307,7 @@ class Checker {
           break;
         }
         case "mif": {
+          this.presence(m.c, env);
           this.comp("reader", env, { at: "if" }, () => this.expr(m.c, env, { scope: "reactive" })); this.readers.push({ region: env.region, e: m.c, env, line: this.line });
           this.block(m.tDecls, m.t, new Env(env, this.region(env.region, "then")), { scope: "reactive" });
           this.block(m.fDecls, m.f, new Env(env, this.region(env.region, "else")), { scope: "reactive" });
@@ -1365,6 +1366,20 @@ class Checker {
   /** RG-4e: a prop declared `Component`, read where it may be: applied as a tag, passed on to another such prop, or bound
    *  by destructuring. Elsewhere it is COMPONENT_AS_VALUE. */
   private allowed = new Set<Expr>();
+  /** RG-4e: a condition may test whether an optional component prop was passed — `if props.icon`, `!icon`,
+   *  `props.icon != null` — and nothing more. */
+  private presence(c: Expr, env: Env): void {
+    const nil = (e: Expr) => (e.k === "lit" && (e.v === null || e.v === undefined)) || (e.k === "id" && e.name === "undefined");
+    const at = (e: Expr): void => {
+      if (this.compProp(e, env)) { this.allowed.add(e); this.tests.add(e); return; }
+      if (e.k === "un" && e.op === "!") return at(e.e);
+      if (e.k === "bin" && (e.op === "&&" || e.op === "||")) { at(e.l); at(e.r); return; }
+      if (e.k === "bin" && ["==", "!=", "===", "!=="].includes(e.op)) { if (nil(e.r)) at(e.l); else if (nil(e.l)) at(e.r); }
+    };
+    at(c);
+  }
+  /** RG-4e: presence tests: not where the prop is applied */
+  private tests = new Set<Expr>();
   /** RG-4e: the component prop an expression reads — `props.icon`, or `Icon` bound by `{ icon: Icon }` — if any. */
   private compProp(e: Expr, env: Env): { region: Region; field: string } | null {
     if (e.k === "member" && e.o.k === "id") { const p = env.lookup(e.o.name); if (p?.kind === "props" && this.compProps(p.region).has(e.p)) return { region: p.region, field: e.p }; return null; }
@@ -1519,6 +1534,7 @@ class Checker {
    *  `bound`: catch bindings in scope and what they caught (for a rethrow). */
   private failsOf(e: Expr, env: Env, imp: boolean, bound: Map<string, Set<string>>): Fails {
     const out = noFails(); const go = (x: Expr) => addF(out, this.failsOf(x, env, imp, bound));
+    if (this.tests.has(e)) return out;                                                     // RG-4e: a presence test applies nothing
     switch (e.k) {
       case "lit": case "pending": case "pre": case "serverfn": return out;                // making a server fn fails nothing                                 // `pending? e` is a verdict, never e's error (R-f-4); `pre` is a value seen
       case "id": {
