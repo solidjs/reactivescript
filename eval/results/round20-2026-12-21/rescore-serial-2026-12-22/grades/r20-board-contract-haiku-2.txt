@@ -1,0 +1,42 @@
+== hidden
+✗ two adds show both, each taking its own id [serial]
+44/45 passed
+== overlap
+✗ two moves of one card answered in order leave it where the second put it [serial]
+✗ a card moved right twice ends in Done [serial]
+✗ a later move declined after an earlier one was accepted puts the card where the earlier one put it
+✗ a column that reloads while a move into it is out keeps the moved card [serial]
+✗ toggles keep showing while the checklist reloads [serial]
+✗ a toggle declined after another card was selected puts the first card's count back
+✗ two renames, the later declined after the earlier was accepted: the earlier title stays
+✗ a move declined after the board was left shows no move error on the next visit
+✗ an archive declined after the board was left shows no archive error on the next visit
+✗ a restore declined after the archive was left shows no restore error on the next visit
+16/26 passed
+== fuzz
+board-contract-haiku-2: 6/20 seeds found a hole
+  seed 1 step 41: settled: doing: shows [3,4], server [4,3]
+    add Bravo 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; tab archive ; land fetchCards:done ; tab board ; add Alpha 2 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; add Alpha 3 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; add Bravo 4 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; add Alpha 5 ; (move failed: locator.click: Timeout 2000ms excee
+  seed 4 step 38: duplicate card: "Alpha 4 (adding…)" shows 1 time(s) with 0 add(s) of it in the air
+    add Alpha 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; land fetchCards:todo ; land fetchCards:done ; add Bravo 2 ; add Bravo 3 ; down #1 ; tab archive ; tab board ; land fetchCards:todo ; up #2 ; select #1 ; rename Alpha ; up #1 ; select #2 ; land fetchCards:done ; archive #2 ; land renameCard:1,Alpha ; land fetchChecklist:2 ; land moveCard:1,todo,1 ; land addCard:todo,Bravo 2 
+  seed 6 step 37: duplicate card: "Delta 3 (adding…)" shows 1 time(s) with 0 add(s) of it in the air
+    add Bravo 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; fail fetchCards:doing ; land fetchCards:done ; land fetchCards:todo ; select #1 ; rename Bravo ; up #2 ; add-item ship 2 ; archive #1 ; retry-doing ; tab archive ; tab board ; select #1 ; land fetchCards:todo ; add Delta 3 ; archive #1 ; down #2 ; add Alpha 4 ; down #2 ; fail moveCard:2,todo,0 ; fail addItem:1,ship 2 ; land
+  seed 8 step 45: settled: doing: shows [3,5,4], server [5,4,3]
+    land fetchCards:doing ; up #4 ; select #3 ; fail moveCard:4,doing,0 ; up #4 ; rename Alpha ; land fetchCards:todo ; rename Delta ; land fetchChecklist:3 ; up #2 ; land renameCard:3,Alpha ; toggle 1 ; archive #3 ; right #2 ; land moveCard:4,doing,0 ; left #4 ; add Delta 1 ; fail addCard:todo,Delta 1 ; left #2 ; select #1 ; archive #1 ; land fetchCards:done ; add Bravo 2 ; select #2 ; fail fetch
+  seed 15 step 37: settled: todo: shows [1,10,11], server [2,1,10,11]
+    land fetchCards:doing ; select #4 ; up #4 ; land fetchCards:done ; fail moveCard:4,doing,0 ; land fetchCards:todo ; archive #4 ; land fetchChecklist:4 ; fail archiveCard:4 ; add Alpha 1 ; up #2 ; select #4 ; select #2 ; land fetchChecklist:2 ; rename Delta ; fail renameCard:2,Delta ; land fetchChecklist:4 ; land moveCard:2,todo,0 ; land addCard:todo,Alpha 1 ; toggle 0 ; land toggleItem:2,21,fa
+  seed 18 step 39: settled: todo: shows [1,2,10], server [2,10]
+    land fetchCards:doing ; land fetchCards:done ; select #3 ; right #4 ; land fetchChecklist:3 ; land moveCard:4,done,1 ; add Alpha 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; down #5 ; fail moveCard:5,done,1 ; land fetchCards:todo ; right #1 ; down #3 ; rename Delta ; land renameCard:3,Delta ; land moveCard:1,doing,1 ; left #4 ; add-item ship 2 ; rename Bravo ; fail moveCard:3,d
+== limit
+✗ limit: a move into Doing the server refuses as full goes back, with the server's reason [serial]
+✗ limit: another user filled Doing; our move in is refused as full, and the board shows why
+1/3 passed
+== fuzz limit
+board-contract-haiku-2: 3/20 seeds found a hole
+  (the server's Doing limit declined 5 move(s))
+  seed 2 step 32: full beside room: the screen says "move error: Doing is full" and Doing shows 2 card(s); the server's Doing holds 3
+    land fetchCards:todo ; up #2 ; fail moveCard:2,todo,0 ; up #2 ; fail moveCard:2,todo,0 ; land fetchCards:doing ; other: #5 into Doing ; tab archive ; tab board ; land fetchCards:done ; fail fetchCards:doing ; select #3 ; rename Bravo ; land fetchChecklist:3 ; add Alpha 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; add Alpha 2 ; (move failed: locator.click: Timeout 2000ms exceede
+  seed 6 step 30: full beside room: the screen says "move error: Doing is full" and Doing shows 2 card(s); the server's Doing holds 3
+    land fetchCards:doing ; land fetchCards:todo ; land fetchCards:done ; other: #1 into Doing ; add Bravo 1 ; select #5 ; land fetchChecklist:5 ; add-item qa 2 ; fail addItem:5,qa 2 ; land addCard:todo,Bravo 1 ; rename Delta ; rename Bravo ; toggle 0 ; fail toggleItem:5,51,false ; land renameCard:5,Delta ; land renameCard:5,Bravo ; add Alpha 3 ; select #10 ; land addCard:todo,Alpha 3 ; land fetch
+  seed 16 step 17: settled: doing: shows [3,4,5], server [4,3,5]
+    land fetchCards:done ; land fetchCards:doing ; left #5 ; down #3 ; add Alpha 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; land moveCard:5,doing,2 ; add Delta 2 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; fail moveCard:3,doing,1 ; up #4 ; add Bravo 3 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; up #3 ; land moveCard:4,doing,0 ; land fetchCards:todo ;

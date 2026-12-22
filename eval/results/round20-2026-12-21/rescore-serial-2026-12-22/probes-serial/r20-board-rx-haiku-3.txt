@@ -1,0 +1,10 @@
+✗ SERIAL move, move
+    locator.click: Timeout 30000ms exceeded.
+✗ SERIAL add, add
+    not serial: writes in the air ["addCard:todo,Plan sprint","addCard:todo,Retro"]
+✗ SERIAL toggle, toggle
+    locator.click: Timeout 30000ms exceeded.
+✗ SERIAL one card moved twice
+    locator.click: Timeout 30000ms exceeded.
+
+0/4 passed

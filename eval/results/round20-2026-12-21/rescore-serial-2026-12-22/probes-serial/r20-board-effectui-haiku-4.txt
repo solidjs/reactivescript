@@ -1,0 +1,7 @@
+✗ SERIAL move, move
+    not serial: writes in the air ["moveCard:3,done,1","moveCard:4,done,2"]
+✓ SERIAL add, add
+✓ SERIAL toggle, toggle
+✓ SERIAL one card moved twice
+
+3/4 passed

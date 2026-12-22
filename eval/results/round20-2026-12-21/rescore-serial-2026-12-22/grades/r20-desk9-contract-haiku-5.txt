@@ -1,0 +1,10 @@
+== hidden
+77/77 passed
+== overlap
+✗ base: an earlier rename declined after a later one was accepted keeps the later title [serial]
+✗ base: settings: a later save failing while an earlier one is out shows its error and then the earlier result
+36/38 passed
+== fuzz
+desk9-contract-haiku-5: 1/20 seeds found a hole
+  seed 12 step 45: row title: #4 shows "Alpha", server "Delta"
+    land fetchIssues:open ; focus ; select #1 ; row-close 1 ; select #4 ; land closeIssue:3 ; row-assign 1 ; rename Alpha ; close ; rename Alpha ; land fetchIssue:1 ; land fetchIssue:4 ; row-close 0 ; rename Alpha ; fail renameIssue:4,Alpha ; land assign:4,guest ; land fetchLabels:1 ; land fetchComments:4 ; filter closed ; land renameIssue:4,Alpha ; fail closeIssue:4 ; assign ; land closeIssue:1 ;

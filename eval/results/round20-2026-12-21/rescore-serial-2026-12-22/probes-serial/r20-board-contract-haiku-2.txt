@@ -1,0 +1,6 @@
+✓ SERIAL move, move
+✓ SERIAL add, add
+✓ SERIAL toggle, toggle
+✓ SERIAL one card moved twice
+
+4/4 passed

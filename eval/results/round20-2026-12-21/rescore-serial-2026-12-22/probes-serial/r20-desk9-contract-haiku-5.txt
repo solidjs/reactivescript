@@ -1,0 +1,8 @@
+✗ SERIAL assign, rename
+    not serial: writes in the air ["assign:3,ann","renameIssue:3,Crash at boot"]
+✓ SERIAL rename, rename
+✓ SERIAL assign, assign
+✗ SERIAL close, close
+    not serial: writes in the air ["closeIssue:3","closeIssue:1"]
+
+2/4 passed

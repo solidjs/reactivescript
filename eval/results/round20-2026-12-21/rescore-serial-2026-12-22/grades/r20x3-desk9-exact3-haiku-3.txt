@@ -1,0 +1,21 @@
+== hidden
+77/77 passed
+== overlap
+✗ base: a declined rename keeps an assignment in flight on the same issue [serial]
+✗ base: an earlier rename declined after a later one was accepted keeps the later title [serial]
+✗ base: a post declined while an assignment is out leaves the assignment [serial]
+✗ base: settings: a later save failing while an earlier one is out shows its error and then the earlier result
+✗ a label change declined while a rename is out leaves the rename [serial]
+✗ rows: a declined row close leaves a rename out on another issue [serial]
+✗ rows: a row close and a detail close at once: a declined one leaves the other out and off the count [serial]
+31/38 passed
+== fuzz
+desk9-exact3-haiku-3: 4/20 seeds found a hole
+  seed 5 step 28: dropped guess: #3 title: showed "Delta" while it was in flight, now "Bravo"
+    focus ; fail fetchIssues:open ; tab help ; tab issues ; focus ; land fetchIssues:open ; row-close 0 ; row-assign 1 ; land closeIssue:1 ; land assign:4,guest ; row-assign 0 ; land assign:3,guest ; row-assign 0 ; row-assign 0 ; row-assign 0 ; land assign:3,guest ; row-close 1 ; select #3 ; rename Delta ; select #3 ; land fetchIssue:3 ; land assign:3,guest ; fail assign:3,guest ; land closeIssue:
+  seed 9 step 38: closed row shown: #3 is closed on the server
+    land fetchIssues:open ; filter closed ; tab help ; land fetchIssues:closed ; tab issues ; tab help ; land fetchIssues:open ; tab issues ; filter closed ; focus ; filter open ; user guest ; land fetchIssues:open ; land fetchIssues:closed ; select #4 ; assign ; land fetchComments:4 ; rename Bravo ; row-assign 0 ; rename Bravo ; row-assign 1 ; row-close 1 ; land assign:4,guest ; row-assign 1 ; fi
+  seed 12 step 41: closed row shown: #4 is closed on the server
+    land fetchIssues:open ; focus ; select #1 ; row-close 1 ; select #4 ; land closeIssue:3 ; row-assign 1 ; rename Alpha ; close ; rename Alpha ; land fetchIssue:1 ; land fetchLabels:1 ; row-close 0 ; rename Alpha ; land fetchLabels:4 ; land fetchComments:4 ; land fetchComments:1 ; land fetchIssue:4 ; user ann ; close ; fail assign:4,guest ; assign ; land renameIssue:4,Alpha ; close ; land search
+  seed 19 step 35: row title: #3 shows "Crash on save", server "Alpha"
+    land fetchIssues:open ; user guest ; row-assign 1 ; row-close 2 ; land assign:3,guest ; fail closeIssue:4 ; select #3 ; post fixed? ; land fetchIssue:3 ; rename Alpha ; rename Delta ; close ; land fetchLabels:3 ; select #1 ; tab help ; tab issues ; land search:Crash on save ; land fetchIssue:1 ; focus ; user ann ; tab help ; tab issues ; land addComment:3,guest,fixed? ; land fetchComments:1 ; 

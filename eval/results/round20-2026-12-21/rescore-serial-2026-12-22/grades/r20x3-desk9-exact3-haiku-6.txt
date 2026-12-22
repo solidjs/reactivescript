@@ -1,0 +1,20 @@
+== hidden
+✗ base: an accepted post stays after switching issues and back
+76/77 passed
+== overlap
+✗ base: a declined rename keeps an assignment in flight on the same issue [serial]
+✗ base: an earlier rename declined after a later one was accepted keeps the later title [serial]
+✗ base: a post declined while an assignment is out leaves the assignment [serial]
+✗ base: settings: a later save failing while an earlier one is out shows its error and then the earlier result
+✗ a label change declined while a rename is out leaves the rename [serial]
+✗ rows: a declined row close leaves a rename out on another issue [serial]
+✗ rows: a row close and a detail close at once: a declined one leaves the other out and off the count [serial]
+31/38 passed
+== fuzz
+desk9-exact3-haiku-6: 3/20 seeds found a hole
+  seed 3 step 25: row assignee: #3 shows bob, server null
+    user bob ; land fetchIssues:open ; row-close 0 ; fail closeIssue:1 ; select #4 ; add-label p1 ; land fetchLabels:4 ; row-assign 2 ; select #4 ; land addLabel:4,p1 ; add-label bug ; fail assign:4,bob ; land fetchComments:4 ; row-close 2 ; row-close 0 ; land addLabel:4,bug ; row-assign 0 ; remove-label 2 ; close ; add-label ui ; user guest ; tab help ; tab issues ; land closeIssue:4 ; land fetch
+  seed 5 step 28: dropped guess: #3 title: showed "Delta" while it was in flight, now "Bravo"
+    focus ; fail fetchIssues:open ; tab help ; tab issues ; focus ; land fetchIssues:open ; row-close 0 ; row-assign 1 ; land closeIssue:1 ; land assign:4,guest ; row-assign 0 ; land assign:3,guest ; row-assign 0 ; row-assign 0 ; row-assign 0 ; land assign:3,guest ; row-close 1 ; select #3 ; rename Delta ; select #3 ; land fetchIssue:3 ; land assign:3,guest ; fail assign:3,guest ; land closeIssue:
+  seed 19 step 31: open row missing: #3
+    land fetchIssues:open ; user guest ; row-assign 1 ; row-close 2 ; land assign:3,guest ; fail closeIssue:4 ; select #3 ; post fixed? ; land fetchIssue:3 ; rename Alpha ; rename Delta ; close ; land fetchLabels:3 ; select #1 ; tab help ; tab issues ; land search:Crash on save ; land fetchIssue:1 ; focus ; user ann ; tab help ; tab issues ; land addComment:3,guest,fixed? ; land fetchComments:1 ; 

@@ -1,0 +1,6 @@
+✓ SERIAL assign, rename
+✓ SERIAL rename, rename
+✓ SERIAL assign, assign
+✓ SERIAL close, close
+
+4/4 passed

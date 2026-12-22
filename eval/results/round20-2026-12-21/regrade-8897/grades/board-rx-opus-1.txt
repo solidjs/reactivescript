@@ -1,0 +1,14 @@
+== hidden
+✗ the new-card input starts empty when the board opens again
+44/45 passed
+== overlap
+26/26 passed
+== fuzz
+board-rx-opus-1: 0/20 seeds found a hole
+== limit
+3/3 passed
+== fuzz limit
+board-rx-opus-1: 1/20 seeds found a hole
+  (the server's Doing limit declined 4 move(s))
+  seed 12 step 34: detail column: #3 shows in Doing, the detail says "[x] read toggle[x] approve toggle2/2 done add item"
+    land fetchCards:doing ; land fetchCards:done ; select #5 ; tab archive ; tab board ; land fetchChecklist:5 ; add Alpha 1 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; land fetchArchived: ; land fetchCards:doing ; up #4 ; select #4 ; select #4 ; land fetchCards:todo ; select #4 ; fail moveCard:4,doing,0 ; land fetchCards:done ; left #5 ; other: #2 into Doing ; rename Alpha ; down #3

@@ -1,0 +1,17 @@
+== hidden
+77/77 passed
+== overlap
+✗ base: an earlier rename declined after a later one was accepted keeps the later title [serial]
+✗ base: settings: an earlier save failing after a later one succeeded leaves the later one
+✗ base: settings: a later save failing while an earlier one is out shows its error and then the earlier result
+✗ base: settings: an earlier save landing while a later one is out keeps showing the later one
+✗ rows: a row close and a detail close at once: a declined one leaves the other out and off the count [serial]
+33/38 passed
+== fuzz
+desk9-exact3-haiku-5: 3/20 seeds found a hole
+  seed 3 step 33: open row missing: #1
+    user bob ; land fetchIssues:open ; row-close 0 ; fail closeIssue:1 ; select #4 ; add-label p1 ; land fetchLabels:4 ; row-assign 2 ; select #4 ; land assign:4,bob ; add-label bug ; fail addLabel:4,p1 ; land fetchComments:4 ; row-close 2 ; row-close 0 ; land addLabel:4,bug ; row-assign 0 ; remove-label 1 ; close ; add-label ui ; user guest ; tab help ; tab issues ; land assign:3,bob ; fail remov
+  seed 17 step 17: dropped guess: #4 title: showed "Alpha" while it was in flight, now "Delta"
+    user bob ; land fetchIssues:open ; row-assign 1 ; land assign:3,bob ; row-assign 0 ; land assign:1,bob ; row-assign 1 ; row-close 1 ; row-close 0 ; land assign:3,bob ; land closeIssue:3 ; select #4 ; assign ; rename Alpha ; assign ; fail assign:4,bob ; rename Delta
+  seed 19 step 11: dropped guess: #3 title: showed "Alpha" while it was in flight, now "Delta"
+    land fetchIssues:open ; user guest ; row-assign 1 ; row-close 2 ; land assign:3,guest ; fail closeIssue:4 ; select #3 ; post fixed? ; land fetchIssue:3 ; rename Alpha ; rename Delta

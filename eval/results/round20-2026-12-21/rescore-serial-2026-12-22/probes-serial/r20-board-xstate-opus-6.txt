@@ -1,0 +1,10 @@
+✗ SERIAL move, move
+    not serial: writes in the air ["moveCard:3,done,1","moveCard:4,done,2"]
+✗ SERIAL add, add
+    not serial: writes in the air ["addCard:todo,Plan sprint","addCard:todo,Retro"]
+✗ SERIAL toggle, toggle
+    not serial: writes in the air ["toggleItem:2,22,true","toggleItem:2,23,true"]
+✗ SERIAL one card moved twice
+    not serial: writes in the air ["moveCard:2,doing,2","moveCard:2,done,1"]
+
+0/4 passed

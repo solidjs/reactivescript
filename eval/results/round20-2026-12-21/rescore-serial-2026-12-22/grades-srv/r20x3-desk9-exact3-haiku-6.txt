@@ -1,0 +1,12 @@
+== hidden
+✗ base: an accepted post stays after switching issues and back
+76/77 passed
+== overlap
+✗ base: a declined rename keeps an assignment in flight on the same issue [serial]
+✗ base: an earlier rename declined after a later one was accepted keeps the later title [serial]
+✗ base: a post declined while an assignment is out leaves the assignment [serial]
+✗ base: settings: a later save failing while an earlier one is out shows its error and then the earlier result
+✗ a label change declined while a rename is out leaves the rename [serial]
+✗ rows: a declined row close leaves a rename out on another issue [serial]
+✗ rows: a row close and a detail close at once: a declined one leaves the other out and off the count [serial]
+31/38 passed

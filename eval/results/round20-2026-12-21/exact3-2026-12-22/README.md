@@ -20,6 +20,8 @@ Traced:
 - board-exact3-haiku-4 is unfinished (13/26 visible: no test ids on the move/toggle/restore buttons).
 - desk9 Opus: pending post/label not shown after switching issues and back (5/6), pending writes dropped from a list
   that reloads (opus-1, opus-3).
-- desk9 Haiku: all 6 apps send writes through a `queue` mutation, so a later write waits for an earlier answer. The
+- desk9 Haiku: all 6 apps send writes through a `queue` mutation, so a later write waits for an earlier answer (two of
+  them only for writes of the same kind). The
   fuzz oracle sees the guess with no write at the server ("open row missing" 37x, row assignee/title) and overlap tests
-  that expect two writes out at once fail. Whether a queued write counts as in flight is a grading question (not changed).
+  that expect two writes out at once fail. Ruled 2026-12-22: a queued write is not a defect. Re-scored
+  in ../rescore-serial-2026-12-22: desk9 Haiku 12.83. The numbers above are from before that ruling.

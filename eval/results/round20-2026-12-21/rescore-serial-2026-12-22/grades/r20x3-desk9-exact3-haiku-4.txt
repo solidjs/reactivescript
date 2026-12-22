@@ -1,0 +1,70 @@
+== hidden
+✗ base: selecting another issue clears the assignment error
+✗ base: a filter answer landing late does not replace the current filter's list
+✗ base: a filter failing late shows no error
+✗ base: details landing out of order show the selected issue
+✗ base: selecting after not found shows loading, not the old message
+✗ base: selecting another issue clears the rename error
+✗ base: the title input is empty when another issue is selected
+✗ base: selecting another issue clears the close error
+✗ base: selecting another issue clears the post error
+✗ base: comments landing out of order show the selected issue's
+✗ base: an accepted post stays after switching issues and back
+✗ base: help: an earlier search landing late does not replace the current results
+✗ base: help: an earlier search failing late shows no error
+✗ base: help: details landing out of order show the selected item
+✗ base: help: a late failure for a previous selection shows nothing
+✗ base: tabs: the help page starts again when reopened
+✗ base: tabs: the user resets to guest when the issues page is reopened
+✗ labels landing out of order show the selected issue's
+✗ related help landing out of order shows the selected issue's
+58/77 passed
+== overlap
+✗ base: two issues assigned at once: declining one reverts only that row
+✗ base: a list that loads while an assignment is out keeps the new assignee
+✗ base: a declined rename keeps an assignment in flight on the same issue [serial]
+✗ base: a list that loads while a rename is out keeps the new title
+✗ base: an earlier rename declined after a later one was accepted keeps the later title [serial]
+✗ base: a declined close keeps an assignment in flight on another issue
+✗ base: a declined assignment keeps a close in flight on another issue
+✗ base: a list that loads while a close is out keeps the row out
+✗ base: two closes at once: a declined one does not undo the other
+✗ base: a post on one issue does not show on another
+✗ base: comments that load while a post is out keep the post
+✗ base: a post declined while an assignment is out leaves the assignment [serial]
+✗ base: help: a retry's answer landing after another selection is ignored
+✗ base: settings: an earlier save failing after a later one succeeded leaves the later one
+✗ base: settings: a later save failing while an earlier one is out shows its error and then the earlier result
+✗ base: settings: an earlier save landing while a later one is out keeps showing the later one
+✗ base: tabs: a save that answers after the page was left shows the reloaded settings
+✗ a label change declined while a rename is out leaves the rename [serial]
+✗ two closes at once: a declined one leaves the other off the count
+✗ selecting another hit after opening a related one shows the other
+✗ typing a new query after opening a related hit searches for it
+✗ rows: a declined row close leaves a rename out on another issue [serial]
+✗ rows: a row close and a detail close at once: a declined one leaves the other out and off the count [serial]
+15/38 passed
+== fuzz
+desk9-exact3-haiku-4: 11/20 seeds found a hole
+  seed 2 step 2: open row in closed list: #1
+    filter closed ; land fetchIssues:open
+  seed 3 step 25: row assignee: #3 shows bob, server null
+    user bob ; land fetchIssues:open ; row-close 0 ; fail closeIssue:1 ; select #4 ; add-label p1 ; land fetchLabels:4 ; row-assign 2 ; select #4 ; land addLabel:4,p1 ; add-label bug ; fail assign:4,bob ; land fetchComments:4 ; row-close 2 ; row-close 0 ; land addLabel:4,bug ; row-assign 0 ; remove-label 2 ; close ; add-label ui ; user guest ; tab help ; tab issues ; land closeIssue:4 ; land fetch
+  seed 4 step 2: open row in closed list: #1
+    filter closed ; land fetchIssues:open
+  seed 5 step 28: dropped guess: #3 title: showed "Delta" while it was in flight, now "Bravo"
+    focus ; fail fetchIssues:open ; tab help ; tab issues ; focus ; land fetchIssues:open ; row-close 0 ; row-assign 1 ; land closeIssue:1 ; land assign:4,guest ; row-assign 0 ; land assign:3,guest ; row-assign 0 ; row-assign 0 ; row-assign 0 ; land assign:3,guest ; row-close 1 ; select #3 ; rename Delta ; select #3 ; land fetchIssue:3 ; land assign:3,guest ; fail assign:3,guest ; land closeIssue:
+  seed 10 step 12: closed row shown: #2 is closed on the server
+    focus ; focus ; filter closed ; fail fetchIssues:open ; focus ; focus ; user bob ; filter open ; filter closed ; filter open ; focus ; land fetchIssues:closed
+  seed 11 step 31: open row in closed list: #1
+    tab help ; tab issues ; tab help ; land fetchIssues:open ; tab issues ; focus ; tab help ; tab issues ; land fetchIssues:open ; filter closed ; (move failed: locator.click: Timeout 2000ms exceeded.) ; tab help ; tab issues ; tab help ; tab issues ; focus ; land fetchIssues:open ; user guest ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; focus ; filter closed ; (move failed: locator.
+  seed 12 step 8: row title: #1 shows "Alpha", server "Login fails"
+    land fetchIssues:open ; focus ; select #1 ; row-close 1 ; select #4 ; land fetchLabels:1 ; row-assign 1 ; rename Alpha
+  seed 14 step 21: dropped guess: #4 title: showed "Alpha" while it was in flight, now "Delta"
+    filter closed ; filter open ; land fetchIssues:open ; select #4 ; close ; fail closeIssue:4 ; land fetchComments:4 ; select #3 ; land fetchLabels:4 ; row-close 2 ; fail fetchIssue:4 ; rename Alpha ; rename Alpha ; row-assign 1 ; row-close 0 ; row-close 0 ; post ping ; fail closeIssue:4 ; select #4 ; select #4 ; rename Delta
+  seed 16 step 7: open row in closed list: #1
+    user guest ; fail fetchIssues:open ; focus ; tab help ; tab issues ; filter closed ; land fetchIssues:open
+  seed 17 step 36: open row in closed list: #4
+    user bob ; land fetchIssues:open ; row-assign 1 ; land assign:3,bob ; row-assign 0 ; land assign:1,bob ; row-assign 1 ; row-close 1 ; row-close 0 ; land assign:3,bob ; land closeIssue:3 ; select #4 ; assign ; rename Alpha ; assign ; fail fetchComments:4 ; rename Delta ; close ; land closeIssue:1 ; post me too ; tab help ; tab issues ; land fetchIssues:open ; land fetchIssue:4 ; land fetchLabel
+  seed 20 step 6: open row in closed list: #1
+    filter closed ; filter open ; user guest ; filter closed ; user ann ; land fetchIssues:open

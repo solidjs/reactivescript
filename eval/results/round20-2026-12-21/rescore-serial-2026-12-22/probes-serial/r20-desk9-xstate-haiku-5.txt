@@ -1,0 +1,10 @@
+✗ SERIAL assign, rename
+    not serial: writes in the air ["assign:3,ann","renameIssue:3,Crash at boot"]
+✗ SERIAL rename, rename
+    second write never sent: []
+✗ SERIAL assign, assign
+    second write never sent: []
+✗ SERIAL close, close
+    not serial: writes in the air ["closeIssue:3","closeIssue:1"]
+
+0/4 passed
