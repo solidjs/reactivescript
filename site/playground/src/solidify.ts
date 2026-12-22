@@ -319,6 +319,18 @@ function errorClasses(code: string): string {
     const test = cs[1].split(",").map((c) => `${p}() instanceof ${c.trim()}`).join(" || ");
     code = code.slice(0, i) + `<Errored fallback={(${p}) => {\nif (!(${test})) throw ${p}();\nreturn ${fb[2].replace(/\b__err\b/g, p)};\n}}` + code.slice(k);
   }
+  // RG-4e: a component prop applied (`<props.icon />`) is Solid's <Dynamic component={…}>, which swaps it when it changes
+  for (let i = code.indexOf("<__rt.Dyn $c={"); i >= 0; i = code.indexOf("<__rt.Dyn $c={", i + 1)) {
+    const o = i + "<__rt.Dyn $c=".length;
+    let k = close(code, o);
+    const c = code.slice(o + 1, k - 1).trim().replace(/^\(\)\s*=>\s*/, "");
+    const head = `<Dynamic component={${c}}`;
+    code = code.slice(0, i) + head + code.slice(k);
+    for (k = i + head.length; k < code.length && code[k] !== ">"; k++) if (code[k] === "{") k = close(code, k) - 1;
+    const empty = /^>\s*<\/__rt\.Dyn>/.exec(code.slice(k));
+    if (empty) code = code.slice(0, k).trimEnd() + " />" + code.slice(k + empty[0].length);
+  }
+  code = code.replace(/<\/__rt\.Dyn>/g, "</Dynamic>");
   return code.replace(/<\/__rt\.TypedErrored>/g, "</Errored>");
 }
 
@@ -613,6 +625,7 @@ export function solidify(code: string): string {
     code = code.slice(0, wrap.index) + wrap[1].replace(/^\t\t/gm, "") + (one ? `export default ${one[1]};\n` : `export default function Root() {\nreturn ${wrap[2].trim()};\n}\n`);
   }
 
+  const web = /<Dynamic[\s>]/.test(code) ? `import { Dynamic } from "@solidjs/web";\n` : "";
   // a component used with no children is passed none, not an empty list
   code = inCode(code, (part) => part.replace(/\s+children=\{\[\]\}(?=\s*\/?>)/g, ""));
   // a provided value is an accessor, so `use c` alone is what useContext returns
@@ -621,5 +634,5 @@ export function solidify(code: string): string {
   if (/\binstanceof NotReadyError\b/.test(code)) used.add("NotReadyError");
   for (const c of ["Errored", "Loading", "For", "Show", "Repeat"]) if (new RegExp(`<${c}[\\s>]`).test(code)) used.add(c);
   const head = used.size ? `import { ${[...used].sort().join(", ")} } from "solid-js";\n` : "";
-  return head + code;
+  return head + web + code;
 }

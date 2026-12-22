@@ -92,7 +92,7 @@ named.
 | `ARGUMENT_COUNT` (new)            | S   | AC-1f: a call of a declared action with another number of arguments than its parameters | S-check-1 |
 | `ACTION_IN_SETTER` (new)          | S   | W-6: an action called inside a functional write's function | S-check-1 |
 | `MUTATING_METHOD` (new)           | S   | W-1a: `push`, `splice`, `sort`, … on a value reached from a source, an equation, props or a context; W-6: a functional write whose expression body is such a call on its draft (`xs := v => v.push(x)`) | S-check-1 |
-| `UNKNOWN_COMPONENT`, `COMPONENT_AS_VALUE` | S | RG-4a; MO-11a, MO-11c, MO-11f, MO-11g for JS components and factories | S-check-1, S-region-5, S-module-5, S-module-6, S-module-7 |
+| `UNKNOWN_COMPONENT`, `COMPONENT_AS_VALUE` | S | RG-4a, RG-4e; MO-11a, MO-11c, MO-11f, MO-11g for JS components and factories | S-check-1, S-region-5, S-module-5, S-module-6, S-module-7, S-region-9, S-region-10 |
 | `INSTANTIATION_NOT_BOUND`         | S   | E-9 / RG-6 | S-region-6 |
 | `SNAPSHOT_ARGUMENT`               | S   | E-10  | S-region-6 |
 | `SNAPSHOT_INITIALIZER`            | S   | E-4 / DV-6 | S-surface-1 |

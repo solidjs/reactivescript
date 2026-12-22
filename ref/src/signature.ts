@@ -13,7 +13,8 @@
 //   export component Panel(props: { title; children: catches(Error) provides(./theme.rx#theme) }) fails(Error) uses(./theme.rx#theme, loading) shape(roots section; children-at section)
 //
 // A prop field: bare (rendered, discharges nothing), `catches(A | B)` / `catches(*)`, `provides(…)` (children), `unrendered`
-// (only an action reads it), `action save catches(…)` (an action reads it). `uses(loading)` is SV-7b's need for a `loading`
+// (only an action reads it), `action save catches(…)` (an action reads it); `component` first: declared `Component`, a
+// component value the importer passes and this component applies (RG-4e). `uses(loading)` is SV-7b's need for a `loading`
 // above a reader of a client question. `retains(onPick: module, onFocus: ./form.rx#fields)` names the props the component
 // stores where they outlive it (O-3) — in its module's sources, or through a provision above it — so a closure passed for one
 // is checked at the application. Context keys are paths relative to the signature's own module.
@@ -74,6 +75,7 @@ function line(file: string, name: string, x: ExportSig): string {
           if (!(v.p instanceof Set && v.p.size === 0)) parts.push(`provides(${v.p === "all" ? "*" : [...v.p].map(k => relKey(file, k)).join(", ")})`);
         }
         if (v.action) parts.push(`action ${v.action.name} catches(${cls(v.action.f)})`);
+        if (v.component) parts.unshift("component");                                      // RG-4e: a prop declared \`Component\`
         return `${f === "*" ? "...props" : f}${parts.length ? `: ${parts.join(" ")}` : ""}`;
       });
       const own = [...new Set(s.own.map(o => o.cls))];
@@ -151,6 +153,7 @@ export function parseSignature(src: string, file: string): ModSig {
         const a = /\baction\s+([A-Za-z_$][\w$]*)\s+catches\(([^)]*)\)/.exec(spec); if (a) v.action = { f: catchOf(a[2]), name: a[1] };
         const rest = a ? spec.replace(a[0], "") : spec;
         if (/\bunrendered\b/.test(rest)) { v.rendered = false; v.f = "all"; v.p = "all"; }
+        if (/^component\b/.test(rest.trim())) v.component = true;                          // RG-4e
         const c = /\bcatches\(([^)]*)\)/.exec(rest); if (c) v.f = catchOf(c[1]);
         const p = /\bprovides\(([^)]*)\)/.exec(rest); if (p) v.p = p[1].trim() === "*" ? "all" : new Set(p[1].split(",").map(k => absKey(file, k.trim())).filter(Boolean));
         sig.props[fname] = v;

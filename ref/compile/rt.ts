@@ -7,7 +7,7 @@
 import { primsSolid } from "./prims-solid.ts";
 import { holds, reportLine } from "./holds.ts";
 import { getObserver } from "@solidjs/signals";
-import { Show, For, Loading, Errored } from "solid-js";
+import { Show, For, Loading, Errored, dynamicComponent } from "solid-js";
 import {
   createSignal, createMemo, createEffect, createRenderEffect, createRoot, createOptimistic, createOptimisticStore, createStore, createProjection, createDeferred,
   flush, untrack, latest, isPending, action, refresh, affects, until, onSettled, onFlush, NotReadyError, createContext, getContext, setContext, getOwner, runWithOwner, $PROXY, $RECORD, createErrorBoundary, omit,
@@ -149,6 +149,8 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
     log, flights, lastKey, asyncError: null as unknown,
     frame: () => { const b = serialize(app.body); return b.trim() ? `${serialize(app.root)} » ${b}` : serialize(app.root); },   // the page, then its portals (RG-8)
     get Portal() { return portalOf ??= makePortal(R as never, app.body); },
+    /** RG-4e: \`<props.icon />\`, a component the caller passed, applied here (Solid's \`dynamicComponent\`). */
+    Dyn: (p: { $c: () => unknown }) => R.createComponent(dynamicComponent(() => p.$c() as never) as never, omit(p, "$c" as never) as never),
     mount(view: () => unknown) { return R.render(view as never, app.root); },
 
     // the prelude: what `import pure { … } from "./prelude"` and the built-in names refer to

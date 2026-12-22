@@ -144,6 +144,27 @@ A component is a function from a props value to a region whose tail is a view.
   nothing else. To expose a value upward, the caller passes a handler (or an
   action) the child calls: a source passed as a prop is read-only in the child
   (O-4). (Solid: `ref` props.)
+- **RG-4e (Component props).** A prop whose declared type is `Component`
+  (`props: { icon: Component }`) takes a component, `<Button icon={Star} />`,
+  and the body applies it as markup: `<props.icon />`, or `<Icon />` where
+  `{ icon: Icon }` destructures it. It is applied, never read, but for one
+  test: an optional one (`icon?: Component`) may be tested for presence in an
+  `if` or `? :` condition (`props.icon`, `!Icon`, `props.icon != null`, joined
+  by `&&`/`||`), which applies nothing, and applying an absent one renders
+  nothing (S-region-10). Any other read of it is `COMPONENT_AS_VALUE`, and applying a prop the type does not declare
+  `Component` is `UNKNOWN_COMPONENT`. Like children (RG-4c) the value is the
+  caller's and the component only decides where it is applied: the checker
+  checks it as applied, with no arguments, at every place the component
+  applies that prop (R-f-5, RG-7b, CN-3d), on every path; a prop never applied
+  checks nothing. A value is a component named with its capital, either side
+  of a `? :` (each side checked), or a component prop of the caller, which is
+  passed on (checked where the last receiver applies it). The attributes and
+  children of `<props.icon …>` are read where it is applied; its content model
+  (SV-7d) is not checked through it, since which component it is is not
+  known there. It lowers to Solid's `dynamicComponent`: when the value
+  changes, the old component is disposed and the new one applied. A JS
+  component's `Component` prop stays MO-11c's. (Taken by default 2026-12-22;
+  S-region-9.)
 
 ### RG-6 Instantiation
 

@@ -378,9 +378,9 @@ export default component App() {
   or imported, and named with a capital as its tag would be, may be the value of a JS component's prop whose declared type
   is `Component` (`<Shell header={Title} />`), or sit anywhere inside the
   record and array literals of a factory's arguments, either side of a
-  `? :` there included (MO-11f, MO-11g). Those are the
-  only places a component is a value (`COMPONENT_AS_VALUE` elsewhere): `.rx`
-  has no way to apply a value, so only JS takes one. The checker checks it
+  `? :` there included (MO-11f, MO-11g). An `.rx` component's `Component`
+  prop takes one too (RG-4e). Those are the only places a component is a
+  value (`COMPONENT_AS_VALUE` elsewhere). For JS, the checker checks it
   as applied there, with no arguments, among the children of the
   application (for a factory, of every application of the component it made):
   what escapes it (R-f-5), the provisions it uses (RG-7b), a first load it
@@ -582,9 +582,9 @@ Vite with `@solidjs/router` 2.0.0-next.44 and driven in Chromium
      fn's rejections do (MO-8a), and `fails()` declares none (taken by
      default 2026-12-22; it was none, after CN-6b). A factory's component
      follows it, with `: Component fails(…)` on the factory.
-   - A component is a value only on a `Component` prop of a JS component or
-     inside a factory's argument literals; an `.rx` component cannot take
-     one (it would need a form to apply a value).
+   - A component is a value only on a `Component` prop (of a JS component,
+     or of an `.rx` one, which applies it as `<props.icon />`: RG-4e, taken
+     by default 2026-12-22) or inside a factory's argument literals.
    - A factory's component is applied only in the module that makes it
      (MO-11f). Exporting it would need its summary to carry the escaping
      rows of the components it was given.
