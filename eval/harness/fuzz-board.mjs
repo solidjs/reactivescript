@@ -126,6 +126,8 @@ async function session(browser, url, seed, steps, log, others = false, limit = f
   moment();
   const ui = { page: "board", selected: null, visit: 0 };
   const failedCols = new Set();   // B5: columns whose last answer was a failure, until one lands (a retry re-asks, the error still stands)
+  const heldFailed = new Set();   // B5b (2026-12-22): a failed column that has answered again while other writes are in the air; the
+                                  // detail may keep its error frame until nothing is in the air (that answer can be held with them)
   const writeVisit = new Map();          // write key -> the visit (board or archive) it was made on
   const settledCount = new Map();
   let lateVisit = false;                 // B1
@@ -178,7 +180,7 @@ async function session(browser, url, seed, steps, log, others = false, limit = f
       for (const x of c.rows) if (!x.adding) { if (seen.has(x.id) && !lateVisit && !foreign) note("duplicate card", `#${x.id} shows in ${seen.get(x.id)} and ${col}`); seen.set(x.id, col); }
     }
     const busy = (await pending()).length > 0;
-    if (!busy) { heldSel.clear(); heldDeclined.length = 0; heldTwice.length = 0; }
+    if (!busy) { heldSel.clear(); heldDeclined.length = 0; heldTwice.length = 0; heldFailed.clear(); }
     const placeholders = COLS.flatMap(col => (b[col]?.rows ?? []).filter(x => x.adding).map(x => x.title));
     const addsOut = (await pending()).filter(k => k.startsWith("addCard:")).map(k => k.slice(k.indexOf(",") + 1));
     for (const t of new Set(placeholders)) {
@@ -221,13 +223,17 @@ async function session(browser, url, seed, steps, log, others = false, limit = f
         // its retry is out
         // B6 (Ryan, 2026-11-25): for the same reason, while a column's fetch is in the air it may say it is loading
         const loadingCol = /loading/i.test(detail) && (await pending()).some(k => k.startsWith("fetchCards:"));
-        const failed = loadingCol || failedCols.size > 0 || (await Promise.all(COLS.map(cl => exists(`retry-${cl}`)))).some(Boolean);
+        const failed = loadingCol || failedCols.size > 0 || heldFailed.size > 0 || (await Promise.all(COLS.map(cl => exists(`retry-${cl}`)))).some(Boolean);
         const wrongCol = COLS.some(cl => cl !== col && detail.includes(`in ${NAME[cl]}`));
         if (failed ? wrongCol : !detail.includes(`in ${NAME[col]}`)) note("detail column", `#${x.id} shows in ${NAME[col]}, the detail says "${detail.slice(0, 80)}"`);
         if (!detail.includes(`#${x.id} ${x.title}`) && (!failed || detail.includes(`#${x.id} `))) note("two views", `card "${x.text}", detail "${detail.slice(0, 80)}"`);
         const prog = await text("progress"); const m = prog && prog.match(/^(\d+)\/(\d+) done$/);
         const list = await text("checklist");
-        if (m && list && !/loading|error/.test(list) && (Number(m[1]) !== x.done || Number(m[2]) !== x.total)) note("count", `card "${x.text}", progress "${prog}"`);
+        // B5c (2026-12-22): while busy, a detail showing its error frame instead of a heading names no card, so a checklist
+        // under it may still be a held earlier selection's (B3) or a card an archive deselected; its count is checked once the
+        // detail names the card or nothing is in the air
+        const unnamed = busy && failed && !detail.includes(`#${x.id} `);
+        if (m && list && !unnamed && !/loading|error/.test(list) && (Number(m[1]) !== x.done || Number(m[2]) !== x.total)) note("count", `card "${x.text}", progress "${prog}"`);
       }
     }
     if (!settled || lateVisit || !COLS.every(col => b[col])) return;
@@ -272,7 +278,7 @@ async function session(browser, url, seed, steps, log, others = false, limit = f
     if (!a.fail && name === "toggleItem") heldTwice.push(key);                              // B4
     writeVisit.delete(key);
     trail.push(`${a.fail ? "fail" : "land"} ${key}`);
-    { const fc = key.match(/^fetchCards:(\w+)$/)?.[1]; if (fc) { if (a.fail) failedCols.add(fc); else failedCols.delete(fc); } }
+    { const fc = key.match(/^fetchCards:(\w+)$/)?.[1]; if (fc) { if (a.fail) failedCols.add(fc); else if (failedCols.delete(fc) && (await pending()).length) heldFailed.add(fc); } }
     await page.evaluate(([k, a]) => a.fail ? globalThis.__flights.fail(k, a.full ? "Doing is full" : "declined") : globalThis.__flights.land(k, a.value), [key, a]);
     await settle();
   }
