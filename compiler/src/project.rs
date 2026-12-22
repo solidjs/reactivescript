@@ -243,11 +243,12 @@ fn declaration_file(decls: &[JsDecl]) -> String {
                 let fs: Vec<String> = props.iter().map(|p| format!("{}{}: {};", p.name, if p.optional { "?" } else { "" }, p.ty.as_deref().unwrap_or("any"))).collect();
                 format!("export declare function {name}(props: {{ {} }}): View;", fs.join(" "))
             }
-            JsDecl::Type { text, .. } => format!("export {text}"),
+            // MO-11g: `inside` is a word of .rx's, not TypeScript's
+            JsDecl::Type { text, .. } => format!("export {}", crate::parse::erase_inside(text)),
             JsDecl::Error { name, .. } => format!("export declare class {name}$ extends Error {{}}\nexport declare const {name}: (message?: string) => {name}$;\nexport type {name} = {name}$;"),
             JsDecl::Fn { name, params, ptypes, ret, .. } => {
                 let ps = params.iter().enumerate().map(|(i, n)| match ptypes.get(i).and_then(|t| t.as_ref()) {
-                    Some(t) => format!("{n}: {t}"),
+                    Some(t) => format!("{n}: {}", crate::parse::erase_inside(t)),
                     None => n.clone(),
                 });
                 format!("export declare function {name}({}): {};", ps.collect::<Vec<_>>().join(", "), ret.as_deref().unwrap_or("any"))

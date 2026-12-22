@@ -5,7 +5,7 @@
 import type { Decl, Expr, Markup, Program, Stmt } from "./ast.ts";
 import type { Diagnostic } from "./errors.ts";
 import type { ModuleSet } from "./modules.ts";
-import type { JsDecl, Shape } from "./parse.ts";
+import { readType, typeAliases, type JsDecl, type Shape, type TypeNode } from "./parse.ts";
 import { misnested, misnestedInside, P_CLOSERS, P_SCOPE, EMPTY_SHAPE, type Shape } from "./content.ts";
 import { ModelBuilder, type Model, type RegionKind, type CompKind } from "./model.ts";
 import { stmtAwait, actionWaits, inferredAction, runFindings, scalarType, triggerText, type Callee, type RunOpts } from "./infer.ts";
@@ -43,6 +43,8 @@ const escP = (chain: Step[], name: string) => !chain.some(s => s.p && (s.p === "
  *  what it discharges on every path from its reads (`f`, `p`), and what an action reading it catches. */
 export type CompSig = { own: { cls: string; what: string; at?: string }[]; requires: string[]; props: Record<string, { f: Catch; p: Catch; rendered: boolean; action?: { f: Catch; name: string }; component?: boolean }>; shape?: Shape; stored?: Record<string, string[]> };   // shape: SV-7d; stored: O-3, a prop the component stores where it outlives it ("module", or a provision's key)
 const noFails = (): Fails => ({ cls: new Set(), props: [] });
+/** MO-11f/g: the components a factory was given, as they render: a component and what renders inside it, or a `? :`. */
+type VTree = { tag: string; kids: VTree[] } | { t: VTree[]; f: VTree[] };
 /** A context key (`file#name`, `@n` for one declared in a block) → its name. */
 export const keyName = (k: string) => k.split("#").pop()!.replace(/@\d+$/, "");
 const addF = (a: Fails, b: Fails) => { for (const x of b.cls) a.cls.add(x); a.props.push(...b.props); return a; };
@@ -101,7 +103,8 @@ type Sym = {
   serverRejects?: () => Set<string>;   // SF-6b: what a call's promise rejects with — its body's failures, and Error (transit)
   foreign?: Shape;                     // MO-10: a declared JS primitive (a fn) or an instance of one (an equation): what its result is
   reader?: boolean;                    // MO-10d: bound from a foreign accessor — it may hold, as a question's reader does
-  factory?: { args: Expr[]; env: Env; values?: string[] };   // MO-11f: a component a JS factory made — the call's arguments, and the components in them
+  factory?: { args: Expr[]; env: Env; types: (string | undefined)[]; aliases: Map<string, string>; tree?: VTree[] };   // MO-11f: a component a JS factory made — the call's arguments, their declared types, and the components in them (MO-11g)
+  js?: { ptypes: (string | undefined)[]; aliases: Map<string, string>; fails?: string[] };   // MO-11f/g: a declared JS fn's parameter types, its file's type aliases, and what a component it makes fails with
   noProps?: string;                    // RG-4b: the props of `component C()`, which declares none — C's name: reading them is UNBOUND
   fnDecl?: Extract<Decl, { k: "fn" }>; declEnv?: Env;
   actionDecl?: Extract<Decl, { k: "action" }>;   // an action declared here: a run that calls it walks its body (#116)   // a fn's declaration and the scope it names from (SF-3: what it reaches)   // a context (RG-7): its identity, whether it carries a source, and its declared rows (null: inferred from its provisions)
@@ -672,15 +675,15 @@ class Checker {
       }
       if (d.pure && !x.pure) this.err("IMPORT_ROW_MISMATCH", "MO-8", `${name} is declared io in ${file} (\`export fn\`, not \`export pure fn\`); \`pure\` on the import cannot lower it`);
       if (d.side && x.side !== d.side) this.err("IMPORT_ROW_MISMATCH", "SF-5", `${name} is declared ${x.side ? `\`${x.side}\`` : "for both sides"} in ${file}; \`${d.side}\` on the import cannot restate it`);
-      if (x.instantiates) { this.bind(env, alias, { kind: "fn", name: alias, region: env.region, line: d.line, params: x.params.map((n, i) => ({ name: n, ref: !!x.refs?.[i] })), instantiating: true, foreign: x.shape, rows: () => new Set(), failsT: () => ({ cls: new Set(), props: [] }), rejects: new Set() }); continue; }   // MO-10a: a primitive is an instantiation (RG-6)
+      if (x.instantiates) { this.bind(env, alias, { kind: "fn", name: alias, region: env.region, line: d.line, params: x.params.map((n, i) => ({ name: n, ref: !!x.refs?.[i] })), instantiating: true, foreign: x.shape, js: { ptypes: x.ptypes ?? [], aliases: typeAliases(decls), fails: x.fails }, rows: () => new Set(), failsT: () => ({ cls: new Set(), props: [] }), rejects: new Set() }); continue; }   // MO-10a: a primitive is an instantiation (RG-6)
       this.bind(env, alias, { kind: "import", name: alias, region: env.region, line: d.line, io: !x.pure, rejects: new Set(x.rejects ?? ["Error"]), side: x.side });
     }
   }
   /** MO-10b: an equation bound from a primitive's result, or from a part of it (`[a, b] = f(…)`, `x.k`): a `ref` part is a
    *  reader (it may hold, MO-10d), a function part is io (R-io-3), anything else is a value. */
   private foreignPart(sym: Sym, e: Expr, env: Env) {
-    let shape: Shape | undefined;
-    if (e.k === "call" && e.f.k === "id") { const f = env.lookup(e.f.name); if (f?.kind === "fn" && f.foreign) shape = f.foreign; }
+    let shape: Shape | undefined; let made: Sym | undefined;
+    if (e.k === "call" && e.f.k === "id") { const f = env.lookup(e.f.name); if (f?.kind === "fn" && f.foreign) { shape = f.foreign; made = f; } }
     else if ((e.k === "index" && e.i.k === "lit" && typeof e.i.v === "number") || e.k === "member") {
       const t = e.o.k === "id" ? env.lookup(e.o.name) : undefined; const s = t?.foreign;
       if (s && typeof s === "object") shape = e.k === "index" ? ("items" in s ? s.items[(e.i as { v: number }).v] : undefined) : ("fields" in s ? s.fields.find(f => f[0] === e.p)?.[1] : undefined);
@@ -688,8 +691,9 @@ class Checker {
     if (!shape) return;
     sym.foreign = shape;
     if (shape === "comp" && e.k === "call") {                                              // MO-11f: the bound name is a component
-      const r = this.region(null, "imported", { component: true, name: sym.name }); r.sig = { own: [], requires: [], props: { "*": { f: new Set(), p: new Set(), rendered: true } }, shape: { roots: [], closesP: false, a: false, form: false, childrenAt: [[]] } };   // it renders what it was given where it is applied
-      sym.kind = "comp"; sym.compRegion = r; sym.factory = { args: e.args, env };
+      const js = made?.js; const at = this.opts.file?.split("/").pop();
+      const r = this.region(null, "imported", { component: true, name: sym.name }); r.sig = { own: (js?.fails ?? ["Error"]).map(cls => ({ cls, what: `${sym.name}'s root`, ...(at ? { at } : {}) })), requires: [], props: { "*": { f: new Set(), p: new Set(), rendered: true } }, shape: { roots: [], closesP: false, a: false, form: false, childrenAt: [[]] } };   // it renders what it was given where it is applied; its own body is JS, which may throw (MO-11a)
+      sym.kind = "comp"; sym.compRegion = r; sym.factory = { args: e.args, env, types: js?.ptypes ?? [], aliases: js?.aliases ?? new Map() };
     }
     if (shape === "fn") sym.io = true;
     if (shape === "ref") sym.reader = true;
@@ -818,7 +822,7 @@ class Checker {
       case "eq": {
         const kind = d.deferred ? "deferred" : d.key ? "keyed" : "memo";
         const made = env.vars.get(d.name);
-        if (made?.factory) { this.factoryValues(made); this.readers.push({ region: env.region, e: d.e, env, line: this.line });   /* the call runs once, here: its failures and holds are a reader's */ if (d.exported) this.err("COMPONENT_AS_VALUE", "MO-11f", `${d.name} is a component made by a JS factory: apply it in this module (export the components it takes instead)`); }
+        if (made?.factory) { this.factoryTree(made); this.readers.push({ region: env.region, e: d.e, env, line: this.line });   /* the call runs once, here: its failures and holds are a reader's */ if (d.exported) this.err("COMPONENT_AS_VALUE", "MO-11f", `${d.name} is a component made by a JS factory: apply it in this module (export the components it takes instead)`); }
         if (d.e.k === "call" && d.e.f.k === "id") { const f = env.lookup(d.e.f.name); if (f?.kind === "fn" && f.instantiating) { const call = d.e; this.snapshotArgs(call, f, env); this.comp(kind, env, { name: d.name }, () => { this.model.call(f); call.args.forEach((a, i) => { const value = !!f.params![i] && !f.params![i].ref; if (value) this.model.snap++; this.expr(a, env, reactive); if (value) this.model.snap--; }); }); this.rowCheck(d.name, d.type, env); return; } }   // E-10: a value parameter's argument is a snapshot
         this.comp(kind, env, { name: d.name }, () => this.expr(d.e, env, reactive)); this.rowCheck(d.name, d.type, env); return;
       }
@@ -1276,7 +1280,7 @@ class Checker {
               const kids = this.region(env.region, "children", { provParent: s.compRegion!, name: m.tag });              // RG-4c: children are named by the caller, owned where the component reads them
               kids.kids = { comp: s.compRegion!, site: env.region };
               this.markup([...m.children, ...values.values()], new Env(env, kids));
-              if (s.factory && !this.expanding.markup.has(s)) { this.expanding.markup.add(s); this.markup(this.applied(this.factoryValues(s), m.line), new Env(s.factory.env, kids)); this.expanding.markup.delete(s); }   // MO-11f: named where the factory was called
+              if (s.factory && !this.expanding.markup.has(s)) { this.expanding.markup.add(s); this.markup(this.factoryMarkup(s, m.line), new Env(s.factory.env, kids)); this.expanding.markup.delete(s); }   // MO-11f: named where the factory was called
             } else this.markup(m.children, env);
             break;
           }
@@ -1339,18 +1343,39 @@ class Checker {
   /** MO-11f: the factories being expanded, per walk (a factory may be given itself; C-1 reports that cycle). */
   private expanding = { markup: new Set<Sym>(), content: new Set<Sym>(), shape: new Set<Sym>() };
 
-  /** MO-11f: the components in a factory call's arguments — anywhere inside its record and array literals. */
+  /** MO-11f: the components in a factory call's arguments — anywhere inside its record and array literals, and either side
+   *  of a `? :` (MO-11g). A record field declared `inside f` puts its components among the children of the record's `f`
+   *  (`{ component: Layout, children: [{ component: Home }] }` is `<Layout><Home /></Layout>`); a record with no `f` passes
+   *  them through to the nearest one that has it. */
   private valueIds = new Set<Expr>();
-  private factoryValues(s: Sym): string[] {
-    const f = s.factory!; if (f.values) return f.values;
-    const out: string[] = [];
-    const walk = (e: Expr) => {
-      if (e.k === "id" && /^[A-Z]/.test(e.name) && f.env.lookup(e.name)?.kind === "comp") { this.valueIds.add(e); out.push(e.name); }   // a value is applied by its tag, so it is capitalised as one
-      else if (e.k === "rec") { for (const x of e.fields) if (!("spread" in x)) walk(x.v); }
-      else if (e.k === "arr") { for (const x of e.items) if (x.k !== "spread") walk(x); }
+  private factoryTree(s: Sym): VTree[] {
+    const f = s.factory!; if (f.tree) return f.tree;
+    const read = (t?: string): TypeNode => readType(t, f.aliases);
+    const wrap = (outer: VTree[], kids: VTree[]): VTree[] => outer.length ? outer.map(o => "tag" in o ? { tag: o.tag, kids: [...o.kids, ...kids] } : { t: wrap(o.t, kids), f: wrap(o.f, kids) }) : kids;
+    const walk = (e: Expr, t: TypeNode): VTree[] => {
+      if (e.k === "id") { if (/^[A-Z]/.test(e.name) && f.env.lookup(e.name)?.kind === "comp") { this.valueIds.add(e); return [{ tag: e.name, kids: [] }]; } return []; }   // a value is applied by its tag, so it is capitalised as one
+      if (e.k === "if") { const a = walk(e.t, t), b = walk(e.f, t); return a.length || b.length ? [{ t: a, f: b }] : []; }
+      if (e.k === "arr") { const it = read(t && "arr" in t ? t.arr : undefined); return e.items.flatMap(x => x.k === "spread" ? [] : walk(x, it)); }
+      if (e.k !== "rec") return [];
+      const rec = t && "rec" in t ? t.rec : undefined;
+      const keys = new Set(e.fields.flatMap(x => "key" in x ? [x.key] : []));
+      const nest = [...rec ?? []].find(([k, x]) => x.inside && keys.has(k) && keys.has(x.inside));   // [children field, its holder]
+      const out: VTree[] = []; let kids: VTree[] = [];
+      for (const x of e.fields) if ("key" in x && x.key === nest?.[0]) kids = walk(x.v, read(rec!.get(x.key)!.t));
+      for (const x of e.fields) {
+        if (!("key" in x) || x.key === nest?.[0]) continue;
+        const v = walk(x.v, read(rec?.get(x.key)?.t));
+        out.push(...(x.key === nest?.[1].inside ? wrap(v, kids) : v));
+      }
+      return out;
     };
-    f.args.forEach(walk);
-    return f.values = out;
+    return f.tree = f.args.flatMap((a, i) => walk(a, read(f.types[i])));
+  }
+  /** MO-11f: what a factory was given, as markup the checks walk: each component applied with no arguments, a route's
+   *  children inside it, and both sides of a `? :` (each is checked; MO-11g). */
+  private factoryMarkup(s: Sym, line?: number): Markup[] {
+    const go = (ts: VTree[]): Markup[] => ts.flatMap(x => "tag" in x ? [{ k: "el", tag: x.tag, attrs: [], children: go(x.kids), line } as Markup] : [...go(x.t), ...go(x.f)]);
+    return go(this.factoryTree(s));
   }
 
   // ---- SV-7d: the content model across templates ----
@@ -1375,7 +1400,7 @@ class Checker {
             for (const ch of S.childrenAt) {                                               // the caller's children, where that component puts them
               const sc = scoped || ch.some(t => P_SCOPE.has(t));
               walk([...m.children, ...this.componentValues(m, env).values()], [...anc, ...ch], sc, env);
-              if (s.factory && !this.expanding.shape.has(s)) { this.expanding.shape.add(s); walk(this.applied(this.factoryValues(s), m.line), [...anc, ...ch], sc, s.factory.env); this.expanding.shape.delete(s); }
+              if (s.factory && !this.expanding.shape.has(s)) { this.expanding.shape.add(s); walk(this.factoryMarkup(s, m.line), [...anc, ...ch], sc, s.factory.env); this.expanding.shape.delete(s); }
             }
             break;
           }
@@ -1408,7 +1433,7 @@ class Checker {
             report(`<${m.tag}>`, misnestedInside(anc, S));
             for (const ch of S.childrenAt) {
               this.contentCheck([...m.children, ...this.componentValues(m, env).values()], env, [...anc, ...ch]);
-              if (s.factory && !this.expanding.content.has(s)) { this.expanding.content.add(s); this.contentCheck(this.applied(this.factoryValues(s), m.line), s.factory.env, [...anc, ...ch]); this.expanding.content.delete(s); }
+              if (s.factory && !this.expanding.content.has(s)) { this.expanding.content.add(s); this.contentCheck(this.factoryMarkup(s, m.line), s.factory.env, [...anc, ...ch]); this.expanding.content.delete(s); }
             }
             break;
           }

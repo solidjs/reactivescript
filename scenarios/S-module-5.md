@@ -15,7 +15,7 @@ Rules: MO-11a, MO-11b, MO-11c, DV-24, MO-10c, R-f-5, RG-7b, SV-7d, RG-4a, TY-4b.
 export component Shell(props: {
   header?: Component      // a field per line, as in TypeScript
   children?: View
-}) shape(roots div; closes-p; children-at div)
+}) fails() shape(roots div; closes-p; children-at div)
 export component Link(props: { href: string; children?: View }) shape(roots a; a; children-at a)
 export component Divider(props: { mark: "," | ";" | "}"; pages?: Component[] })
 export pure fn pageList(): Component[]
@@ -31,7 +31,9 @@ export component Swatch() {
 ```
 
 `Shell` renders the component it is given as `header`, then its children,
-in a `<div>`; `Link` renders an `<a>` around its children (MO-11a).
+in a `<div>`, and throws nothing itself (`fails()`); `Link` renders an `<a>`
+around its children, and declares no `fails(…)`, so it may throw `Error`, as
+any JS may (MO-11a).
 
 ## Program
 
@@ -77,6 +79,18 @@ export default component App() {
 
 What a component value lets out is checked above the application it is
 passed to, on every path, whether or not the library renders it (MO-11c).
+`Shell` itself fails with nothing, so `Title` is what escapes.
+
+```rx
+-- reject: UNHANDLED_FAILURE
+import { Link } from "@demo/ui"
+export default component App() {
+  <Link href="/">home</Link>
+}
+```
+
+A JS component that declares no `fails(…)` can fail with `Error` (MO-11a):
+one `errored` above it, at the top of the app, discharges it.
 
 ```rx
 -- reject: COMPONENT_AS_VALUE

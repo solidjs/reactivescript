@@ -1,6 +1,6 @@
 # S-module-6 — a router: a component factory, its route table, its hooks, and per-route data
 
-Rules: MO-11d, MO-11e, MO-11f, DV-24, MO-10a, MO-10b, MO-10c, R-f-5, RG-7b, R-io-3.
+Rules: MO-11d, MO-11e, MO-11f, MO-11g, DV-24, MO-10a, MO-10b, MO-10c, R-f-5, RG-7b, R-io-3.
 
 ## Modules
 
@@ -13,8 +13,8 @@ Rules: MO-11d, MO-11e, MO-11f, DV-24, MO-10a, MO-10b, MO-10c, R-f-5, RG-7b, R-io
 -- module: ./node_modules/@solidjs/router/dist/index.d.rx
 // what @solidjs/router 2.0 would ship beside dist/index.jsx (MO-10c); an app without it re-exports the router from a local module
 export type Params = Record<string, string>
-export type RouteDefinition = { path?: string; component?: any; children?: RouteDefinition[] }
-export pure fn createRouter(config: { routes: RouteDefinition[] }): Component
+export type RouteDefinition = { path?: string; component?: any; children?: RouteDefinition[] inside component }
+export pure fn createRouter(config: { routes: RouteDefinition[] }): Component fails()
 export pure fn useParams(): Params instantiates
 export pure fn useNavigate(): (to: string) => void instantiates
 ```
@@ -29,8 +29,10 @@ export component Swatch() {
 
 `createRouter` hands back a component, so its call is an instantiation
 (MO-10a, inferred from the `Component` result) and the name it is bound to
-is applied as a component (MO-11f). Links are plain `<a href>`: the router
-handles their clicks.
+is applied as a component (MO-11f). A route's `children` render inside its
+`component` (MO-11g), and the router's own code throws nothing an app should
+catch, so its package says `fails()` (MO-11a). Links are plain `<a href>`:
+the router handles their clicks.
 
 ## Program
 
@@ -64,8 +66,9 @@ export default component App() {
 ```
 
 Accepted. The route table names `Layout`, `Home` and `Person` as values:
-each is checked as applied among the children of `<Router />`, so the
-`errored` above it discharges `Person`'s `Error` (MO-11f, R-f-5). `params`
+`Layout` is checked as applied among the children of `<Router />`, and
+`Home` and `Person` among `Layout`'s children (MO-11g), so the `errored`
+above the router discharges `Person`'s `Error` (MO-11f, R-f-5). `params`
 is the router's store, read as a value whose fields track (MO-11d), and
 `person` is asked again when `params.id` changes (MO-11e). `navigate` is io,
 called from an action. The runners that execute have no router to run; the
@@ -99,15 +102,15 @@ component Layout(props) {
   provide theme = "dark"
   <main>{props.children}</main>
 }
-Router = createRouter({ routes: [{ path: "/", component: Layout, children: [{ path: "/", component: Swatch }] }] })
+Router = createRouter({ routes: [{ path: "/", component: Layout }, { path: "/swatch", component: Swatch }] })
 export default component App() {
   <Router />
 }
 ```
 
-DV-24: the router renders `Swatch` inside `Layout`, where `theme` is
-provided, but the checker does not know that: both are checked as children
-of `<Router />`. Providing `theme` above `<Router />` is accepted.
+`Swatch` is a sibling route of `Layout`, not one of its `children`, so
+nothing above it provides `theme`. As a child route it is accepted
+(S-module-7).
 
 ```rx
 -- reject: COMPONENT_AS_VALUE

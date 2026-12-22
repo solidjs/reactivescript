@@ -2,6 +2,7 @@
 //! tree, and fails with the same messages, as the reference; `ref/crate.ts` diffs the two on every scenario program.
 
 use crate::ast::*;
+use indexmap::IndexMap;
 use regex::Regex;
 use std::collections::HashSet;
 use std::sync::LazyLock;
@@ -39,6 +40,7 @@ re!(SERVER_FN_EXPR, r"^server\s+fn\s*\(");
 re!(NUMBER, r"^\d[\d_]*(\.\d+)?");
 re!(REJECTS, r"(^|[^A-Za-z0-9_])rejects\(");
 re!(LINE_COMMENT, r"//.*$");
+re!(FAILS_WORD, r"(^|[^A-Za-z0-9_])fails\(");
 
 static KEYWORDS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
     [
@@ -487,7 +489,8 @@ fn shape_of(t: &str) -> Shape {
 pub enum JsDecl {
     /// ret: the type text with `ref` taken out (for TY); MO-10: refs (ref parameters), shape (what the result is),
     /// instantiates (written, or inferred from a ref on either side)
-    Fn { name: String, pure: bool, params: Vec<String>, rejects: Option<Vec<String>>, line: usize, side: Option<Side>, ptypes: Vec<Option<String>>, ret: Option<String>, refs: Vec<bool>, shape: Shape, instantiates: bool },
+    /// fails: MO-11f, what the component it hands back fails with (a `Component` result only)
+    Fn { name: String, pure: bool, params: Vec<String>, rejects: Option<Vec<String>>, line: usize, side: Option<Side>, ptypes: Vec<Option<String>>, ret: Option<String>, refs: Vec<bool>, shape: Shape, instantiates: bool, fails: Option<Vec<String>> },
     Error { name: String, line: usize },
     Type { name: String, line: usize, text: String },
     /// MO-11a: a Solid component
@@ -539,6 +542,86 @@ fn is_component_type(t: &str) -> bool {
         }
         None => false,
     }
+}
+/// MO-11a: `fails(A | B)`, `fails(Error)`, or `fails()`: never fails.
+fn parse_fails(c: &mut Cursor) -> R<Vec<String>> {
+    c.expect("(")?;
+    c.ws(true);
+    if c.eat(")") {
+        return Ok(vec![]);
+    }
+    let out = parse_classes(c)?.unwrap_or_else(|| vec!["Error".to_string()]);
+    c.ws(true);
+    c.expect(")")?;
+    Ok(out)
+}
+/// MO-11g: an argument type of a factory, read as far as its argument literals need: a record's fields (and the field a
+/// field's components render `inside`), an array's items, an alias by name. Anything else is opaque (`None`).
+#[derive(Debug, Clone)]
+pub enum TypeNode {
+    /// field → (its type, the field it renders inside)
+    Rec(Vec<(String, String, Option<String>)>),
+    Arr(String),
+}
+re!(ARRAY_GENERIC, r"^(?:Readonly)?Array\s*<([\s\S]*)>$");
+re!(REC_FIELD, r"^(?:readonly\s+)?([A-Za-z_$][\w$]*)\??\s*:\s*([\s\S]*?)(?:\s+inside\s+([A-Za-z_$][\w$]*))?$");
+re!(ALIAS_BODY, r"^(?:type|interface)\s+[A-Za-z_$][\w$]*\s*(?:=\s*)?([\s\S]*)$");
+re!(READONLY, r"^readonly\s+");
+pub fn read_type(t: Option<&str>, aliases: &IndexMap<String, String>, seen: &[String]) -> Option<TypeNode> {
+    let t = READONLY.replace(js_trim(t?), "").to_string();
+    let alts: Vec<String> = split_top(&t, "|").into_iter().filter(|x| x != "undefined" && x != "null").collect();
+    if alts.len() != 1 {
+        return None;
+    }
+    let t = alts[0].as_str();
+    if t.starts_with('(') && t.ends_with(')') && t.len() >= 2 {
+        return read_type(Some(&t[1..t.len() - 1]), aliases, seen);
+    }
+    if let Some(x) = t.strip_suffix("[]") {
+        return Some(TypeNode::Arr(x.to_string()));
+    }
+    if let Some(m) = ARRAY_GENERIC.captures(t) {
+        return Some(TypeNode::Arr(m[1].to_string()));
+    }
+    if t.starts_with('{') && t.ends_with('}') && t.len() >= 2 {
+        let mut rec = vec![];
+        for f in split_top(&t[1..t.len() - 1], ",;\n") {
+            if let Some(m) = REC_FIELD.captures(&f) {
+                let name = m[1].to_string();
+                let entry = (name.clone(), m[2].to_string(), m.get(3).map(|x| x.as_str().to_string()));
+                match rec.iter().position(|(n, _, _): &(String, String, Option<String>)| *n == name) {
+                    Some(i) => rec[i] = entry,
+                    None => rec.push(entry),
+                }
+            }
+        }
+        return Some(TypeNode::Rec(rec));
+    }
+    let a = aliases.get(t)?;
+    if seen.iter().any(|x| x == t) {
+        return None;
+    }
+    let mut seen = seen.to_vec();
+    seen.push(t.to_string());
+    read_type(Some(a), aliases, &seen)
+}
+/// MO-11g: a `.d.rx` type alias's body (`type T = …`, `interface T { … }`), by name.
+pub fn type_aliases(decls: &[JsDecl]) -> IndexMap<String, String> {
+    let mut out = IndexMap::new();
+    for d in decls {
+        if let JsDecl::Type { name, text, .. } = d {
+            if let Some(m) = ALIAS_BODY.captures(text) {
+                let b = js_trim(&m[1]);
+                out.insert(name.clone(), b.strip_suffix(';').unwrap_or(b).to_string());
+            }
+        }
+    }
+    out
+}
+re!(INSIDE_WORD, r"\s+inside\s+[A-Za-z_$][\w$]*(\s*(?:[;,}\n]|$))");
+/// MO-11g: a type as TypeScript reads it, `inside` words taken out.
+pub fn erase_inside(t: &str) -> String {
+    INSIDE_WORD.replace_all(t, "$1").to_string()
 }
 /// MO-11a: `component A(props: { href: string; children?: View }) fails(…) shape(…)`.
 fn parse_js_component(c: &mut Cursor, line: usize) -> R<JsDecl> {
@@ -619,16 +702,13 @@ fn parse_js_component(c: &mut Cursor, line: usize) -> R<JsDecl> {
         c.ws(true);
     }
     c.expect(")")?;
-    let mut fails = vec![];
+    let mut fails = vec!["Error".to_string()]; // MO-11a: a JS component's body is JS, which may throw (MO-8a)
     let mut content = None;
     loop {
         c.ws(false);
         if c.keyword("fails") {
             c.ws(false);
-            c.expect("(")?;
-            fails = parse_classes(c)?.unwrap_or_else(|| vec!["Error".to_string()]);
-            c.ws(true);
-            c.expect(")")?;
+            fails = parse_fails(c)?;
             continue;
         }
         if c.keyword("shape") {
@@ -753,10 +833,8 @@ pub fn parse_declarations(src: &str) -> R<Vec<JsDecl>> {
             let t = c.rest().split('\n').next().unwrap_or("").to_string();
             let r1 = REJECTS.find(&t).map(|m| m.end() - "rejects(".len());
             let r2 = INSTANTIATES.find(&t).map(|m| m.start() + if t[m.start()..].starts_with("instantiates") { 0 } else { 1 });
-            let r = match (r1, r2) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, b) => a.or(b),
-            };
+            let r3 = FAILS_WORD.find(&t).map(|m| m.end() - "fails(".len());
+            let r = [r1, r2, r3].into_iter().flatten().min();
             let head = match r {
                 Some(at) => &t[..at],
                 None => &t[..],
@@ -782,10 +860,21 @@ pub fn parse_declarations(src: &str) -> R<Vec<JsDecl>> {
             c.expect(")")?;
         }
         c.ws(false);
+        let mut fails = None;
+        if c.keyword("fails") {
+            if shape != Some(Shape::Comp) {
+                return c.fail("`fails(…)` after a fn's result is its component's (MO-11f): the result is `Component`");
+            }
+            c.ws(false);
+            fails = Some(parse_fails(&mut c)?);
+        }
+        c.ws(false);
         let written = c.keyword("instantiates");
         let instantiates = written || refs.iter().any(|x| *x) || shape.as_ref().is_some_and(|s| s.has_ref() || *s == Shape::Comp); // MO-10a; MO-11f: a component handed back
         let shape = shape.unwrap_or(Shape::Part(Part::Value));
-        out.push(JsDecl::Fn { name, pure, params, rejects, line, side, ptypes, ret, refs, shape, instantiates });
+        // MO-11f: the component it makes fails as a JS component does
+        let fails = if shape == Shape::Comp { Some(fails.unwrap_or_else(|| vec!["Error".to_string()])) } else { None };
+        out.push(JsDecl::Fn { name, pure, params, rejects, line, side, ptypes, ret, refs, shape, instantiates, fails });
     }
 }
 

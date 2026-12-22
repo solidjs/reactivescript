@@ -79,11 +79,12 @@ What the compiler catches:
 ## Components and routers
 
 A Solid component from JS is declared the same way, with its props as TypeScript types. A function that hands back a
-component (a router's `createRouter`) is declared with `Component` as its result:
+component (a router's `createRouter`) is declared with `Component` as its result. `inside component` on a route's
+`children` says that they render inside that route's `component`, as its `props.children`:
 
 ```rx
 // router.d.rx, beside router.js: export { createRouter, useParams, useNavigate } from "@solidjs/router"
-export type RouteDefinition = { path?: string; component?: Component; children?: RouteDefinition[] }
+export type RouteDefinition = { path?: string; component?: Component; children?: RouteDefinition[] inside component }
 export pure fn createRouter(config: { routes: RouteDefinition[] }): Component
 export pure fn useParams(): Record<string, string> instantiates
 export pure fn useNavigate(): (to: string) => void instantiates
@@ -102,11 +103,15 @@ component User() {
   user = await fetchUser(params.id)    // asked again when the param changes
   loading fallback { <p>Loading…</p> } { <h1>{user.name}</h1> }
 }
-Router = createRouter({ routes: [{ path: "/", component: Home }, { path: "/users/:id", component: User }] })
+component Layout(props) {
+  <nav><a href="/">Home</a> <a href="/users/1">Ada</a></nav>   // plain links: the router handles their clicks
+  errored fallback(e) { <p>{e.message}</p> } { <main>{props.children}</main> }
+}
+Router = createRouter({ routes: [{ path: "/", component: Layout, children: [
+  { path: "/", component: Home }, { path: "/users/:id", component: User }] }] })
 
 export default component App() {
-  errored fallback(e) { <p>{e.message}</p> } {
-    <nav><a href="/">Home</a> <a href="/users/1">Ada</a></nav>   // plain links: the router handles their clicks
+  errored fallback(e) { <p>Something went wrong</p> } {   // the router is JS: it may throw
     <Router />
   }
 }
@@ -114,10 +119,17 @@ export default component App() {
 
 - **A component is a value only where JS takes one:** in a factory's arguments (`component: Home`), or on a JS
   component's prop typed `Component` (`<Shell header={Title} />`). Anywhere else it is `COMPONENT_AS_VALUE`.
-- **Each component you hand over is checked as if it were applied there:** its failures need an `errored` above
-  `<Router />` (or inside the page), the contexts it uses need a `provide` above `<Router />`, and in a client-only
-  app its first load needs a `loading` above it. A `provide` or `errored` inside a layout route is not counted for
-  the routes it wraps; put it above `<Router />`.
+- **Each component you hand over is checked as if it were applied there:** a route at the top of the table as a child
+  of `<Router />`, and a child route inside its parent's `component`. Its failures need an `errored` above it, the
+  contexts it uses need a `provide` above it, and in a client-only app its first load needs a `loading` above it: in
+  the page, in a layout route, or above `<Router />`. A route with no `component` adds nothing: its children belong to
+  the nearest route above that has one.
+- **A `? :` in the table is checked both ways.** `component: wide ? Wide : Narrow`, or `routes: signedIn ? [...] :
+  [...]`: every page has to work under either side. A layout that only one side applies cannot provide what a page
+  needs, unless the context has a default. The table is built once, so read a source in it with `peek(…)`.
+- **A JS component can fail.** Unless its declaration says what it fails with, `fails(NotFound)`, or that it never
+  does, `fails()`, its own code may throw `Error`, as any JS function may. So may a router a factory makes (write
+  `: Component fails()` on the factory when it cannot). One `errored` at the top of the app takes them all.
 - **Apply the router in the module that makes it.** `export Router = createRouter(…)` is refused: export the pages
   and make the router where you use it.
 - **A JS import you apply must be declared.** Without `export component X(…)` in its `.d.rx`, `<X />` is

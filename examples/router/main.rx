@@ -5,5 +5,7 @@ import { Layout, Home, Person } from "./pages.rx"
 Router = createRouter({ routes: [{ path: "/", component: Layout, children: [{ path: "/", component: Home }, { path: "/people/:id", component: Person }] }] })
 
 export default component App() {
-  <Router />
+  errored fallback(e) { <p class="failed">Something went wrong: {e.message}</p> } {   // the router is JS, which may throw (MO-11a)
+    <Router />
+  }
 }

@@ -8,7 +8,7 @@
 import type { Decl, Expr, Markup, Program, Stmt, Target } from "../src/ast.ts";
 import { transform } from "@solidjs/compiler";
 import type { ModuleSet } from "../src/modules.ts";
-import type { JsDecl } from "../src/parse.ts";
+import { eraseInside, type JsDecl } from "../src/parse.ts";
 import type { ModSig } from "../src/check.ts";
 
 const ROW_WORDS = /^((?:io|pending|lane|fails\([^)]*\))\s+)+/;
@@ -112,10 +112,10 @@ function declarationFile(decls: JsDecl[]): string {
   const own = new Set(decls.filter(d => d.kind === "type").map(d => d.name));
   const head = decls.some(d => d.kind === "comp" || (d.kind === "fn" && d.shape === "comp")) ? [...own.has("View") ? [] : ["type View = import(\"@solidjs/web/jsx-runtime\").JSX.Element;"], ...own.has("Component") ? [] : ["type Component<P = any> = (props: P) => View;"]] : [];   // MO-11a: a field's types
   return [...head, ...decls.map(d => {
-    if (d.kind === "type") return `export ${d.text ?? `type ${d.name} = any`}`;
+    if (d.kind === "type") return `export ${d.text ? eraseInside(d.text) : `type ${d.name} = any`}`;   // MO-11g: \`inside\` is a word of .rx's, not TypeScript's
     if (d.kind === "comp") return `export declare function ${d.name}(props: { ${d.props.map(p => `${p.name}${p.optional ? "?" : ""}: ${p.type ?? "any"};`).join(" ")} }): View;`;
     if (d.kind === "error") return `export declare class ${d.name}$ extends Error {}\nexport declare const ${d.name}: (message?: string) => ${d.name}$;\nexport type ${d.name} = ${d.name}$;`;
-    const ps = d.params.map((n, i) => `${n}${d.ptypes?.[i] ? `: ${d.ptypes[i]}` : ""}`).join(", ");
+    const ps = d.params.map((n, i) => `${n}${d.ptypes?.[i] ? `: ${eraseInside(d.ptypes[i]!)}` : ""}`).join(", ");
     return `export declare function ${d.name}(${ps}): ${d.ret ?? "any"};`;
   })].join("\n") + "\n";
 }

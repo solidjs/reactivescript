@@ -134,7 +134,7 @@ export function parseProgram(src: string): Program {
 /** MO-8: a declaration file (`api.d.rx`) for a JS module — what each export is, in rows: `export pure fn f(a) rejects(A | B)`,
  *  `export fn g(a)` (io: dirty is the default, R-io-4), `export error NotFound` (a JS class that is an error class), `export type T`. */
 export type JsDecl =
-  | { kind: "fn"; name: string; pure: boolean; params: string[]; rejects?: string[]; line: number; side?: "server" | "client"; ptypes?: (string | undefined)[]; ret?: string; refs?: boolean[]; shape?: Shape; instantiates?: boolean }   // side: 12 SF-5; types: text, for TY (types/), `ref` taken out; MO-10: refs (ref parameters), shape (what its result is), instantiates (written, or inferred from a ref)
+  | { kind: "fn"; name: string; pure: boolean; params: string[]; rejects?: string[]; line: number; side?: "server" | "client"; ptypes?: (string | undefined)[]; ret?: string; refs?: boolean[]; shape?: Shape; instantiates?: boolean; fails?: string[] }   // side: 12 SF-5; types: text, for TY (types/), `ref` taken out; MO-10: refs (ref parameters), shape (what its result is), instantiates (written, or inferred from a ref)
   | { kind: "error"; name: string; line: number }
   | { kind: "type"; name: string; line: number; text?: string }
   | { kind: "comp"; name: string; line: number; props: JsProp[]; fails: string[]; content?: ContentShape };   // MO-11a: a Solid component
@@ -159,12 +159,14 @@ export function parseDeclarations(src: string): JsDecl[] {
     while (!c.startsWith(")")) { const r = c.keyword("ref"); if (r) c.ws(); refs.push(r); params.push(c.ident() ?? c.fail("param")); c.ws(false); ptypes.push(c.peek() === ":" ? (c.i++, c.ws(), parseType(c, false, true)) : undefined); c.ws(); if (!c.eat(",")) break; c.ws(); }   // MO-10a: a ref parameter takes an accessor
     c.expect(")");
     const save = c.i; c.ws(false); let ret: string | undefined; let shape: Shape | undefined;
-    if (c.peek() === ":" ) { c.i++; c.ws(); const t = c.src.slice(c.i).split("\n")[0]; const r = /\brejects\(|\binstantiates\b/.exec(t); const raw = (r ? t.slice(0, r.index) : t).replace(/\/\/.*$/, "").trim(); shape = raw ? shapeOf(raw) : undefined; ret = raw.replace(/\bref\s+/g, "") || undefined; c.i += r ? r.index : t.length; } else c.i = save;   // MO-10b: `ref T` is an accessor, read as T
+    if (c.peek() === ":" ) { c.i++; c.ws(); const t = c.src.slice(c.i).split("\n")[0]; const r = /\brejects\(|\binstantiates\b|\bfails\(/.exec(t); const raw = (r ? t.slice(0, r.index) : t).replace(/\/\/.*$/, "").trim(); shape = raw ? shapeOf(raw) : undefined; ret = raw.replace(/\bref\s+/g, "") || undefined; c.i += r ? r.index : t.length; } else c.i = save;   // MO-10b: `ref T` is an accessor, read as T
     c.ws(false); let rejects: string[] | undefined;
     if (c.keyword("rejects")) { c.ws(); c.expect("("); rejects = parseClasses(c) ?? ["Error"]; c.ws(); c.expect(")"); }
+    c.ws(false); let fails: string[] | undefined;
+    if (c.keyword("fails")) { if (shape !== "comp") c.fail("`fails(…)` after a fn's result is its component's (MO-11f): the result is `Component`"); c.ws(false); fails = parseFails(c); }
     c.ws(false); const written = c.keyword("instantiates");
     const instantiates = written || refs.some(x => x) || shapeHasRef(shape) || shape === "comp";   // MO-10a: inferred from a ref on either side; MO-11f: a component handed back
-    out.push({ kind: "fn", name, pure, params, rejects, line, ptypes, ret, ...(side ? { side } : {}), ...(instantiates ? { refs, shape: shape ?? "value", instantiates } : {}) });
+    out.push({ kind: "fn", name, pure, params, rejects, line, ptypes, ret, ...(side ? { side } : {}), ...(instantiates ? { refs, shape: shape ?? "value", instantiates } : {}), ...(shape === "comp" ? { fails: fails ?? ["Error"] } : {}) });   // MO-11f: the component it makes fails as a JS component does
   }
 }
 
@@ -201,15 +203,51 @@ function parseJsComponent(c: Cursor, line: number): JsDecl {
     c.ws();
   }
   c.expect(")");
-  let fails: string[] = []; let content: ContentShape | undefined;
+  let fails: string[] = ["Error"]; let content: ContentShape | undefined;   // MO-11a: a JS component's body is JS, which may throw (MO-8a)
   for (;;) {
     c.ws(false);
-    if (c.keyword("fails")) { c.ws(false); c.expect("("); fails = parseClasses(c) ?? ["Error"]; c.ws(); c.expect(")"); continue; }
+    if (c.keyword("fails")) { c.ws(false); fails = parseFails(c); continue; }
     if (c.keyword("shape")) { c.ws(false); c.expect("("); const t0 = c.i; while (!c.eof() && c.peek() !== ")") c.i++; const t = c.src.slice(t0, c.i); c.expect(")"); try { content = contentShapeOf(t); } catch (e) { c.fail((e as Error).message); } continue; }
     break;
   }
   return { kind: "comp", name, line, props, fails, ...(content ? { content } : {}) };
 }
+
+/** MO-11a: `fails(A | B)`, `fails(Error)`, or `fails()`: never fails. */
+function parseFails(c: Cursor): string[] { c.expect("("); c.ws(); if (c.eat(")")) return []; const out = parseClasses(c) ?? ["Error"]; c.ws(); c.expect(")"); return out; }
+
+/** MO-11g: an argument type of a factory, read as far as its argument literals need: a record's fields (and the field a
+ *  field's components render `inside`), an array's items, an alias by name. Anything else is opaque (null). */
+export type TypeNode = { rec: Map<string, { t: string; inside?: string }> } | { arr: string } | null;
+export function readType(t: string | undefined, aliases: Map<string, string>, seen: string[] = []): TypeNode {
+  if (!t) return null;
+  t = t.trim().replace(/^readonly\s+/, "");
+  const alts = splitTop(t, "|").filter(x => x !== "undefined" && x !== "null");
+  if (alts.length !== 1) return null;
+  t = alts[0];
+  if (t.startsWith("(") && t.endsWith(")")) return readType(t.slice(1, -1), aliases, seen);
+  if (t.endsWith("[]")) return { arr: t.slice(0, -2) };
+  const g = /^(?:Readonly)?Array\s*<([\s\S]*)>$/.exec(t); if (g) return { arr: g[1] };
+  if (t.startsWith("{") && t.endsWith("}")) {
+    const rec = new Map<string, { t: string; inside?: string }>();
+    for (const f of splitTop(t.slice(1, -1), ",;\n")) {
+      const m = /^(?:readonly\s+)?([A-Za-z_$][\w$]*)\??\s*:\s*([\s\S]*?)(?:\s+inside\s+([A-Za-z_$][\w$]*))?$/.exec(f);
+      if (m) rec.set(m[1], { t: m[2], ...(m[3] ? { inside: m[3] } : {}) });
+    }
+    return { rec };
+  }
+  const a = aliases.get(t);
+  if (a === undefined || seen.includes(t)) return null;
+  return readType(a, aliases, [...seen, t]);
+}
+/** MO-11g: a `.d.rx` type alias's body (`type T = …`, `interface T { … }`), by name. */
+export function typeAliases(decls: JsDecl[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const d of decls) if (d.kind === "type" && d.text) { const m = /^(?:type|interface)\s+[A-Za-z_$][\w$]*\s*(?:=\s*)?([\s\S]*)$/.exec(d.text); if (m) out.set(d.name, m[1].trim().replace(/;$/, "")); }
+  return out;
+}
+/** MO-11g: a type as TypeScript reads it, `inside` words taken out. */
+export function eraseInside(t: string): string { return t.replace(/\s+inside\s+[A-Za-z_$][\w$]*(?=\s*(?:[;,}\n]|$))/g, ""); }
 
 /** MO-10b: what a primitive's result is — a reader (`ref T`, an accessor), an io function, a value; or a tuple or record of
  *  those (only the result and its parts are declared). */
