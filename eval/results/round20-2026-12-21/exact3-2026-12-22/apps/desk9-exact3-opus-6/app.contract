@@ -1,0 +1,328 @@
+// Issue desk: three pages behind a row of tabs. The pages' server data and
+// optimistic writes live in app.ts, which streams one view snapshot per page;
+// this file keeps the inputs and draws the snapshots.
+
+type Count = {
+  busy: bool,
+  known: bool,
+  n: number,
+}
+
+type IssueRow = {
+  id: number,
+  text: string,
+}
+
+type Line = {
+  key: string,
+  text: string,
+}
+
+type Hit = {
+  id: number,
+  name: string,
+}
+
+type HitRow = {
+  id: number,
+  text: string,
+}
+
+type IssuesView = {
+  busy: bool,
+  filter: string,
+  listText: string,
+  rows: IssueRow[],
+  rowError: string,
+  selected: number,
+  detailText: string,
+  detailOk: bool,
+  body: string,
+  assignError: string,
+  renameError: string,
+  closeError: string,
+  postError: string,
+  labelError: string,
+  commentsText: string,
+  comments: Line[],
+  labelsText: string,
+  labels: string[],
+  relatedQuery: string,
+  relatedText: string,
+  related: Hit[],
+}
+
+type HelpView = {
+  busy: bool,
+  resultsText: string,
+  countLine: string,
+  hits: HitRow[],
+  selected: number,
+  itemText: string,
+  itemBlurb: string,
+  itemFailed: bool,
+}
+
+type SettingsView = {
+  busy: bool,
+  state: string,
+  loadText: string,
+  loadedName: string,
+  loadedTheme: string,
+  loadedDensity: string,
+  savedLine: string,
+  saveError: string,
+}
+
+component App:
+  state tab = "issues"
+  state issuesVisit = 1
+  state helpVisit = 0
+  state settingsVisit = 0
+  // issues page inputs
+  state user = "guest"
+  state titleIn = ""
+  state commentIn = ""
+  state labelIn = ""
+  // help page inputs
+  state query = ""
+  state seedQuery = ""
+  state seedPick = 0
+  // settings draft: each field follows the loaded settings until edited
+  state draftName = ""
+  state nameSet = false
+  state draftTheme = "light"
+  state themeSet = false
+  state draftDensity = "comfortable"
+  state densitySet = false
+
+  resource count = countFeed(tab == "issues") as shape Count else empty() transient
+  resource iv = issuesFeed(issuesVisit) when tab == "issues" as shape IssuesView else empty() transient
+  resource hv = helpFeed(helpVisit, seedQuery, seedPick) when tab == "help" as shape HelpView else empty() transient
+  resource sv = settingsFeed(settingsVisit) when tab == "settings" as shape SettingsView else empty() transient
+  // While requests are in flight, re-read the views so each answer shows as it lands.
+  task follow when count.busy || iv.busy || hv.busy || sv.busy:
+    every(30, reread)
+  mutation cmd as shape bool parallel refreshes count, iv, hv, sv
+
+  derive issuesLabel = count.known ? `Issues (${count.n})` : "Issues"
+  derive name = nameSet ? draftName : sv.loadedName
+  derive theme = themeSet ? draftTheme : sv.loadedTheme
+  derive density = densitySet ? draftDensity : sv.loadedDensity
+  derive nameError = name.length == 0 ? "Display name is required" : (name.length > 20 ? `Display name must be at most 20 characters, not ${name.length}` : "")
+
+  action reread:
+    refresh count
+    refresh iv
+    refresh hv
+    refresh sv
+
+  action openTab(t: string):
+    if t != tab:
+      tab = t
+      if t == "issues":
+        issuesVisit = issuesVisit + 1
+        user = "guest"
+        titleIn = ""
+        commentIn = ""
+        labelIn = ""
+      elif t == "help":
+        helpVisit = helpVisit + 1
+        query = ""
+        seedQuery = ""
+        seedPick = 0
+      else:
+        settingsVisit = settingsVisit + 1
+        draftName = ""
+        nameSet = false
+        draftTheme = "light"
+        themeSet = false
+        draftDensity = "comfortable"
+        densitySet = false
+
+  // ---- issues
+  action editUser(v: string):
+    user = v
+  action showFilter(f: string):
+    send cmd = setFilter(f)
+  action select(id: number):
+    titleIn = ""
+    commentIn = ""
+    labelIn = ""
+    send cmd = selectIssue(id)
+  action retry:
+    send cmd = retryIssue()
+  action assign:
+    send cmd = assignSelected(user)
+  action editTitle(v: string):
+    titleIn = v
+  action rename:
+    let t = titleIn.trim()
+    if t != "":
+      send cmd = renameSelected(t)
+  action close:
+    send cmd = closeSelected()
+  action editComment(v: string):
+    commentIn = v
+  action post:
+    let t = commentIn.trim()
+    if t != "":
+      commentIn = ""
+      send cmd = postComment(user, t)
+  action editLabel(v: string):
+    labelIn = v
+  action addLabel:
+    let l = labelIn.trim()
+    if l != "" && !iv.labels.slice(0, 512).includes(l):
+      labelIn = ""
+      send cmd = addIssueLabel(l)
+  action removeLabel(l: string):
+    send cmd = removeIssueLabel(l)
+  action rowAssign(id: number):
+    send cmd = assignRow(id, user)
+  action rowClose(id: number):
+    send cmd = closeRow(id)
+  action openRelated(id: number):
+    let q = iv.relatedQuery
+    tab = "help"
+    helpVisit = helpVisit + 1
+    query = q
+    seedQuery = q
+    seedPick = id
+
+  // ---- help
+  action editQuery(v: string):
+    query = v
+    send cmd = setQuery(helpVisit, v)
+  action pick(id: number):
+    send cmd = pickHit(id)
+  action retryPick:
+    send cmd = retryItem()
+
+  // ---- settings
+  action retryLoad:
+    send cmd = retrySettings()
+  action editName(v: string):
+    draftName = v
+    nameSet = true
+  action pickTheme(t: string):
+    draftTheme = t
+    themeSet = true
+  action toggleDensity:
+    draftDensity = density == "compact" ? "comfortable" : "compact"
+    densitySet = true
+  action save:
+    if nameError == "":
+      send cmd = saveDraft(name, theme, density)
+
+  view:
+    column(gap=16, padding=16):
+      row(gap=8, role="tablist"):
+        button(issuesLabel, press=openTab("issues"), role="tab", aria-selected=(tab == "issues"), testId="tab-issues")
+        button("Help", press=openTab("help"), role="tab", aria-selected=(tab == "help"), testId="tab-help")
+        button("Settings", press=openTab("settings"), role="tab", aria-selected=(tab == "settings"), testId="tab-settings")
+      if tab == "issues":
+        column(gap=12):
+          row(gap=8):
+            text("User")
+            input(value=user, input=editUser, aria-label="Current user", testId="user")
+          row(gap=8):
+            button("Open", press=showFilter("open"), aria-pressed=(iv.filter == "open"), testId="filter-open")
+            button("Closed", press=showFilter("closed"), aria-pressed=(iv.filter == "closed"), testId="filter-closed")
+          if iv.rowError != "":
+            text(iv.rowError, role="alert", testId="row-error")
+          column(gap=4, testId="list"):
+            if iv.listText != "":
+              text(iv.listText)
+            for r in iv.rows key=r.id:
+              row(gap=8):
+                button(r.text, press=select(r.id), aria-pressed=(iv.selected == r.id), testId="issue")
+                button(`assign to ${user}`, press=rowAssign(r.id), testId="row-assign")
+                if iv.filter == "open":
+                  button("close", press=rowClose(r.id), testId="row-close")
+          column(gap=8, testId="detail"):
+            if iv.selected == 0:
+              text("select an issue")
+            else:
+              text(iv.detailText, role="heading", aria-level=2)
+              if iv.detailOk:
+                text(iv.body)
+              button("retry", press=retry, testId="retry")
+              row(gap=8):
+                button(`assign to ${user}`, press=assign, testId="assign")
+                button("close", press=close, testId="close")
+              if iv.assignError != "":
+                text(iv.assignError, role="alert")
+              if iv.closeError != "":
+                text(iv.closeError, role="alert")
+              row(gap=8):
+                input(value=titleIn, input=editTitle, aria-label="New title", testId="title-input")
+                button("rename", press=rename, testId="rename")
+              if iv.renameError != "":
+                text(iv.renameError, role="alert")
+              column(gap=4, testId="labels"):
+                if iv.labelsText != "":
+                  text(iv.labelsText)
+                for l in iv.labels key=l:
+                  row(gap=8):
+                    text(l, testId="label")
+                    button(`remove ${l}`, press=removeLabel(l), testId="remove-label")
+              row(gap=8):
+                input(value=labelIn, input=editLabel, aria-label="New label", testId="label-input")
+                button("add label", press=addLabel, testId="add-label")
+              if iv.labelError != "":
+                text(iv.labelError, role="alert")
+              column(gap=4, testId="comments"):
+                if iv.commentsText != "":
+                  text(iv.commentsText)
+                for c in iv.comments key=c.key:
+                  text(c.text, testId="comment")
+              row(gap=8):
+                input(value=commentIn, input=editComment, aria-label="Comment", testId="comment-input")
+                button("post", press=post, testId="post")
+              if iv.postError != "":
+                text(iv.postError, role="alert")
+              if iv.detailOk:
+                column(gap=4, testId="related"):
+                  if iv.relatedText != "":
+                    text(iv.relatedText)
+                  for h in iv.related key=h.id:
+                    button(h.name, press=openRelated(h.id), testId="related-hit")
+      elif tab == "help":
+        column(gap=12):
+          input(value=query, input=editQuery, aria-label="Search help", testId="query")
+          column(gap=4, testId="results"):
+            if hv.resultsText != "":
+              text(hv.resultsText)
+            if hv.countLine != "":
+              text(hv.countLine)
+            for h in hv.hits key=h.id:
+              button(h.text, press=pick(h.id), testId="hit")
+          column(gap=4, testId="item"):
+            text(hv.itemText)
+            if hv.itemBlurb != "":
+              text(hv.itemBlurb)
+            if hv.itemFailed:
+              button("retry", press=retryPick, testId="retry-item")
+      else:
+        column(gap=12):
+          if sv.state != "ok":
+            column(gap=4, testId="load"):
+              text(sv.loadText)
+              if sv.state == "error":
+                button("retry", press=retryLoad, testId="retry-load")
+          else:
+            text(sv.savedLine, testId="saved")
+            row(gap=8):
+              input(value=name, input=editName, aria-label="Display name", testId="name")
+              text(`${name.length}/20`, testId="name-count")
+            if nameError != "":
+              text(nameError, role="alert", testId="name-error")
+            row(gap=8):
+              button("light", press=pickTheme("light"), aria-pressed=(theme == "light"), testId="theme-light")
+              button("dark", press=pickTheme("dark"), aria-pressed=(theme == "dark"), testId="theme-dark")
+              button(density, press=toggleDensity, testId="density-toggle")
+            text(`Preview: ${theme} / ${density}`, testId="preview")
+            button("save", press=save, testId="save")
+            if sv.saveError != "":
+              text(sv.saveError, role="alert", testId="save-error")

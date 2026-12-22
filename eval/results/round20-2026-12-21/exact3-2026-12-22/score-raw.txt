@@ -1,0 +1,7 @@
+# defects per app (raw)
+## board
+opus   exact3    mean  1.33  apps 1 1 1 1 3 1
+haiku  exact3    mean 18.67  apps 25 10 8 49 5 15
+## desk9
+opus   exact3    mean  5.33  apps 10 3 10 5 2 2
+haiku  exact3    mean 29.33  apps 27 18 25 61 19 26

@@ -1,0 +1,232 @@
+// Sprint board: a board page and an archive page behind two tabs.
+// app.ts keeps each page's state (what the server said plus the writes in flight) and
+// streams the page's view here; actions hand each press to app.ts.
+
+type CardRow = {
+  key: string,
+  id: number,
+  label: string,
+  adding: bool,
+  hasLeft: bool,
+  hasRight: bool,
+  hasUp: bool,
+  hasDown: bool,
+  leftOff: bool,
+  rightOff: bool,
+}
+
+type ColumnView = {
+  key: string,
+  heading: string,
+  status: string,
+  error: string,
+  cards: CardRow[256],
+}
+
+type ItemRow = {
+  key: string,
+  itemId: number,
+  label: string,
+  adding: bool,
+}
+
+type BoardView = {
+  columns: ColumnView[3],
+  moveError: string,
+  addError: string,
+  archiveError: string,
+  hasSelection: bool,
+  selectedId: number,
+  detailTitle: string,
+  detailColumn: string,
+  renameError: string,
+  itemError: string,
+  checklistStatus: string,
+  checklistError: string,
+  items: ItemRow[256],
+  progress: string,
+}
+
+type ArchRow = {
+  key: string,
+  id: number,
+  label: string,
+}
+
+type ArchiveView = {
+  status: string,
+  error: string,
+  rows: ArchRow[256],
+  restoreError: string,
+}
+
+style Panel:
+  padding=12
+  gap=8
+  border-radius=8
+  background-color="-exact-secondary-background"
+
+style ErrorText:
+  color="-exact-system-red"
+
+component App:
+  state tab = "board"
+  state gen = 0
+  state newCard = ""
+  state titleDraft = ""
+  state itemDraft = ""
+  resource board = boardView(gen) as shape BoardView when tab == "board"
+  resource archive = archiveView(gen) as shape ArchiveView when tab == "archive"
+  mutation op as shape bool parallel
+
+  action showBoard:
+    if tab != "board":
+      tab = "board"
+      gen = gen + 1
+      newCard = ""
+      titleDraft = ""
+      itemDraft = ""
+  action showArchive:
+    if tab != "archive":
+      tab = "archive"
+      gen = gen + 1
+      newCard = ""
+      titleDraft = ""
+      itemDraft = ""
+
+  action editNewCard(v: string):
+    newCard = v
+  action addCard:
+    if newCard.trim() != "":
+      send op = doAddCard(newCard)
+      newCard = ""
+  action move(id: number, dir: string):
+    send op = doMove(id, dir)
+  action retry(col: string):
+    send op = doRetry(col)
+  action pick(id: number, sel: number):
+    if id >= 0 && id != sel:
+      titleDraft = ""
+      itemDraft = ""
+      send op = doSelect(id)
+
+  action editTitle(v: string):
+    titleDraft = v
+  action rename:
+    if titleDraft.trim() != "":
+      send op = doRename(titleDraft)
+  action archiveCard:
+    send op = doArchive()
+  action toggle(itemId: number):
+    send op = doToggle(itemId)
+  action editItem(v: string):
+    itemDraft = v
+  action addItem:
+    if itemDraft.trim() != "":
+      send op = doAddItem(itemDraft)
+      itemDraft = ""
+
+  action restore(id: number):
+    send op = doRestore(id)
+
+  view:
+    column gap=16 padding=16:
+      row gap=8 role="tablist":
+        button "Board" role="tab" aria-selected=(tab == "board") press=showBoard testId="tab-board"
+        button "Archive" role="tab" aria-selected=(tab == "archive") press=showArchive testId="tab-archive"
+      if tab == "board":
+        match board:
+          Ok(b):
+            if current(board):
+              column gap=12:
+                row gap=12 align-items="flex-start":
+                  for c in b.columns key=c.key:
+                    column style=[Panel] flex=1 min-width=0 testId=`col-${c.key}`:
+                      text c.heading role="heading" aria-level=2 font-weight=700 testId=`head-${c.key}`
+                      if c.status == "loading":
+                        text "loading"
+                      elif c.status == "error":
+                        text c.error style=[ErrorText]
+                        button "Retry" press=retry(c.key) testId=`retry-${c.key}`
+                      for r in c.cards key=r.key:
+                        row gap=4 align-items="center":
+                          button r.label press=pick(r.id, b.selectedId) flex=1 testId="card"
+                          if r.hasLeft:
+                            button "←" aria-label="Move left" disabled=r.leftOff press=move(r.id, "left") testId="left"
+                          if r.hasRight:
+                            button "→" aria-label="Move right" disabled=r.rightOff press=move(r.id, "right") testId="right"
+                          if r.hasUp:
+                            button "↑" aria-label="Move up" press=move(r.id, "up") testId="up"
+                          if r.hasDown:
+                            button "↓" aria-label="Move down" press=move(r.id, "down") testId="down"
+                      if c.key == "todo":
+                        row gap=4:
+                          input value=newCard input=editNewCard submit=addCard placeholder="New card" aria-label="New card title" flex=1 min-width=0 testId="new-card"
+                          button "Add" press=addCard testId="add-card"
+                        if b.addError != "":
+                          text b.addError style=[ErrorText] role="status" testId="add-error"
+                if b.moveError != "":
+                  text b.moveError style=[ErrorText] role="status" testId="move-error"
+                if b.archiveError != "":
+                  text b.archiveError style=[ErrorText] role="status" testId="archive-error"
+                column style=[Panel] testId="detail":
+                  if b.hasSelection:
+                    text b.detailTitle role="heading" aria-level=2 font-weight=700
+                    text b.detailColumn
+                    row gap=4:
+                      input value=titleDraft input=editTitle submit=rename placeholder="New title" aria-label="New title" flex=1 min-width=0 testId="title-input"
+                      button "Rename" press=rename testId="rename"
+                    if b.renameError != "":
+                      text b.renameError style=[ErrorText] role="status"
+                    button "Archive" press=archiveCard destructive=true testId="archive"
+                    column gap=4 testId="checklist":
+                      if b.checklistStatus == "loading":
+                        text "loading checklist"
+                      elif b.checklistStatus == "error":
+                        text b.checklistError style=[ErrorText]
+                      elif b.checklistStatus == "ok":
+                        for it in b.items key=it.key:
+                          row gap=4 align-items="center":
+                            text it.label testId="item"
+                            if !it.adding:
+                              button "Toggle" press=toggle(it.itemId) testId="toggle"
+                        text b.progress testId="progress"
+                        row gap=4:
+                          input value=itemDraft input=editItem submit=addItem placeholder="New item" aria-label="New item" flex=1 min-width=0 testId="item-input"
+                          button "Add item" press=addItem testId="add-item"
+                    if b.itemError != "":
+                      text b.itemError style=[ErrorText] role="status"
+                  else:
+                    text "select a card"
+            else:
+              text "loading"
+          Pending:
+            text "loading"
+          Failed(e):
+            text "loading"
+          Idle:
+            text "loading"
+      else:
+        match archive:
+          Ok(a):
+            if current(archive):
+              column gap=8:
+                column style=[Panel] testId="archived":
+                  if a.status == "loading":
+                    text "loading archive"
+                  elif a.status == "error":
+                    text a.error style=[ErrorText]
+                  for r in a.rows key=r.key:
+                    row gap=4 align-items="center":
+                      text r.label flex=1 testId="archived-card"
+                      button "Restore" press=restore(r.id) testId="restore"
+                if a.restoreError != "":
+                  text a.restoreError style=[ErrorText] role="status" testId="restore-error"
+            else:
+              text "loading archive"
+          Pending:
+            text "loading archive"
+          Failed(e):
+            text "loading archive"
+          Idle:
+            text "loading archive"

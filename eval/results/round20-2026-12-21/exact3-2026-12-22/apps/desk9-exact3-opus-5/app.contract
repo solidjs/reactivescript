@@ -1,0 +1,390 @@
+// Issue desk: an issue tracker, a help catalogue and the user's settings behind a row of tabs.
+// The pages' state lives in app.ts: each page reads a stream of view records from it, and
+// each control sends it a command. Opening a page bumps its generation, which starts it fresh.
+
+type Row = {
+  id: number,
+  text: string,
+}
+
+type Hit = {
+  id: number,
+  name: string,
+}
+
+type Label = {
+  name: string,
+}
+
+type IssuesView = {
+  gen: number,
+  listText: string,
+  rows: Row[],
+  openList: bool,
+  rowError: string,
+  selected: number,
+  detailText: string,
+  heading: string,
+  body: string,
+  loaded: bool,
+  assignError: string,
+  renameError: string,
+  closeError: string,
+  postError: string,
+  labelError: string,
+  commentsText: string,
+  comments: Row[],
+  labelsText: string,
+  labels: Label[],
+  relatedText: string,
+  related: Hit[],
+  relatedQuery: string,
+}
+
+type HelpView = {
+  gen: number,
+  resultsText: string,
+  header: string,
+  hits: Hit[],
+  itemText: string,
+  itemName: string,
+  itemBlurb: string,
+  retry: bool,
+}
+
+type SettingsView = {
+  gen: number,
+  loadText: string,
+  retry: bool,
+  ready: bool,
+  savedText: string,
+  saveError: string,
+  name: string,
+  theme: string,
+  density: string,
+}
+
+type Count = {
+  known: bool,
+  count: number,
+}
+
+style Page:
+  padding=16
+  gap=12
+
+style Panel:
+  padding=12
+  gap=8
+  border-radius=8
+  background-color="-exact-secondary-background"
+
+style Error:
+  color="-exact-system-red"
+
+style Faint:
+  color="-exact-secondary-label"
+
+component App:
+  state tab = "issues"
+  state issuesGen = 1
+  state helpGen = 1
+  state settingsGen = 1
+
+  // Issues page inputs.
+  state user = "guest"
+  state titleDraft = ""
+  state commentDraft = ""
+  state labelDraft = ""
+
+  // Help page input, and what a related hit opens it with.
+  state query = ""
+  state seedQuery = ""
+  state seedHit = 0
+
+  // Settings draft: untouched fields follow the loaded settings.
+  state nameDraft = ""
+  state nameTouched = false
+  state themeDraft = ""
+  state densityDraft = ""
+
+  resource count = openCount() as shape Count else empty()
+  resource issues = issuesView(issuesGen) as shape IssuesView else empty() when tab == "issues"
+  resource help = helpView(helpGen, seedQuery, seedHit) as shape HelpView else empty() when tab == "help"
+  resource settings = settingsView(settingsGen) as shape SettingsView else empty() when tab == "settings"
+  mutation cmd as shape bool parallel
+
+  derive issuesReady = issues.gen == issuesGen
+  derive helpReady = help.gen == helpGen
+  derive settingsReady = settings.gen == settingsGen
+  derive sel = issuesReady ? issues.selected : 0
+
+  derive name = nameTouched ? nameDraft : settings.name
+  derive theme = themeDraft != "" ? themeDraft : settings.theme
+  derive density = densityDraft != "" ? densityDraft : settings.density
+  derive nameError = name.trim() == "" ? "Display name is required" : name.length > 20 ? `Display name must be at most 20 characters, not ${name.length}` : ""
+
+  // --- tabs
+
+  action openIssues:
+    if tab != "issues":
+      tab = "issues"
+      issuesGen = issuesGen + 1
+      user = "guest"
+      titleDraft = ""
+      commentDraft = ""
+      labelDraft = ""
+
+  action openHelp:
+    if tab != "help":
+      tab = "help"
+      helpGen = helpGen + 1
+      query = ""
+      seedQuery = ""
+      seedHit = 0
+
+  action openSettings:
+    if tab != "settings":
+      tab = "settings"
+      settingsGen = settingsGen + 1
+      nameDraft = ""
+      nameTouched = false
+      themeDraft = ""
+      densityDraft = ""
+
+  // --- issues
+
+  action editUser(v: string):
+    user = v
+
+  action filterBy(f: string):
+    send cmd = setFilter(issuesGen, f)
+
+  action select(id: number):
+    if id != sel:
+      titleDraft = ""
+      commentDraft = ""
+      labelDraft = ""
+      send cmd = selectIssue(issuesGen, id)
+
+  action retry:
+    if sel != 0:
+      send cmd = retryIssue(issuesGen, sel)
+
+  action assignSelected:
+    if sel != 0 && user.trim() != "":
+      send cmd = assignIssue(issuesGen, sel, user)
+
+  action editTitle(v: string):
+    titleDraft = v
+
+  action renameSelected:
+    if sel != 0 && titleDraft.trim() != "":
+      send cmd = renameTo(issuesGen, sel, titleDraft.trim())
+
+  action closeIssue:
+    if sel != 0:
+      send cmd = closeSelected(issuesGen, sel)
+
+  action editComment(v: string):
+    commentDraft = v
+
+  action post:
+    if sel != 0 && commentDraft.trim() != "" && user.trim() != "":
+      send cmd = postComment(issuesGen, sel, user, commentDraft.trim())
+      commentDraft = ""
+
+  action editLabel(v: string):
+    labelDraft = v
+
+  action addLabel:
+    let label = labelDraft.trim()
+    if sel != 0 && label != "" && !issues.labels.slice(0, 512).some(l => l.name == label):
+      send cmd = addIssueLabel(issuesGen, sel, label)
+      labelDraft = ""
+
+  action removeLabel(label: string):
+    if sel != 0:
+      send cmd = removeIssueLabel(issuesGen, sel, label)
+
+  action assignRow(id: number):
+    if user.trim() != "":
+      send cmd = rowAssign(issuesGen, id, user)
+
+  action closeRow(id: number):
+    send cmd = rowClose(issuesGen, id)
+
+  action openRelated(id: number):
+    tab = "help"
+    helpGen = helpGen + 1
+    query = issues.relatedQuery
+    seedQuery = issues.relatedQuery
+    seedHit = id
+
+  // --- help
+
+  action editQuery(v: string):
+    query = v
+    send cmd = setQuery(helpGen, v)
+
+  action pick(id: number):
+    send cmd = pickHit(helpGen, id)
+
+  action retryPick:
+    send cmd = retryItem(helpGen)
+
+  // --- settings
+
+  action retrySettings:
+    send cmd = retryLoad(settingsGen)
+
+  action editName(v: string):
+    nameDraft = v
+    nameTouched = true
+
+  action pickTheme(t: string):
+    themeDraft = t
+
+  action toggleDensity:
+    densityDraft = density == "compact" ? "comfortable" : "compact"
+
+  action save:
+    if settingsReady && settings.ready && nameError == "":
+      send cmd = saveDraft(settingsGen, name, theme, density)
+
+  view:
+    column(style=[Page]):
+      row(gap=8, role="tablist"):
+        button(count.known ? `Issues (${count.count})` : "Issues", press=openIssues, role="tab", aria-selected=(tab == "issues"), testId="tab-issues")
+        button("Help", press=openHelp, role="tab", aria-selected=(tab == "help"), testId="tab-help")
+        button("Settings", press=openSettings, role="tab", aria-selected=(tab == "settings"), testId="tab-settings")
+
+      if tab == "issues":
+        column(gap=12):
+          row(gap=8, align-items="center"):
+            text("Current user")
+            input(value=user, input=editUser, aria-label="Current user", testId="user")
+          row(gap=8):
+            button("Open", press=filterBy("open"), aria-pressed=(issuesReady && issues.openList), testId="filter-open")
+            button("Closed", press=filterBy("closed"), aria-pressed=(issuesReady && !issues.openList), testId="filter-closed")
+          column(gap=4, testId="list"):
+            if !issuesReady:
+              text("loading open issues", role="status")
+            else:
+              if issues.listText != "":
+                text(issues.listText, role="status")
+              for r in issues.rows key=r.id:
+                row(gap=8, align-items="center"):
+                  button(r.text, press=select(r.id), testId="issue")
+                  button(`assign to ${user}`, press=assignRow(r.id), testId="row-assign")
+                  if issues.openList:
+                    button("close", press=closeRow(r.id), testId="row-close")
+          if issuesReady && issues.rowError != "":
+            text(issues.rowError, role="alert", style=[Error], testId="row-error")
+
+          column(style=[Panel], testId="detail"):
+            if !issuesReady || sel == 0:
+              text("select an issue")
+            else:
+              if issues.detailText != "":
+                text(issues.detailText, role="status")
+              if issues.loaded:
+                text(issues.heading, role="heading", aria-level=2, font-weight=700)
+                text(issues.body)
+              button("retry", press=retry, testId="retry")
+
+              row(gap=8, align-items="center"):
+                button(`assign to ${user}`, press=assignSelected, testId="assign")
+                button("close", press=closeIssue, testId="close")
+              if issues.assignError != "":
+                text(issues.assignError, role="alert", style=[Error])
+              if issues.closeError != "":
+                text(issues.closeError, role="alert", style=[Error])
+
+              row(gap=8, align-items="center"):
+                input(value=titleDraft, input=editTitle, aria-label="New title", placeholder="New title", testId="title-input")
+                button("rename", press=renameSelected, testId="rename")
+              if issues.renameError != "":
+                text(issues.renameError, role="alert", style=[Error])
+
+              column(gap=4, testId="comments"):
+                if issues.commentsText != "":
+                  text(issues.commentsText, role="status")
+                for c in issues.comments key=c.id:
+                  text(c.text, testId="comment")
+              row(gap=8, align-items="center"):
+                input(value=commentDraft, input=editComment, aria-label="Comment", placeholder="Comment", testId="comment-input")
+                button("post", press=post, testId="post")
+              if issues.postError != "":
+                text(issues.postError, role="alert", style=[Error])
+
+              column(gap=4, testId="labels"):
+                if issues.labelsText != "":
+                  text(issues.labelsText, role="status")
+                for l in issues.labels key=l.name:
+                  row(gap=8, align-items="center"):
+                    text(l.name, testId="label")
+                    button(`remove ${l.name}`, press=removeLabel(l.name), testId="remove-label")
+              row(gap=8, align-items="center"):
+                input(value=labelDraft, input=editLabel, aria-label="Label", placeholder="Label", testId="label-input")
+                button("add label", press=addLabel, testId="add-label")
+              if issues.labelError != "":
+                text(issues.labelError, role="alert", style=[Error])
+
+              if issues.loaded:
+                column(gap=4, testId="related"):
+                  text("Related help", font-weight=700)
+                  if issues.relatedText != "":
+                    text(issues.relatedText, role="status")
+                  for h in issues.related key=h.id:
+                    button(h.name, press=openRelated(h.id), testId="related-hit")
+
+      elif tab == "help":
+        column(gap=12):
+          input(type="search", value=query, input=editQuery, aria-label="Search help", placeholder="Search help", testId="query")
+          column(gap=4, testId="results"):
+            if helpReady:
+              if help.resultsText != "":
+                text(help.resultsText, role="status")
+              if help.header != "":
+                text(help.header)
+              for h in help.hits key=h.id:
+                button(h.name, press=pick(h.id), testId="hit")
+          column(style=[Panel], testId="item"):
+            if !helpReady:
+              text(seedHit != 0 ? "loading…" : "pick a result")
+            else:
+              if help.itemText != "":
+                text(help.itemText, role="status")
+              if help.itemName != "":
+                text(help.itemName, role="heading", aria-level=2, font-weight=700)
+                text(help.itemBlurb)
+              if help.retry:
+                button("retry", press=retryPick, testId="retry-item")
+
+      else:
+        column(gap=12):
+          column(gap=4, testId="load"):
+            if !settingsReady:
+              text("Loading settings…", role="status")
+            else:
+              if settings.loadText != "":
+                text(settings.loadText, role="status")
+              if settings.retry:
+                button("retry", press=retrySettings, testId="retry-load")
+          if settingsReady && settings.ready:
+            text(settings.savedText, role="status", testId="saved")
+            column(style=[Panel]):
+              row(gap=8, align-items="center"):
+                input(value=name, input=editName, aria-label="Display name", testId="name")
+                text(`${name.length}/20`, style=[Faint], testId="name-count")
+              if nameError != "":
+                text(nameError, role="alert", style=[Error], testId="name-error")
+              row(gap=8):
+                button("Light", press=pickTheme("light"), aria-pressed=(theme == "light"), testId="theme-light")
+                button("Dark", press=pickTheme("dark"), aria-pressed=(theme == "dark"), testId="theme-dark")
+                button(`Density: ${density}`, press=toggleDensity, testId="density-toggle")
+              text(`Preview: ${theme} / ${density}`, testId="preview")
+              button("Save", press=save, testId="save")
+              if settings.saveError != "":
+                text(settings.saveError, role="alert", style=[Error], testId="save-error")

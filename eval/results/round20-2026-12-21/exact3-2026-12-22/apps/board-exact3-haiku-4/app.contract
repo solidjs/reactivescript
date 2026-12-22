@@ -1,0 +1,286 @@
+// Sprint board: a board page and an archive page behind two tabs.
+// The board model lives in app.ts. Each press changes the model at once (boardSnap is
+// asked again because `rev` moved), and each server answer is a mutation reply that asks
+// the snapshot again (`refreshes`).
+
+type CardView = {
+  rowKey: string,
+  id: number,
+  label: string,
+  adding: bool,
+  canLeft: bool,
+  canRight: bool,
+  canUp: bool,
+  canDown: bool,
+  leftOff: bool,
+  rightOff: bool,
+}
+
+type ColumnView = {
+  name: string,
+  heading: string,
+  status: string,
+  error: string,
+  cards: CardView[],
+}
+
+type ItemView = {
+  rowKey: string,
+  id: number,
+  label: string,
+  adding: bool,
+}
+
+type DetailView = {
+  shown: bool,
+  id: number,
+  heading: string,
+  colName: string,
+  renameError: string,
+  itemError: string,
+  status: string,
+  checklistError: string,
+  progress: string,
+  items: ItemView[],
+}
+
+type BoardView = {
+  columns: ColumnView[],
+  detail: DetailView,
+  moveError: string,
+  addError: string,
+  archiveError: string,
+}
+
+type ArchRow = {
+  rowKey: string,
+  id: number,
+  label: string,
+}
+
+type ArchiveView = {
+  status: string,
+  error: string,
+  rows: ArchRow[],
+  restoreError: string,
+}
+
+type Ack = {
+  ok: bool,
+}
+
+component App:
+  state page = "board"
+  state visit = 0
+  state rev = 0
+  state newTitle = ""
+  state renameTitle = ""
+  state itemText = ""
+  state flushing = false
+  resource board = boardSnap(visit, rev) when page == "board" as shape BoardView
+  resource archiveList = archiveSnap(visit, rev) when page == "archive" as shape ArchiveView
+  mutation boardCmd as shape Ack parallel refreshes board
+  mutation archCmd as shape Ack parallel refreshes archiveList
+
+  task boot mount:
+    after(1, openFirst)
+
+  task flush when flushing:
+    after(1, settle)
+
+  action settle:
+    rev = rev + 1
+    flushing = false
+
+  action openFirst:
+    send boardCmd = runOp("load", visit, 0, "todo", "")
+    send boardCmd = runOp("load", visit, 0, "doing", "")
+    send boardCmd = runOp("load", visit, 0, "done", "")
+
+  action goBoard:
+    if page != "board":
+      let v = visit + 1
+      page = "board"
+      visit = v
+      rev = rev + 1
+      newTitle = ""
+      renameTitle = ""
+      itemText = ""
+      send boardCmd = runOp("load", v, 0, "todo", "")
+      send boardCmd = runOp("load", v, 0, "doing", "")
+      send boardCmd = runOp("load", v, 0, "done", "")
+      flushing = true
+
+  action goArchive:
+    if page != "archive":
+      let v = visit + 1
+      page = "archive"
+      visit = v
+      rev = rev + 1
+      newTitle = ""
+      renameTitle = ""
+      itemText = ""
+      send archCmd = runOp("load", v, 0, "archive", "")
+      flushing = true
+
+  action typeNew(v: string):
+    newTitle = v
+
+  action typeRename(v: string):
+    renameTitle = v
+
+  action typeItem(v: string):
+    itemText = v
+
+  action addNew:
+    if newTitle.trim() != "":
+      send boardCmd = runOp("add", 0, 0, newTitle.trim(), "")
+      newTitle = ""
+      rev = rev + 1
+      flushing = true
+
+  action pickCard(id: number):
+    renameTitle = ""
+    itemText = ""
+    rev = rev + 1
+    flushing = true
+    send boardCmd = runOp("select", id, 0, "", "")
+
+  action doRename(id: number):
+    if renameTitle.trim() != "":
+      rev = rev + 1
+      flushing = true
+      send boardCmd = runOp("rename", id, 0, renameTitle.trim(), "")
+
+  action stepCard(id: number, dir: string):
+    rev = rev + 1
+    flushing = true
+    send boardCmd = runOp("step", id, 0, "", dir)
+
+  action archiveIt(id: number):
+    rev = rev + 1
+    flushing = true
+    send boardCmd = runOp("archive", id, 0, "", "")
+
+  action toggleIt(cardId: number, itemId: number):
+    rev = rev + 1
+    flushing = true
+    send boardCmd = runOp("toggle", cardId, itemId, "", "")
+
+  action addItemTo(cardId: number):
+    if itemText.trim() != "":
+      rev = rev + 1
+      flushing = true
+      send boardCmd = runOp("addItem", cardId, 0, itemText.trim(), "")
+      itemText = ""
+
+  action retryCol(name: string):
+    rev = rev + 1
+    flushing = true
+    send boardCmd = runOp("retry", 0, 0, name, "")
+
+  action restoreIt(id: number):
+    rev = rev + 1
+    flushing = true
+    send archCmd = runOp("restore", id, 0, "", "")
+
+  view:
+    column(gap=12, padding=16):
+      row(gap=8):
+        button "Board" press=goBoard testId="tab-board"
+        button "Archive" press=goArchive testId="tab-archive"
+      if page == "board":
+        match board:
+          Ok(b):
+            column(gap=12):
+              text "Sprint board" role="heading" aria-level=1
+              row(gap=12):
+                for c in b.columns key=c.name:
+                  column(gap=8, flex=1, testId=`col-${c.name}`):
+                    text c.heading testId=`head-${c.name}`
+                    if c.status == "loading":
+                      text "loading"
+                    elif c.status == "error":
+                      text c.error
+                      button "Retry" press=retryCol(c.name) testId=`retry-${c.name}`
+                    else:
+                      for card in c.cards key=card.rowKey:
+                        row(gap=6):
+                          button card.label press=pickCard(card.id) disabled=card.adding testId="card"
+                          if card.canLeft:
+                            button "left" press=stepCard(card.id, "left") disabled=card.leftOff aria-label="left"
+                          if card.canRight:
+                            button "right" press=stepCard(card.id, "right") disabled=card.rightOff aria-label="right"
+                          if card.canUp:
+                            button "up" press=stepCard(card.id, "up") aria-label="up"
+                          if card.canDown:
+                            button "down" press=stepCard(card.id, "down") aria-label="down"
+                    if c.name == "todo":
+                      row(gap=6):
+                        input value=newTitle input=typeNew aria-label="New card" testId="new-card"
+                        button "Add card" press=addNew testId="add-card"
+              if b.moveError != "":
+                text b.moveError role="status" testId="move-error"
+              if b.addError != "":
+                text b.addError role="status" testId="add-error"
+              if b.archiveError != "":
+                text b.archiveError role="status" testId="archive-error"
+              column(gap=8, padding=12, testId="detail"):
+                if !b.detail.shown:
+                  text "select a card"
+                else:
+                  text b.detail.heading role="heading" aria-level=2
+                  text `in ${b.detail.colName}`
+                  row(gap=6):
+                    input value=renameTitle input=typeRename aria-label="Card title" testId="title-input"
+                    button "Rename" press=doRename(b.detail.id) testId="rename"
+                  if b.detail.renameError != "":
+                    text b.detail.renameError role="status"
+                  button "Archive" press=archiveIt(b.detail.id) testId="archive"
+                  column(gap=4, testId="checklist"):
+                    if b.detail.status == "loading":
+                      text "loading checklist"
+                    elif b.detail.status == "error":
+                      text b.detail.checklistError
+                    else:
+                      for it in b.detail.items key=it.rowKey:
+                        row(gap=8):
+                          text it.label testId="item"
+                          if !it.adding:
+                            button "toggle" press=toggleIt(b.detail.id, it.id) aria-label="toggle"
+                  if b.detail.status == "ok":
+                    text b.detail.progress testId="progress"
+                  if b.detail.itemError != "":
+                    text b.detail.itemError role="status"
+                  row(gap=6):
+                    input value=itemText input=typeItem aria-label="New item" testId="item-input"
+                    button "Add item" press=addItemTo(b.detail.id) testId="add-item"
+          Pending:
+            text "loading"
+          Idle:
+            text "loading"
+          Failed(e):
+            text e.message
+      if page == "archive":
+        match archiveList:
+          Ok(a):
+            column(gap=8):
+              text "Archive" role="heading" aria-level=1
+              column(gap=6, testId="archived"):
+                if a.status == "loading":
+                  text "loading archive"
+                elif a.status == "error":
+                  text a.error
+                else:
+                  for r in a.rows key=r.rowKey:
+                    row(gap=8):
+                      text r.label testId="archived-card"
+                      button "restore" press=restoreIt(r.id) aria-label="restore"
+              if a.restoreError != "":
+                text a.restoreError role="status" testId="restore-error"
+          Pending:
+            text "loading archive"
+          Idle:
+            text "loading archive"
+          Failed(e):
+            text e.message

@@ -1,0 +1,25 @@
+== hidden
+✗ two adds show both, each taking its own id
+44/45 passed
+== overlap
+✗ a move into a column that is still loading shows once it loads, or waits for it
+✗ a move declined after the board was left shows no move error on the next visit
+✗ an archive declined after the board was left shows no archive error on the next visit
+✗ a restore declined after the archive was left shows no restore error on the next visit
+22/26 passed
+== fuzz
+board-exact3-haiku-2: 0/20 seeds found a hole
+== limit
+✗ limit: another user filled Doing; our move in is refused as full, and the board shows why
+2/3 passed
+== fuzz limit
+board-exact3-haiku-2: 4/20 seeds found a hole
+  (the server's Doing limit declined 6 move(s))
+  seed 6 step 30: full beside room: the screen says "move error: Doing is full" and Doing shows 2 card(s); the server's Doing holds 3
+    land fetchCards:doing ; land fetchCards:todo ; land fetchCards:done ; other: #1 into Doing ; add Bravo 1 ; select #5 ; land fetchChecklist:5 ; add-item qa 2 ; fail addItem:5,qa 2 ; land addCard:todo,Bravo 1 ; rename Delta ; rename Bravo ; toggle 0 ; fail renameCard:5,Bravo ; land renameCard:5,Delta ; land toggleItem:5,51,false ; add Alpha 3 ; select #10 ; land addCard:todo,Alpha 3 ; land fetch
+  seed 7 step 32: card count: card "#1 Bravo · 0/2", server 0/3 with 0 toggle(s) and 0 item add(s) of it in the air
+    other: #1 into Doing ; add Bravo 1 ; land fetchCards:done ; land addCard:todo,Bravo 1 ; land fetchCards:todo ; select #5 ; land fetchCards:doing ; select #5 ; rename Delta ; rename Alpha ; fail renameCard:5,Delta ; land fetchChecklist:5 ; rename Alpha ; land renameCard:5,Alpha ; up #4 ; land moveCard:4,doing,0 ; toggle 1 ; land toggleItem:5,52,false ; add-item qa 2 ; add-item docs 3 ; land add
+  seed 12 step 10: card count: card "#5 Kickoff · 3/3", server 3/4 with 0 toggle(s) and 0 item add(s) of it in the air
+    land fetchCards:doing ; land fetchCards:done ; select #5 ; rename Bravo ; add-item ship 1 ; right #3 ; fail fetchChecklist:5 ; fail renameCard:5,Bravo ; right #4 ; land addItem:5,ship 1
+  seed 17 step 14: card count: card "#1 Write spec · 0/2", server 0/3 with 0 toggle(s) and 0 item add(s) of it in the air
+    land fetchCards:doing ; other: #5 into Doing ; up #4 ; land fetchCards:todo ; right #4 ; right #3 ; select #1 ; land moveCard:4,done,0 ; land fetchCards:done ; left #4 ; land moveCard:3,done,1 ; other: #3 into Doing ; add-item docs 1 ; land addItem:1,docs 1

@@ -1,0 +1,245 @@
+// The sprint board. The model lives in app.ts (see the comment there); this file lays out the view,
+// starts each write and load, and re-reads the model after each call through the `step` mutation.
+
+type Card = {
+  rowKey: number,
+  id: number,
+  col: string,
+  label: string,
+  adding: bool,
+  canLeft: bool,
+  offLeft: bool,
+  leftTo: string,
+  leftAt: number,
+  canRight: bool,
+  offRight: bool,
+  rightTo: string,
+  rightAt: number,
+  canUp: bool,
+  upAt: number,
+  canDown: bool,
+  downAt: number,
+}
+
+type Col = {
+  name: string,
+  heading: string,
+  note: string,
+  canRetry: bool,
+  cards: Card[],
+}
+
+type Item = {
+  rowKey: number,
+  id: number,
+  label: string,
+  done: bool,
+  canToggle: bool,
+}
+
+type Archived = {
+  rowKey: number,
+  id: number,
+  label: string,
+}
+
+type Board = {
+  cols: Col[],
+  moveError: string,
+  addError: string,
+  archiveError: string,
+  selected: bool,
+  selectedId: number,
+  detailTitle: string,
+  detailWhere: string,
+  renameError: string,
+  itemError: string,
+  checkNote: string,
+  items: Item[],
+  progress: string,
+  archNote: string,
+  archived: Archived[],
+  restoreError: string,
+}
+
+type Ack = {
+  ok: bool,
+}
+
+component App:
+  state tab = "board"
+  state gen = 0
+  state seq = 0
+  state newTitle = ""
+  state renameTitle = ""
+  state itemText = ""
+  resource board = snap() as shape Board else empty()
+  mutation step as shape Ack parallel refreshes board
+  task boot mount:
+    after(1, doBoot)
+  task poll mount:
+    every(30000, doPoll)
+  action doBoot:
+    doTab("board")
+  action doPoll:
+    send step = pollBoard(gen)
+  action doTab(t: string):
+    let g = gen + 1
+    gen = g
+    tab = t
+    newTitle = ""
+    renameTitle = ""
+    itemText = ""
+    if t == "board":
+      send step = beginBoard(g)
+      send step = loadCol("todo", g)
+      send step = loadCol("doing", g)
+      send step = loadCol("done", g)
+    else:
+      send step = beginArchive(g)
+      send step = loadArchive(g)
+  action doRetry(col: string):
+    send step = startCol(col, gen)
+    send step = loadCol(col, gen)
+  action doEditNew(v: string):
+    newTitle = v
+  action doAddCard:
+    if newTitle.trim() != "":
+      let n = seq + 1
+      let t = newTitle.trim()
+      seq = n
+      newTitle = ""
+      send step = localAdd(n, t)
+      send step = wireAdd(n, t)
+  action doMove(id: number, col: string, index: number):
+    let n = seq + 1
+    seq = n
+    send step = localMove(n, id, col, index)
+    send step = wireMove(n, id, col, index)
+  action doSelect(id: number):
+    renameTitle = ""
+    itemText = ""
+    send step = localSelect(id)
+    send step = loadChecklist(id)
+  action doEditRename(v: string):
+    renameTitle = v
+  action doRename(id: number):
+    if renameTitle.trim() != "":
+      let n = seq + 1
+      let t = renameTitle.trim()
+      seq = n
+      send step = localRename(n, id, t)
+      send step = wireRename(n, id, t)
+  action doArchive(id: number):
+    let n = seq + 1
+    seq = n
+    send step = localArchive(n, id)
+    send step = wireArchive(n, id)
+  action doToggle(cardId: number, itemId: number, done: bool):
+    let n = seq + 1
+    seq = n
+    send step = localToggle(n, cardId, itemId, done)
+    send step = wireToggle(n, cardId, itemId, done)
+  action doEditItem(v: string):
+    itemText = v
+  action doAddItem(cardId: number):
+    if itemText.trim() != "":
+      let n = seq + 1
+      let t = itemText.trim()
+      seq = n
+      itemText = ""
+      send step = localAddItem(n, cardId, t)
+      send step = wireAddItem(n, cardId, t)
+  action doRestore(id: number):
+    let n = seq + 1
+    seq = n
+    send step = localRestore(n, id)
+    send step = wireRestore(n, id)
+  view:
+    column gap=12 padding=16:
+      row gap=8:
+        button press=doTab("board") testId="tab-board":
+          text "Board"
+        button press=doTab("archive") testId="tab-archive":
+          text "Archive"
+      if tab == "board":
+        column gap=12:
+          row gap=16:
+            for col in board.cols key=col.name:
+              column testId=`col-${col.name}` gap=8 flex=1:
+                text col.heading testId=`head-${col.name}`
+                if col.note != "":
+                  text col.note
+                if col.canRetry:
+                  button press=doRetry(col.name) testId=`retry-${col.name}`:
+                    text "Retry"
+                for c in col.cards key=c.rowKey:
+                  row gap=6:
+                    if c.adding:
+                      text c.label testId="card"
+                    else:
+                      button press=doSelect(c.id) testId="card":
+                        text c.label
+                    if c.canLeft:
+                      button press=doMove(c.id, c.leftTo, c.leftAt) disabled=c.offLeft testId="left":
+                        text "Left"
+                    if c.canRight:
+                      button press=doMove(c.id, c.rightTo, c.rightAt) disabled=c.offRight testId="right":
+                        text "Right"
+                    if c.canUp:
+                      button press=doMove(c.id, c.col, c.upAt) testId="up":
+                        text "Up"
+                    if c.canDown:
+                      button press=doMove(c.id, c.col, c.downAt) testId="down":
+                        text "Down"
+                if col.name == "todo":
+                  input value=newTitle input=doEditNew aria-label="New card" testId="new-card"
+                  button press=doAddCard testId="add-card":
+                    text "Add card"
+                  if board.addError != "":
+                    text board.addError testId="add-error"
+            column gap=8 flex=1 testId="detail":
+              if board.selected:
+                text board.detailTitle role="heading" aria-level=2
+                text board.detailWhere
+                button press=doArchive(board.selectedId) testId="archive":
+                  text "Archive"
+                input value=renameTitle input=doEditRename aria-label="Title" testId="title-input"
+                button press=doRename(board.selectedId) testId="rename":
+                  text "Rename"
+                if board.renameError != "":
+                  text board.renameError testId="rename-error"
+                column gap=4 testId="checklist":
+                  if board.checkNote != "":
+                    text board.checkNote
+                  for it in board.items key=it.rowKey:
+                    row gap=8:
+                      text it.label testId="item"
+                      if it.canToggle:
+                        button press=doToggle(board.selectedId, it.id, !it.done) testId="toggle":
+                          text "Toggle"
+                  if board.progress != "":
+                    text board.progress testId="progress"
+                if board.itemError != "":
+                  text board.itemError testId="item-error"
+                input value=itemText input=doEditItem aria-label="New item" testId="item-input"
+                button press=doAddItem(board.selectedId) testId="add-item":
+                  text "Add item"
+              else:
+                text "select a card"
+          if board.moveError != "":
+            text board.moveError testId="move-error"
+          if board.archiveError != "":
+            text board.archiveError testId="archive-error"
+      elif tab == "archive":
+        column gap=8 testId="archive-page":
+          column gap=6 testId="archived":
+            if board.archNote != "":
+              text board.archNote
+            for a in board.archived key=a.rowKey:
+              row gap=8:
+                text a.label testId="archived-card"
+                button press=doRestore(a.id) testId="restore":
+                  text "Restore"
+          if board.restoreError != "":
+            text board.restoreError testId="restore-error"

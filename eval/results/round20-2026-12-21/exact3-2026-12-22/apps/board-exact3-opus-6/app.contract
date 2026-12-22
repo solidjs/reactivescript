@@ -1,0 +1,198 @@
+// Sprint board: a board page (three columns, a detail with a checklist) and an archive page.
+// app.ts owns the board's model (what the server said plus the writes still out) and streams
+// the view to `view`; every action here forwards an intent to it.
+
+type CardRow = {
+  key: string,
+  id: number,
+  label: string,
+  real: bool,
+  showLeft: bool,
+  showRight: bool,
+  showUp: bool,
+  showDown: bool,
+  leftOff: bool,
+  rightOff: bool,
+}
+
+type ColView = {
+  name: string,
+  heading: string,
+  state: string,
+  error: string,
+  cards: CardRow[],
+}
+
+type ItemRow = {
+  key: string,
+  id: number,
+  label: string,
+  real: bool,
+}
+
+type ArchRow = {
+  key: string,
+  id: number,
+  label: string,
+}
+
+type View = {
+  page: string,
+  cols: ColView[],
+  moveError: string,
+  addError: string,
+  archiveError: string,
+  selected: bool,
+  detailTitle: string,
+  detailColumn: string,
+  renameError: string,
+  itemError: string,
+  checkState: string,
+  checkError: string,
+  items: ItemRow[],
+  progress: string,
+  archState: string,
+  archError: string,
+  archRows: ArchRow[],
+  restoreError: string,
+}
+
+component Board:
+  state tab = "board"
+  state newCard = ""
+  state titleDraft = ""
+  state itemDraft = ""
+  resource view = watchBoard() as shape View
+  mutation op as shape bool parallel
+  action showBoard:
+    if tab != "board":
+      tab = "board"
+      newCard = ""
+      titleDraft = ""
+      itemDraft = ""
+      send op = doOpen("board")
+  action showArchive:
+    if tab != "archive":
+      tab = "archive"
+      newCard = ""
+      titleDraft = ""
+      itemDraft = ""
+      send op = doOpen("archive")
+  action retry(col: string):
+    send op = doRetry(col)
+  action moveLeft(id: number):
+    send op = doMove(id, "left")
+  action moveRight(id: number):
+    send op = doMove(id, "right")
+  action moveUp(id: number):
+    send op = doMove(id, "up")
+  action moveDown(id: number):
+    send op = doMove(id, "down")
+  action editNewCard(v: string):
+    newCard = v
+  action addCard:
+    if newCard.trim() != "":
+      send op = doAddCard(newCard)
+      newCard = ""
+  action pick(id: number):
+    titleDraft = ""
+    itemDraft = ""
+    send op = doSelect(id)
+  action editTitle(v: string):
+    titleDraft = v
+  action rename:
+    if titleDraft.trim() != "":
+      send op = doRename(titleDraft)
+  action archive:
+    titleDraft = ""
+    itemDraft = ""
+    send op = doArchive()
+  action toggle(itemId: number):
+    send op = doToggle(itemId)
+  action editItem(v: string):
+    itemDraft = v
+  action addItem:
+    if itemDraft.trim() != "":
+      send op = doAddItem(itemDraft)
+      itemDraft = ""
+  action restore(id: number):
+    send op = doRestore(id)
+  view:
+    column gap=16 padding=16:
+      row gap=8 role="tablist":
+        button "Board" press=showBoard role="tab" aria-selected=(tab == "board") testId="tab-board"
+        button "Archive" press=showArchive role="tab" aria-selected=(tab == "archive") testId="tab-archive"
+      if tab == "board":
+        column gap=12:
+          if view.moveError != "":
+            text view.moveError role="alert" testId="move-error"
+          if view.archiveError != "":
+            text view.archiveError role="alert" testId="archive-error"
+          row gap=12 align-items="flex-start":
+            for c in view.cols key=c.name:
+              column gap=8 flex=1 testId=`col-${c.name}`:
+                text c.heading role="heading" aria-level=2 font-weight=700 testId=`head-${c.name}`
+                if c.state == "loading":
+                  text "loading"
+                if c.state == "error":
+                  text c.error
+                  button "Retry" press=retry(c.name) testId=`retry-${c.name}`
+                for k in c.cards key=k.key:
+                  row gap=4 align-items="center":
+                    button k.label press=pick(k.id) testId="card"
+                    if k.showLeft:
+                      button "←" press=moveLeft(k.id) disabled=k.leftOff aria-label="Move left" testId="left"
+                    if k.showRight:
+                      button "→" press=moveRight(k.id) disabled=k.rightOff aria-label="Move right" testId="right"
+                    if k.showUp:
+                      button "↑" press=moveUp(k.id) aria-label="Move up" testId="up"
+                    if k.showDown:
+                      button "↓" press=moveDown(k.id) aria-label="Move down" testId="down"
+                if c.name == "todo":
+                  row gap=4:
+                    input value=newCard input=editNewCard submit=addCard placeholder="New card" aria-label="New card title" testId="new-card"
+                    button "Add" press=addCard testId="add-card"
+                  if view.addError != "":
+                    text view.addError role="alert" testId="add-error"
+          column gap=8 padding=12 testId="detail":
+            if view.selected:
+              text view.detailTitle role="heading" aria-level=2 font-weight=700
+              text view.detailColumn
+              row gap=4:
+                input value=titleDraft input=editTitle submit=rename placeholder="New title" aria-label="New title" testId="title-input"
+                button "Rename" press=rename testId="rename"
+                button "Archive" press=archive destructive=true testId="archive"
+              if view.renameError != "":
+                text view.renameError role="alert"
+              column gap=4 testId="checklist":
+                if view.checkState == "loading":
+                  text "loading checklist"
+                if view.checkState == "error":
+                  text view.checkError
+                if view.checkState == "ok":
+                  for it in view.items key=it.key:
+                    row gap=4 align-items="center":
+                      text it.label testId="item"
+                      if it.real:
+                        button "Toggle" press=toggle(it.id) testId="toggle"
+                  text view.progress testId="progress"
+              if view.itemError != "":
+                text view.itemError role="alert"
+              row gap=4:
+                input value=itemDraft input=editItem submit=addItem placeholder="New item" aria-label="New checklist item" testId="item-input"
+                button "Add item" press=addItem testId="add-item"
+            else:
+              text "select a card"
+      else:
+        column gap=8:
+          column gap=4 testId="archived":
+            if view.archState == "loading":
+              text "loading archive"
+            if view.archState == "error":
+              text view.archError
+            for r in view.archRows key=r.key:
+              row gap=4 align-items="center":
+                text r.label testId="archived-card"
+                button "Restore" press=restore(r.id) testId="restore"
+          if view.restoreError != "":
+            text view.restoreError role="alert"

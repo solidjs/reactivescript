@@ -1,0 +1,55 @@
+== hidden
+✗ a move error stays when another move is accepted
+✗ two adds show both, each taking its own id
+43/45 passed
+== overlap
+✗ a move into a column that is still loading shows once it loads, or waits for it
+✗ an add accepted while To do reloads shows the card once
+✗ an item added while the checklist reloads shows once
+23/26 passed
+== fuzz
+board-exact3-haiku-1: 13/20 seeds found a hole
+  seed 4 step 19: detail column: #3 shows in Done, the detail says "#3 Review PRin Doingrenamearchiveloading checklistAdd item"
+    add Alpha 1 ; land fetchCards:doing ; land addCard:todo,Alpha 1 ; add Bravo 2 ; add-item docs 3 ; right #3 ; add-item qa 4 ; right #4 ; land moveCard:3,done,0 ; fail fetchArchived: ; tab archive ; tab board ; add Alpha 5 ; add Bravo 6 ; land fetchArchived: ; add-item qa 7 ; land fetchCards:done ; select #5 ; select #3
+  seed 5 step 33: duplicate card: #12 shows in todo and todo
+    tab archive ; fail fetchCards:done ; tab board ; tab archive ; land fetchCards:done ; tab board ; add Delta 1 ; land fetchCards:done ; land fetchCards:todo ; land fetchCards:doing ; add-item ship 2 ; land addCard:todo,Delta 1 ; tab archive ; land fetchArchived: ; tab board ; tab archive ; tab board ; add Bravo 3 ; add Delta 4 ; add Delta 5 ; land fetchCards:done ; land fetchCards:doing ; fail 
+  seed 6 step 5: duplicate card: #10 shows in todo and todo
+    add Bravo 1 ; fail fetchCards:done ; land addCard:todo,Bravo 1 ; land fetchArchived: ; land fetchCards:todo
+  seed 7 step 38: duplicate card: "Delta 4 (adding…)" shows 1 time(s) with 0 add(s) of it in the air
+    land fetchCards:todo ; right #2 ; select #1 ; right #1 ; rename Alpha ; land fetchArchived: ; fail renameCard:1,Alpha ; add Alpha 1 ; land fetchCards:done ; select #5 ; tab archive ; tab board ; tab archive ; tab board ; land moveCard:1,doing,1 ; land fetchCards:doing ; land addCard:todo,Alpha 1 ; up #1 ; land fetchChecklist:5 ; land moveCard:1,doing,0 ; land fetchCards:todo ; land fetchArchiv
+  seed 8 step 41: duplicate card: "Alpha 2 (adding…)" shows 1 time(s) with 0 add(s) of it in the air
+    land fetchCards:done ; left #5 ; add Bravo 1 ; fail fetchArchived: ; add Alpha 2 ; add-item ship 3 ; land fetchCards:todo ; add Delta 4 ; land addCard:todo,Bravo 1 ; up #10 ; land moveCard:10,todo,1 ; add-item docs 5 ; add Bravo 6 ; fail moveCard:5,doing,0 ; land addCard:todo,Bravo 6 ; select #2 ; add-item ship 7 ; select #2 ; right #11 ; land fetchCards:doing ; left #11 ; add Delta 8 ; left #
+  seed 9 step 39: duplicate card: #2 shows in doing and doing
+    land fetchArchived: ; tab archive ; tab board ; add Bravo 1 ; tab archive ; fail addCard:todo,Bravo 1 ; tab board ; land fetchCards:done ; left #5 ; land fetchArchived: ; fail moveCard:5,doing,0 ; left #5 ; tab archive ; land fetchCards:todo ; fail moveCard:5,doing,0 ; tab board ; add Bravo 2 ; land fetchCards:todo ; up #2 ; right #2 ; down #1 ; add Delta 3 ; select #1 ; land moveCard:2,doing,
+  seed 10 step 33: duplicate card: "Alpha 6 (adding…)" shows 1 time(s) with 0 add(s) of it in the air
+    tab archive ; tab board ; add Alpha 1 ; land fetchCards:todo ; select #1 ; land fetchArchived: ; land fetchChecklist:1 ; land fetchCards:done ; add Alpha 2 ; land addCard:todo,Alpha 1 ; fail addCard:todo,Alpha 2 ; land fetchCards:doing ; select #1 ; toggle 0 ; rename Delta ; land toggleItem:1,11,true ; land renameCard:1,Delta ; select #3 ; add Alpha 3 ; rename Bravo ; add Bravo 4 ; fail addCar
+  seed 12 step 27: settled: todo: shows [2,1,10,3], server [2,1,10,3,11]
+    land fetchCards:todo ; select #1 ; tab archive ; tab board ; land fetchCards:todo ; up #2 ; add Delta 1 ; land fetchCards:done ; land fetchChecklist:1 ; fail fetchArchived: ; land fetchCards:doing ; land addCard:todo,Delta 1 ; land moveCard:2,todo,0 ; select #10 ; left #3 ; add Alpha 2 ; land addCard:todo,Alpha 2 ; land fetchChecklist:10 ; select #4 ; land moveCard:3,todo,3 ; fail fetchCheckli
+  seed 13 step 15: duplicate card: #11 shows in todo and todo
+    add Alpha 1 ; fail fetchCards:todo ; land fetchCards:done ; retry-todo ; left #5 ; add Bravo 2 ; add Bravo 3 ; add-item docs 4 ; land addCard:todo,Bravo 2 ; fail fetchArchived: ; land addCard:todo,Alpha 1 ; fail moveCard:5,doing,0 ; land fetchCards:doing ; fail addCard:todo,Bravo 3 ; land fetchCards:todo
+  seed 15 step 37: duplicate card: "Alpha 2 (adding…)" shows 1 time(s) with 0 add(s) of it in the air
+    land fetchCards:doing ; select #4 ; left #3 ; land fetchCards:done ; land fetchChecklist:4 ; land fetchCards:todo ; toggle 0 ; fail moveCard:3,todo,0 ; up #4 ; land toggleItem:4,41,true ; rename Alpha ; rename Alpha ; land fetchArchived: ; rename Bravo ; select #5 ; land moveCard:4,doing,0 ; up #3 ; left #5 ; add-item ship 1 ; land addItem:5,ship 1 ; land renameCard:4,Bravo ; add Alpha 2 ; dow
+  seed 16 step 33: duplicate card: "Bravo 10 (adding…)" shows 1 time(s) with 0 add(s) of it in the air
+    add Delta 1 ; fail fetchCards:doing ; add Alpha 2 ; add Alpha 3 ; land fetchArchived: ; add Bravo 4 ; retry-doing ; add Bravo 5 ; tab archive ; tab board ; add Alpha 6 ; add Delta 7 ; add-item docs 8 ; add-item qa 9 ; land addCard:todo,Delta 7 ; tab archive ; land addCard:todo,Delta 1 ; tab board ; land addCard:todo,Alpha 2 ; add Bravo 10 ; land addCard:todo,Alpha 3 ; land addCard:todo,Bravo 5
+  seed 17 step 18: duplicate card: #3 shows in todo and doing
+    add Bravo 1 ; land fetchCards:todo ; land fetchArchived: ; tab archive ; land fetchCards:doing ; tab board ; land fetchArchived: ; add Bravo 2 ; tab archive ; land fetchCards:done ; land fetchCards:doing ; tab board ; land fetchCards:doing ; left #3 ; select #4 ; select #4 ; land moveCard:3,todo,2 ; land fetchCards:todo
+  seed 20 step 8: duplicate card: #5 shows in doing and done
+    add Bravo 1 ; land fetchCards:done ; add-item docs 2 ; left #5 ; land fetchArchived: ; land moveCard:5,doing,0 ; land fetchCards:todo ; land fetchCards:doing
+== limit
+✗ limit: another user filled Doing; our move in is refused as full, and the board shows why
+2/3 passed
+== fuzz limit
+board-exact3-haiku-1: 6/20 seeds found a hole
+  (the server's Doing limit declined 7 move(s))
+  seed 6 step 35: duplicate card: "Delta 3 (adding…)" shows 1 time(s) with 0 add(s) of it in the air
+    land fetchCards:done ; land fetchCards:todo ; land fetchArchived: ; other: #1 into Doing ; right #2 ; fail moveCard:2,doing,0 ; add Delta 1 ; add-item qa 2 ; select #1 ; up #2 ; add Delta 3 ; down #1 ; land fetchChecklist:1 ; fail addCard:todo,Delta 1 ; land moveCard:2,todo,0 ; land moveCard:1,todo,2 ; add Alpha 4 ; right #2 ; land fetchCards:doing ; toggle 0 ; archive #1 ; fail archiveCard:1 
+  seed 7 step 37: duplicate card: "Delta 6 (adding…)" shows 1 time(s) with 0 add(s) of it in the air
+    other: #1 into Doing ; add Bravo 1 ; land fetchCards:done ; land addCard:todo,Bravo 1 ; land fetchCards:todo ; select #5 ; land fetchCards:doing ; select #5 ; rename Delta ; rename Alpha ; fail fetchChecklist:5 ; land renameCard:5,Delta ; rename Alpha ; land fetchArchived: ; land renameCard:5,Alpha ; add-item docs 2 ; add-item ship 3 ; add-item qa 4 ; add-item qa 5 ; select #3 ; add Delta 6 ; 
+  seed 8 step 28: duplicate card: "Delta 1 (adding…)" shows 1 time(s) with 0 add(s) of it in the air
+    add Delta 1 ; add-item ship 2 ; fail fetchCards:done ; land fetchCards:todo ; fail fetchCards:doing ; add Delta 3 ; other: #2 into Doing ; up #2 ; down #2 ; retry-done ; right #2 ; land moveCard:2,doing,0 ; land addCard:todo,Delta 3 ; fail fetchCards:done ; right #1 ; fail moveCard:1,doing,1 ; land moveCard:2,todo,1 ; right #1 ; fail moveCard:2,todo,0 ; land fetchArchived: ; retry-doing ; righ
+  seed 12 step 15: card count: card "#5 Bravo · 3/4", server 3/3 with 0 toggle(s) and 0 item add(s) of it in the air
+    land fetchCards:done ; land fetchArchived: ; select #5 ; rename Bravo ; add-item ship 1 ; left #5 ; fail fetchChecklist:5 ; land fetchCards:doing ; right #4 ; land renameCard:5,Bravo ; land moveCard:5,doing,0 ; land moveCard:4,done,0 ; land fetchCards:todo ; other: #4 into Doing ; fail addItem:5,ship 1
+  seed 18 step 15: duplicate card: #11 shows in todo and todo
+    add Alpha 1 ; add-item ship 2 ; add Bravo 3 ; add-item ship 4 ; add-item docs 5 ; add Delta 6 ; add Alpha 7 ; land fetchCards:done ; land addCard:todo,Delta 6 ; left #5 ; land addCard:todo,Alpha 1 ; add Delta 8 ; land addCard:todo,Delta 8 ; land fetchCards:doing ; land fetchCards:todo
+  seed 20 step 27: duplicate card: "Delta 2 (adding…)" shows 1 time(s) with 0 add(s) of it in the air
+    land fetchCards:done ; land fetchArchived: ; select #5 ; left #5 ; land fetchCards:todo ; land fetchChecklist:5 ; add-item ship 1 ; right #1 ; fail fetchCards:doing ; toggle 2 ; rename Delta ; land addItem:5,ship 1 ; land moveCard:5,doing,0 ; toggle 3 ; toggle 1 ; fail moveCard:1,doing,1 ; add Delta 2 ; archive #5 ; toggle 0 ; fail renameCard:5,Delta ; add-item qa 3 ; fail toggleItem:0,51,fals

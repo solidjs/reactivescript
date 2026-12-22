@@ -1,0 +1,1 @@
+state in Contract, one queue mutation doOp; temporarily edited tests/visible.mjs (restored, cmp-verified); 30/30 visible; 8 runs.

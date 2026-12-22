@@ -1,0 +1,224 @@
+// Sprint board: a board page (three columns, a detail panel with a checklist)
+// and an archive page, behind a row of tabs.
+//
+// The board's model lives in app.ts: each page reads one live snapshot
+// (a stream of replies) and every button sends a command that app.ts applies
+// at once, then confirms with the server or rolls back.
+
+type CardRow = {
+  key: string,
+  id: number,
+  label: string,
+  ready: bool,
+  showLeft: bool,
+  showRight: bool,
+  showUp: bool,
+  showDown: bool,
+  leftOff: bool,
+  rightOff: bool,
+}
+
+type ColView = {
+  name: string,
+  heading: string,
+  loading: bool,
+  failed: bool,
+  error: string,
+  cards: CardRow[],
+}
+
+type ItemRow = {
+  key: string,
+  id: number,
+  label: string,
+  ready: bool,
+}
+
+type BoardView = {
+  cols: ColView[],
+  moveError: string,
+  addError: string,
+  archiveError: string,
+  selected: bool,
+  selectedId: number,
+  detailTitle: string,
+  detailColumn: string,
+  renameError: string,
+  itemError: string,
+  checklistLoading: bool,
+  checklistFailed: bool,
+  checklistReady: bool,
+  checklistError: string,
+  items: ItemRow[],
+  progress: string,
+}
+
+type ArchiveRow = {
+  id: number,
+  label: string,
+}
+
+type ArchiveView = {
+  loading: bool,
+  failed: bool,
+  error: string,
+  rows: ArchiveRow[],
+  restoreError: string,
+}
+
+component App:
+  state page = "board"
+  state visit = 1
+  state newCard = ""
+  state titleDraft = ""
+  state itemDraft = ""
+  resource board = boardView(visit) as shape BoardView when page == "board"
+  resource archive = archiveView(visit) as shape ArchiveView when page == "archive"
+  mutation cmd as shape bool parallel
+
+  action openBoard:
+    if page != "board":
+      page = "board"
+      visit = visit + 1
+      newCard = ""
+      titleDraft = ""
+      itemDraft = ""
+  action openArchive:
+    if page != "archive":
+      page = "archive"
+      visit = visit + 1
+      newCard = ""
+      titleDraft = ""
+      itemDraft = ""
+
+  action editNew(v: string):
+    newCard = v
+  action editTitle(v: string):
+    titleDraft = v
+  action editItem(v: string):
+    itemDraft = v
+
+  action retry(col: string):
+    send cmd = boardRetry(visit, col)
+  action pick(id: number):
+    if id != board.selectedId:
+      titleDraft = ""
+      itemDraft = ""
+    send cmd = boardSelect(visit, id)
+  action moveLeft(id: number):
+    send cmd = boardMove(visit, id, "left")
+  action moveRight(id: number):
+    send cmd = boardMove(visit, id, "right")
+  action moveUp(id: number):
+    send cmd = boardMove(visit, id, "up")
+  action moveDown(id: number):
+    send cmd = boardMove(visit, id, "down")
+  action addCard:
+    if newCard.trim() != "":
+      send cmd = boardAddCard(visit, newCard)
+      newCard = ""
+  action rename:
+    if titleDraft.trim() != "":
+      send cmd = boardRename(visit, titleDraft)
+  action archiveCard:
+    send cmd = boardArchive(visit)
+  action toggle(itemId: number):
+    send cmd = boardToggle(visit, itemId)
+  action addItem:
+    if itemDraft.trim() != "":
+      send cmd = boardAddItem(visit, itemDraft)
+      itemDraft = ""
+  action retryArchive:
+    send cmd = archiveRetry(visit)
+  action restore(id: number):
+    send cmd = archiveRestore(visit, id)
+
+  view:
+    column gap=16 padding=16:
+      row gap=8 role="tablist" aria-label="Pages":
+        button "Board" press=openBoard role="tab" testId="tab-board"
+        button "Archive" press=openArchive role="tab" testId="tab-archive"
+      if page == "board":
+        column gap=16:
+          row gap=16 align-items="flex-start":
+            for col in board.cols key=col.name:
+              column gap=8 flex=1 min-width=0 testId=`col-${col.name}`:
+                text col.heading role="heading" aria-level=2 font-weight=700 testId=`head-${col.name}`
+                if col.loading:
+                  text "loading" role="status"
+                if col.failed:
+                  text `error: ${col.error}` role="alert"
+                  button "Retry" press=retry(col.name) testId=`retry-${col.name}`
+                for c in col.cards key=c.key:
+                  row gap=4 align-items="center":
+                    if c.ready:
+                      button c.label press=pick(c.id) testId="card"
+                    else:
+                      text c.label testId="card"
+                    if c.showLeft:
+                      if c.leftOff:
+                        button "←" disabled=true aria-label="Move left" testId="left"
+                      else:
+                        button "←" press=moveLeft(c.id) aria-label="Move left" testId="left"
+                    if c.showRight:
+                      if c.rightOff:
+                        button "→" disabled=true aria-label="Move right" testId="right"
+                      else:
+                        button "→" press=moveRight(c.id) aria-label="Move right" testId="right"
+                    if c.showUp:
+                      button "↑" press=moveUp(c.id) aria-label="Move up" testId="up"
+                    if c.showDown:
+                      button "↓" press=moveDown(c.id) aria-label="Move down" testId="down"
+                if col.name == "todo":
+                  row gap=4:
+                    input value=newCard input=editNew aria-label="New card title" testId="new-card"
+                    button "Add card" press=addCard testId="add-card"
+                  if board.addError != "":
+                    text board.addError role="alert" testId="add-error"
+          if board.moveError != "":
+            text board.moveError role="alert" testId="move-error"
+          if board.archiveError != "":
+            text board.archiveError role="alert" testId="archive-error"
+          column gap=8 padding=12 testId="detail":
+            if board.selected:
+              text board.detailTitle role="heading" aria-level=2 font-weight=700
+              text board.detailColumn
+              row gap=4:
+                input value=titleDraft input=editTitle aria-label="New title" testId="title-input"
+                button "Rename" press=rename testId="rename"
+              if board.renameError != "":
+                text board.renameError role="alert"
+              button "Archive" press=archiveCard destructive=true testId="archive"
+              column gap=4 testId="checklist":
+                if board.checklistLoading:
+                  text "loading checklist" role="status"
+                if board.checklistFailed:
+                  text board.checklistError role="alert"
+                for it in board.items key=it.key:
+                  row gap=4 align-items="center":
+                    text it.label testId="item"
+                    if it.ready:
+                      button "Toggle" press=toggle(it.id) testId="toggle"
+                if board.checklistReady:
+                  text board.progress testId="progress"
+              row gap=4:
+                input value=itemDraft input=editItem aria-label="New item" testId="item-input"
+                button "Add item" press=addItem testId="add-item"
+              if board.itemError != "":
+                text board.itemError role="alert"
+            else:
+              text "select a card"
+      if page == "archive":
+        column gap=8:
+          column gap=4 testId="archived":
+            if archive.loading:
+              text "loading archive" role="status"
+            if archive.failed:
+              text archive.error role="alert"
+              button "Retry" press=retryArchive testId="retry-archive"
+            for r in archive.rows key=r.id:
+              row gap=4 align-items="center":
+                text r.label testId="archived-card"
+                button "Restore" press=restore(r.id) testId="restore"
+          if archive.restoreError != "":
+            text archive.restoreError role="alert" testId="restore-error"

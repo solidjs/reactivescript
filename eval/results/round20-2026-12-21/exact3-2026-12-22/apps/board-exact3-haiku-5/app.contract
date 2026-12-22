@@ -1,0 +1,271 @@
+// The sprint board. The board's data and its optimistic changes live in
+// app.ts; this file lays them out, reads them through `snap`, and sends each
+// change as an action or a mutation that refreshes `snap` when it answers.
+
+type Card = {
+  key: string,
+  id: number,
+  title: string,
+  done: number,
+  total: number,
+  adding: bool,
+  left: bool,
+  right: bool,
+  up: bool,
+  down: bool,
+  leftOff: bool,
+  rightOff: bool,
+}
+
+type ColView = {
+  status: string,
+  error: string,
+  cards: Card[],
+}
+
+type Item = {
+  key: string,
+  id: number,
+  text: string,
+  done: bool,
+  adding: bool,
+}
+
+type Checklist = {
+  status: string,
+  error: string,
+  items: Item[],
+  done: number,
+  total: number,
+}
+
+type Archived = {
+  key: string,
+  id: number,
+  title: string,
+}
+
+type ArchiveView = {
+  status: string,
+  error: string,
+  rows: Archived[],
+  restoreError: string,
+}
+
+type Snap = {
+  todo: ColView,
+  doing: ColView,
+  done: ColView,
+  selId: number,
+  selTitle: string,
+  selCol: string,
+  moveError: string,
+  addError: string,
+  renameError: string,
+  archiveError: string,
+  itemError: string,
+  checklist: Checklist,
+  archive: ArchiveView,
+}
+
+type Ack = {
+  ok: bool,
+}
+
+component App:
+  state page = "board"
+  state gen = 0
+  state newCard = ""
+  state renameTitle = ""
+  state itemText = ""
+  resource snap = snapshot() as shape Snap
+  mutation loadTodo as shape Ack parallel refreshes snap
+  mutation loadDoing as shape Ack parallel refreshes snap
+  mutation loadDone as shape Ack parallel refreshes snap
+  mutation colLoaded as shape Ack parallel refreshes snap
+  mutation archLoaded as shape Ack parallel refreshes snap
+  mutation moved as shape Ack parallel refreshes snap
+  mutation addedCard as shape Ack parallel refreshes snap
+  mutation picked as shape Ack parallel refreshes snap
+  mutation renamed as shape Ack parallel refreshes snap
+  mutation archived as shape Ack parallel refreshes snap
+  mutation toggled as shape Ack parallel refreshes snap
+  mutation itemAdded as shape Ack parallel refreshes snap
+  mutation restored as shape Ack parallel refreshes snap
+  mutation nudged as shape Ack parallel refreshes snap
+
+  task boot mount:
+    after(1, openBoard)
+
+  action openBoard:
+    send loadTodo = loadColumn("todo", gen + 1)
+    send loadDoing = loadColumn("doing", gen + 1)
+    send loadDone = loadColumn("done", gen + 1)
+    send nudged = nudge()
+    gen = gen + 1
+    page = "board"
+    newCard = ""
+    renameTitle = ""
+    itemText = ""
+
+  action showBoard:
+    if page != "board":
+      openBoard()
+
+  action showArchive:
+    if page != "archive":
+      send archLoaded = loadArchive(gen + 1)
+      send nudged = nudge()
+      gen = gen + 1
+      page = "archive"
+      newCard = ""
+      renameTitle = ""
+      itemText = ""
+
+  action move(id: number, dir: string):
+    send moved = moveDir(id, dir)
+    send nudged = nudge()
+
+  action retry(col: string):
+    send colLoaded = loadColumn(col, gen)
+    send nudged = nudge()
+
+  action pick(id: number):
+    send picked = pickCard(id)
+    send nudged = nudge()
+    renameTitle = ""
+
+  action editNew(v: string):
+    newCard = v
+
+  action addNew:
+    if newCard.trim() != "" && snap.todo.status == "ready":
+      send addedCard = addCard(newCard)
+      send nudged = nudge()
+      newCard = ""
+
+  action editRename(v: string):
+    renameTitle = v
+
+  action doRename:
+    if renameTitle.trim() != "":
+      send renamed = renameSel(renameTitle)
+      send nudged = nudge()
+
+  action doArchive:
+    send archived = archiveSel()
+    send nudged = nudge()
+
+  action toggle(id: number, done: bool):
+    send toggled = toggleItem(id, done)
+    send nudged = nudge()
+
+  action editItem(v: string):
+    itemText = v
+
+  action addItemNow:
+    if itemText.trim() != "" && snap.selId != 0 && snap.checklist.status == "ready":
+      send itemAdded = addItemText(itemText)
+      send nudged = nudge()
+      itemText = ""
+
+  action restore(id: number):
+    send restored = restoreRow(id)
+    send nudged = nudge()
+
+  view:
+    column(gap=16, padding=16):
+      row(gap=8):
+        button("Board", press=showBoard, testId="tab-board")
+        button("Archive", press=showArchive, testId="tab-archive")
+      if page == "board":
+        row(gap=16):
+          Column(name="todo", label="To do", col=snap.todo, move=move, retry=retry, pick=pick):
+            row(gap=8):
+              input(value=newCard, input=editNew, aria-label="New card", testId="new-card")
+              button("Add card", press=addNew, testId="add-card")
+            if snap.addError != "":
+              text(`add error: ${snap.addError}`, role="status", testId="add-error")
+          Column(name="doing", label="Doing", col=snap.doing, move=move, retry=retry, pick=pick)
+          Column(name="done", label="Done", col=snap.done, move=move, retry=retry, pick=pick)
+        if snap.moveError != "":
+          text(`move error: ${snap.moveError}`, role="status", testId="move-error")
+        if snap.archiveError != "":
+          text(`archive error: ${snap.archiveError}`, role="status", testId="archive-error")
+        column(gap=8, padding=12, testId="detail"):
+          if snap.selId == 0:
+            text("select a card")
+          else:
+            text(`#${snap.selId} ${snap.selTitle}`, role="heading", aria-level=2)
+            text(`in ${snap.selCol}`)
+            row(gap=8):
+              input(value=renameTitle, input=editRename, aria-label="Title", testId="title-input")
+              button("rename", press=doRename, testId="rename")
+            if snap.renameError != "":
+              text(`rename error: ${snap.renameError}`, role="status", testId="rename-error")
+            button("archive", press=doArchive, testId="archive")
+            if snap.itemError != "":
+              text(`item error: ${snap.itemError}`, role="status", testId="item-error")
+            column(gap=4, testId="checklist"):
+              if snap.checklist.status == "loading":
+                text("loading checklist")
+              elif snap.checklist.status == "error":
+                text(`checklist error: ${snap.checklist.error}`, role="status")
+              else:
+                for it in snap.checklist.items key=it.key:
+                  row(gap=8):
+                    text(it.adding ? `[ ] ${it.text} (adding…)` : (it.done ? `[x] ${it.text}` : `[ ] ${it.text}`), testId="item")
+                    if !it.adding:
+                      button("toggle", press=toggle(it.id, !it.done), testId="toggle")
+                text(`${snap.checklist.done}/${snap.checklist.total} done`, testId="progress")
+            row(gap=8):
+              input(value=itemText, input=editItem, aria-label="Item", testId="item-input")
+              button("add item", press=addItemNow, testId="add-item")
+      if page == "archive":
+        column(gap=8, testId="archive-page"):
+          column(gap=6, testId="archived"):
+            if snap.archive.status == "loading":
+              text("loading archive")
+            elif snap.archive.status == "error":
+              text(`archive error: ${snap.archive.error}`, role="status")
+            else:
+              for a in snap.archive.rows key=a.key:
+                row(gap=8):
+                  text(`#${a.id} ${a.title}`, testId="archived-card")
+                  button("restore", press=restore(a.id), testId="restore")
+          if snap.archive.restoreError != "":
+            text(`restore error: ${snap.archive.restoreError}`, role="status", testId="restore-error")
+
+component Column:
+  props:
+    name: string
+    label: string
+    col: ColView
+    move: action(number, string)
+    retry: action(string)
+    pick: action(number)
+  slot
+  view:
+    column(gap=8, min-width=220, testId=`col-${name}`):
+      text(col.status == "ready" ? `${label} (${col.cards.length})` : label, role="heading", aria-level=2, testId=`head-${name}`)
+      if col.status == "loading":
+        text("loading")
+      elif col.status == "error":
+        text(`error: ${col.error}`, role="status")
+        button("Retry", press=retry(name), testId=`retry-${name}`)
+      else:
+        for c in col.cards key=c.key:
+          row(gap=6):
+            if c.adding:
+              text(`${c.title} (adding…)`, testId="card")
+            else:
+              button(`#${c.id} ${c.title} · ${c.done}/${c.total}`, press=pick(c.id), testId="card")
+            if c.left:
+              button("left", press=move(c.id, "left"), disabled=c.leftOff, testId="left")
+            if c.up:
+              button("up", press=move(c.id, "up"), testId="up")
+            if c.down:
+              button("down", press=move(c.id, "down"), testId="down")
+            if c.right:
+              button("right", press=move(c.id, "right"), disabled=c.rightOff, testId="right")
+      children

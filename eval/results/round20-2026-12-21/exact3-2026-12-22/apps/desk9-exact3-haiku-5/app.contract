@@ -1,0 +1,594 @@
+// Issue desk: issues, help and settings behind one row of tabs.
+// Writes are optimistic: each change is an entry in `ops`, shown at once, and removed
+// again when the server declines it. Each kind of write has its own queued mutation, so
+// a reply always reaches the change it answers.
+
+type Issue = {
+  id: number,
+  title: string,
+  assignee: string?,
+}
+
+type IssueList = {
+  ok: bool,
+  error: string,
+  everOk: bool,
+  items: Issue[100],
+}
+
+type Detail = {
+  ok: bool,
+  error: string,
+  found: bool,
+  id: number,
+  title: string,
+  body: string,
+}
+
+type Note = {
+  author: string,
+  text: string,
+}
+
+type NoteList = {
+  ok: bool,
+  error: string,
+  rows: Note[50],
+}
+
+type LabelList = {
+  ok: bool,
+  error: string,
+  labels: string[50],
+}
+
+type Hit = {
+  id: number,
+  name: string,
+}
+
+type HitList = {
+  ok: bool,
+  error: string,
+  query: string,
+  hits: Hit[20],
+}
+
+type HelpItem = {
+  ok: bool,
+  error: string,
+  found: bool,
+  id: number,
+  name: string,
+  blurb: string,
+}
+
+type Cfg = {
+  seq: number,
+  gen: number,
+  ok: bool,
+  error: string,
+  name: string,
+  theme: string,
+  density: string,
+}
+
+type Reply = {
+  seq: number,
+  gen: number,
+  id: number,
+  who: string,
+  text: string,
+  origin: string,
+  ok: bool,
+  error: string,
+}
+
+type Op = {
+  seq: number,
+  gen: number,
+  kind: string,
+  id: number,
+  who: string,
+  text: string,
+  origin: string,
+}
+
+type Row = {
+  key: string,
+  id: number,
+  text: string,
+}
+
+// The last change of `kind` made to issue `id`, if any.
+fn lastOp(ops: Op[128], id: number, kind: string) -> Op? = ops.filter(o => o.id == id && o.kind == kind).at(-1)
+
+fn titleOf(ops: Op[128], id: number, base: string) -> string = match lastOp(ops, id, "rename") {
+  case some(o) => o.text,
+  case none => base,
+}
+
+fn assigneeOf(ops: Op[128], id: number, base: string?) -> string? = match lastOp(ops, id, "assign") {
+  case some(o) => some(o.text),
+  case none => base,
+}
+
+fn closedIn(ops: Op[128], id: number) -> bool = match lastOp(ops, id, "close") {
+  case some(o) => true,
+  case none => false,
+}
+
+// The last add or remove of `label` on issue `id`.
+fn lastLabel(ops: Op[128], id: number, label: string) -> Op? = ops.filter(o => o.id == id && (o.kind == "addLabel" || o.kind == "removeLabel") && o.text == label).at(-1)
+
+fn labelOn(ops: Op[128], id: number, label: string, base: bool) -> bool = match lastLabel(ops, id, label) {
+  case some(o) => o.kind == "addLabel",
+  case none => base,
+}
+
+fn isLastAdd(ops: Op[128], o: Op) -> bool = match lastLabel(ops, o.id, o.text) {
+  case some(l) => l.seq == o.seq,
+  case none => false,
+}
+
+component App:
+  state page = "issues"
+  state gen = 0
+  state seq = 0
+  state ops: Op[128] = []
+  state acked: number[128] = []
+  state listFilter = "open"
+  state user = "guest"
+  state selected = 0
+  state titleInput = ""
+  state labelInput = ""
+  state commentInput = ""
+  state assignErr = ""
+  state renameErr = ""
+  state closeErr = ""
+  state postErr = ""
+  state labelErr = ""
+  state rowErr = ""
+  state query = ""
+  state hitSel = 0
+  state loaded = false
+  state loadErr = ""
+  state saving = false
+  state pendName = ""
+  state pendTheme = ""
+  state pendDensity = ""
+  state savedName = ""
+  state savedTheme = ""
+  state savedDensity = ""
+  state draftName = ""
+  state draftTheme = ""
+  state draftDensity = ""
+  state saveErr = ""
+
+  resource openRes = loadList("open") as shape IssueList
+  resource closedRes = loadList("closed") as shape IssueList when listFilter == "closed"
+  resource detail = loadDetail(selected) as shape Detail when selected != 0
+  resource notes = loadComments(selected) as shape NoteList when selected != 0
+  resource labelRes = loadLabels(selected) as shape LabelList when selected != 0
+  resource hits = findHits(query) as shape HitList when query.length >= 2
+  resource related = findHits(detail.title) as shape HitList when relatedOn
+  resource item = loadItem(hitSel) as shape HelpItem when hitSel != 0
+
+  mutation loadM as shape Cfg queue then onLoaded
+  mutation saveM as shape Cfg queue then onSaved
+  mutation assignM as shape Reply queue then onAssigned
+  mutation renameM as shape Reply queue then onRenamed
+  mutation closeM as shape Reply queue then onClosed
+  mutation postM as shape Reply queue then onPosted
+  mutation labelM as shape Reply queue then onLabel
+
+  derive openRows = openRes.items.filter(i => !closedIn(ops, i.id))
+  derive openCount = openRows.length
+  derive tabIssues = openRes.everOk ? `Issues (${openCount})` : "Issues"
+  derive listBusy = listFilter == "open" ? pending(openRes) : pending(closedRes)
+  derive listError = listFilter == "open" ? openRes.error : closedRes.error
+  derive listShown = (listFilter == "open" ? openRows : closedRes.items).map(i => Row(key=`${i.id}`, id=i.id, text=`#${i.id} ${titleOf(ops, i.id, i.title)} (${assigneeOf(ops, i.id, i.assignee) ?? "unassigned"})`))
+  derive detailHeading = `#${selected} ${titleOf(ops, selected, detail.title)}`
+  derive relatedOn = selected != 0 && !pending(detail) && detail.found && detail.id == selected
+  derive relatedTop = related.hits.slice(0, 3)
+  derive postsShown = ops.filter(o => o.id == selected && o.kind == "post" && !notes.rows.some(c => c.author == o.who && c.text == o.text))
+  derive noteRows = notes.rows.map(c => Row(key=`${c.author}|${c.text}`, id=0, text=`${c.author}: ${c.text}`))
+  derive postRows = postsShown.map(o => Row(key=`post${o.seq}`, id=o.seq, text=`${o.who}: ${o.text}${acked.includes(o.seq) ? "" : " (sending…)"}`))
+  derive labelRows = labelRes.labels.filter(l => labelOn(ops, selected, l, true)).concat(ops.filter(o => o.id == selected && o.kind == "addLabel" && !labelRes.labels.includes(o.text) && isLastAdd(ops, o)).map(o => o.text)).map(l => Row(key=l, id=0, text=l))
+  derive hitRows = hits.hits.map(h => Row(key=`${h.id}`, id=h.id, text=`${h.id == hitSel ? "> " : ""}${h.name}`))
+  derive nameError = draftName.trim() == "" ? "Display name is required" : draftName.length > 20 ? `Display name must be at most 20 characters, not ${draftName.length}` : ""
+  derive savedLine = `Saved: ${saving ? pendName : savedName} · ${saving ? pendTheme : savedTheme} · ${saving ? pendDensity : savedDensity}${saving ? " (saving…)" : ""}`
+
+  // Leaving a page discards it: entering one starts it as the app opened.
+  action enter(p: string):
+    if p != page:
+      let g = gen + 1
+      let s = seq + 1
+      gen = g
+      seq = s
+      page = p
+      listFilter = "open"
+      user = "guest"
+      selected = 0
+      titleInput = ""
+      labelInput = ""
+      commentInput = ""
+      assignErr = ""
+      renameErr = ""
+      closeErr = ""
+      postErr = ""
+      labelErr = ""
+      rowErr = ""
+      query = ""
+      hitSel = 0
+      loaded = false
+      loadErr = ""
+      saving = false
+      saveErr = ""
+      if p == "settings":
+        send loadM = loadCfg(s, g)
+      if p == "issues":
+        refresh openRes
+
+  action setUser(v: string):
+    user = v
+
+  action setFilter(f: string):
+    if f != listFilter:
+      listFilter = f
+      if f == "open":
+        refresh openRes
+
+  action pickIssue(id: number):
+    selected = id
+    titleInput = ""
+    labelInput = ""
+    commentInput = ""
+    assignErr = ""
+    renameErr = ""
+    closeErr = ""
+    postErr = ""
+    labelErr = ""
+
+  action retryDetail:
+    refresh detail
+
+  action editTitle(v: string):
+    titleInput = v
+
+  action assignTo(id: number, origin: string):
+    let s = seq + 1
+    seq = s
+    ops = ops.concat([Op(seq=s, gen=gen, kind="assign", id=id, who=user, text=user, origin=origin)]).slice(-128)
+    if origin == "row":
+      rowErr = ""
+    else:
+      assignErr = ""
+    send assignM = doAssign(s, gen, id, user, origin)
+
+  action renameTo:
+    let t = titleInput.trim()
+    if t != "" && selected != 0:
+      let s = seq + 1
+      seq = s
+      ops = ops.concat([Op(seq=s, gen=gen, kind="rename", id=selected, who=user, text=t, origin="detail")]).slice(-128)
+      renameErr = ""
+      send renameM = doRename(s, gen, selected, t)
+
+  action closeFrom(id: number, origin: string):
+    let s = seq + 1
+    seq = s
+    ops = ops.concat([Op(seq=s, gen=gen, kind="close", id=id, who=user, text="", origin=origin)]).slice(-128)
+    if origin == "row":
+      rowErr = ""
+    else:
+      closeErr = ""
+    send closeM = doClose(s, gen, id, origin)
+
+  action editComment(v: string):
+    commentInput = v
+
+  action postComment:
+    let t = commentInput.trim()
+    if t != "" && selected != 0:
+      let s = seq + 1
+      seq = s
+      ops = ops.concat([Op(seq=s, gen=gen, kind="post", id=selected, who=user, text=t, origin="detail")]).slice(-128)
+      commentInput = ""
+      postErr = ""
+      send postM = doPost(s, gen, selected, user, t)
+
+  action editLabel(v: string):
+    labelInput = v
+
+  action addLabelNow:
+    let l = labelInput.trim()
+    if l != "" && selected != 0 && !labelRows.some(r => r.key == l):
+      let s = seq + 1
+      seq = s
+      ops = ops.concat([Op(seq=s, gen=gen, kind="addLabel", id=selected, who=user, text=l, origin="detail")]).slice(-128)
+      labelInput = ""
+      labelErr = ""
+      send labelM = doAddLabel(s, gen, selected, l)
+
+  action removeLabelNow(label: string):
+    let s = seq + 1
+    seq = s
+    ops = ops.concat([Op(seq=s, gen=gen, kind="removeLabel", id=selected, who=user, text=label, origin="detail")]).slice(-128)
+    labelErr = ""
+    send labelM = doRemoveLabel(s, gen, selected, label)
+
+  action onAssigned:
+    match assignM:
+      some(r):
+        if !r.ok:
+          ops = ops.filter(o => o.seq != r.seq)
+          if r.origin == "row":
+            if r.gen == gen:
+              rowErr = "row error: " + r.error
+          elif r.gen == gen && r.id == selected:
+            assignErr = r.error
+      none:
+        rowErr = rowErr
+
+  action onRenamed:
+    match renameM:
+      some(r):
+        if !r.ok:
+          ops = ops.filter(o => o.seq != r.seq)
+          if r.gen == gen && r.id == selected:
+            renameErr = "rename error: " + r.error
+      none:
+        renameErr = renameErr
+
+  action onClosed:
+    match closeM:
+      some(r):
+        if !r.ok:
+          ops = ops.filter(o => o.seq != r.seq)
+          if r.origin == "row":
+            if r.gen == gen:
+              rowErr = "row error: " + r.error
+          elif r.gen == gen && r.id == selected:
+            closeErr = "close error: " + r.error
+      none:
+        closeErr = closeErr
+
+  action onPosted:
+    match postM:
+      some(r):
+        if r.ok:
+          acked = acked.concat([r.seq]).slice(-128)
+        else:
+          ops = ops.filter(o => o.seq != r.seq)
+          if r.gen == gen && r.id == selected:
+            postErr = "post error: " + r.error
+      none:
+        postErr = postErr
+
+  action onLabel:
+    match labelM:
+      some(r):
+        if !r.ok:
+          ops = ops.filter(o => o.seq != r.seq)
+          if r.gen == gen && r.id == selected:
+            labelErr = "label error: " + r.error
+      none:
+        labelErr = labelErr
+
+  action openRelated(id: number):
+    let g = gen + 1
+    gen = g
+    page = "help"
+    query = detail.title
+    hitSel = id
+
+  action editQuery(v: string):
+    query = v
+
+  action pickHit(id: number):
+    hitSel = id
+
+  action retryItem:
+    refresh item
+
+  action retryLoad:
+    let s = seq + 1
+    seq = s
+    loadErr = ""
+    send loadM = loadCfg(s, gen)
+
+  action onLoaded:
+    match loadM:
+      some(r):
+        if r.gen == gen:
+          if r.ok:
+            loaded = true
+            loadErr = ""
+            savedName = r.name
+            savedTheme = r.theme
+            savedDensity = r.density
+            draftName = r.name
+            draftTheme = r.theme
+            draftDensity = r.density
+          else:
+            loadErr = r.error
+      none:
+        loadErr = loadErr
+
+  action editName(v: string):
+    draftName = v
+
+  action setTheme(t: string):
+    draftTheme = t
+
+  action toggleDensity:
+    draftDensity = draftDensity == "compact" ? "comfortable" : "compact"
+
+  action saveNow:
+    if nameError == "":
+      let s = seq + 1
+      seq = s
+      saving = true
+      pendName = draftName
+      pendTheme = draftTheme
+      pendDensity = draftDensity
+      saveErr = ""
+      send saveM = doSave(s, gen, draftName, draftTheme, draftDensity)
+
+  action onSaved:
+    match saveM:
+      some(r):
+        if r.ok:
+          saving = false
+          savedName = r.name
+          savedTheme = r.theme
+          savedDensity = r.density
+        else:
+          saving = false
+          if r.gen == gen:
+            saveErr = "Save failed: " + r.error
+      none:
+        saving = saving
+
+  view:
+    column gap=12 padding=16 testId="app":
+      row gap=8:
+        button(tabIssues, press=enter("issues"), testId="tab-issues")
+        button("Help", press=enter("help"), testId="tab-help")
+        button("Settings", press=enter("settings"), testId="tab-settings")
+      if page == "issues":
+        column gap=12:
+          row gap=8:
+            input(value=user, input=setUser, aria-label="Current user", testId="user")
+            button("Open", press=setFilter("open"), testId="filter-open")
+            button("Closed", press=setFilter("closed"), testId="filter-closed")
+          column gap=4 testId="list":
+            if listBusy:
+              text `loading ${listFilter} issues`
+            elif listError != "":
+              text `list error: ${listError}`
+            else:
+              for r in listShown key=r.key:
+                row gap=8:
+                  button(r.text, press=pickIssue(r.id), testId="issue")
+                  button(`assign to ${user}`, press=assignTo(r.id, "row"), testId="row-assign")
+                  if listFilter == "open":
+                    button("close", press=closeFrom(r.id, "row"), testId="row-close")
+          if rowErr != "":
+            text rowErr role="status" testId="row-error"
+          column gap=8 testId="detail":
+            if selected == 0:
+              text "select an issue"
+            else:
+              if pending(detail):
+                text `loading #${selected}`
+              elif !detail.ok:
+                text `detail error: ${detail.error}`
+              elif !detail.found:
+                text `detail error: issue #${selected} not found`
+              else:
+                text detailHeading role="heading" aria-level=2
+                text detail.body
+              button("retry", press=retryDetail, testId="retry")
+              button(`assign to ${user}`, press=assignTo(selected, "detail"), testId="assign")
+              if assignErr != "":
+                text assignErr role="status" testId="assign-error"
+              row gap=8:
+                input(value=titleInput, input=editTitle, aria-label="New title", testId="title-input")
+                button("rename", press=renameTo, testId="rename")
+              if renameErr != "":
+                text renameErr role="status" testId="rename-error"
+              button("close", press=closeFrom(selected, "detail"), testId="close")
+              if closeErr != "":
+                text closeErr role="status" testId="close-error"
+              column gap=4 testId="comments":
+                if pending(notes):
+                  text "loading comments"
+                elif !notes.ok:
+                  text `comments error: ${notes.error}`
+                else:
+                  for c in noteRows key=c.key:
+                    text c.text testId="comment"
+                for c in postRows key=c.key:
+                  text c.text testId="comment"
+              row gap=8:
+                input(value=commentInput, input=editComment, aria-label="Comment", testId="comment-input")
+                button("post", press=postComment, testId="post")
+              if postErr != "":
+                text postErr role="status" testId="post-error"
+              column gap=4 testId="labels":
+                if pending(labelRes):
+                  text "loading labels"
+                elif !labelRes.ok:
+                  text `labels error: ${labelRes.error}`
+                else:
+                  for l in labelRows key=l.key:
+                    row gap=8:
+                      text l.text testId="label"
+                      button(`remove ${l.text}`, press=removeLabelNow(l.text), testId="remove-label")
+              row gap=8:
+                input(value=labelInput, input=editLabel, aria-label="Label", testId="label-input")
+                button("add", press=addLabelNow, testId="add-label")
+              if labelErr != "":
+                text labelErr role="status" testId="label-error"
+              if relatedOn:
+                column gap=4 testId="related":
+                  if pending(related):
+                    text "finding related help"
+                  elif !related.ok:
+                    text `related help failed: ${related.error}`
+                  elif related.hits.length == 0:
+                    text "no related help"
+                  else:
+                    for h in relatedTop key=h.id:
+                      button(h.name, press=openRelated(h.id), testId="related-hit")
+      elif page == "help":
+        column gap=12 testId="help":
+          input(value=query, input=editQuery, aria-label="Query", testId="query")
+          column gap=4 testId="results":
+            if query.length == 1:
+              text `too short: ${query}`
+            elif query.length >= 2:
+              if pending(hits):
+                text "searching…"
+              elif !hits.ok:
+                text `search failed: ${hits.error}`
+              else:
+                text `${hits.hits.length} results for ${hits.query}`
+              for h in hitRows key=h.key:
+                button(h.text, press=pickHit(h.id), testId="hit")
+          column gap=4 testId="item":
+            if hitSel == 0:
+              text "pick a result"
+            elif pending(item):
+              text "loading…"
+            elif !item.ok:
+              text `failed: ${item.error}`
+              button("retry", press=retryItem, testId="retry-item")
+            elif !item.found:
+              text `item ${hitSel} not found`
+            else:
+              text item.name role="heading" aria-level=2
+              text item.blurb
+      else:
+        column gap=12 testId="settings":
+          if pending(loadM):
+            text "Loading settings…" testId="load"
+          elif loadErr != "":
+            text `Could not load settings: ${loadErr}` testId="load"
+            button("Retry", press=retryLoad, testId="retry-load")
+          if loaded:
+            text savedLine testId="saved"
+            input(value=draftName, input=editName, aria-label="Display name", testId="name")
+            text `${draftName.length}/20` testId="name-count"
+            if nameError != "":
+              text nameError role="status" testId="name-error"
+            row gap=8:
+              button("Light", press=setTheme("light"), testId="theme-light")
+              button("Dark", press=setTheme("dark"), testId="theme-dark")
+              button("Density", press=toggleDensity, testId="density-toggle")
+            text `Preview: ${draftTheme} / ${draftDensity}` testId="preview"
+            button("Save", press=saveNow, testId="save")
+            if saveErr != "":
+              text saveErr role="status" testId="save-error"

@@ -1,0 +1,534 @@
+// Issue desk: an issue tracker, a help catalogue and settings behind three tabs.
+// Reads answer a reply record with an error field. Writes are optimistic: a write
+// shows at once as an overlay (Ov), which settleHead keeps when the server accepts
+// it and removes when the server declines it.
+
+type Issue = {
+  id: number,
+  title: string,
+  assignee: string?,
+}
+
+type ListReply = {
+  error: string,
+  items: Issue[120],
+}
+
+type IssueOne = {
+  error: string,
+  found: bool,
+  id: number,
+  title: string,
+  body: string,
+}
+
+type Comment = {
+  author: string,
+  text: string,
+}
+
+type CommentsReply = {
+  error: string,
+  items: Comment[256],
+}
+
+type LabelsReply = {
+  error: string,
+  items: string[64],
+}
+
+type Hit = {
+  id: number,
+  name: string,
+}
+
+type HitsReply = {
+  error: string,
+  items: Hit[64],
+}
+
+type HelpItem = {
+  error: string,
+  found: bool,
+  id: number,
+  name: string,
+  blurb: string,
+}
+
+type Prefs = {
+  name: string,
+  theme: string,
+  density: string,
+}
+
+type SettingsReply = {
+  error: string,
+  name: string,
+  theme: string,
+  density: string,
+}
+
+type Reply = {
+  ok: bool,
+  error: string,
+}
+
+// An optimistic change: shown while its write is in flight, kept once accepted,
+// removed when declined.
+type Ov = {
+  id: number,
+  kind: string,
+  issue: number,
+  who: string,
+  val: string,
+}
+
+// A write in flight, in the order it was sent.
+type Op = {
+  id: number,
+  kind: string,
+  issue: number,
+  dec: bool,
+}
+
+type Row = {
+  id: number,
+  title: string,
+  who: string,
+}
+
+type Line = {
+  key: string,
+  val: string,
+}
+
+fn textOr(os: Ov[], kind: string, issue: number, base: string) -> string = match os.filter(o => o.kind == kind && o.issue == issue).at(-1) {
+  case some(o) => o.val,
+  case none => base,
+}
+
+fn isClosed(os: Ov[], issue: number) -> bool = os.some(o => o.kind == "close" && o.issue == issue)
+
+fn lastLabelOp(os: Ov[], issue: number, lbl: string) -> string = match os.filter(o => (o.kind == "addLabel" || o.kind == "removeLabel") && o.issue == issue && o.val == lbl).at(-1) {
+  case some(o) => o.kind,
+  case none => "",
+}
+
+fn rowOf(i: Issue, os: Ov[]) -> Row = Row(id=i.id, title=textOr(os, "rename", i.id, i.title), who=textOr(os, "assign", i.id, i.assignee ?? ""))
+
+component App:
+  state tab = "issues"
+  state user = "guest"
+  state filter = "open"
+  state sel = 0
+  state openCount = -1
+  state opSeq = 0
+  state ovs: Ov[128] = []
+  state ops: Op[64] = []
+  state titleInput = ""
+  state commentInput = ""
+  state labelInput = ""
+  state assignErr = ""
+  state renameErr = ""
+  state closeErr = ""
+  state postErr = ""
+  state labelErr = ""
+  state rowErr = ""
+  state query = ""
+  state selHit = 0
+  state nameEdit: string? = none
+  state themeEdit: string? = none
+  state densityEdit: string? = none
+  state savingText = ""
+  state saveErr = ""
+  state lastSaved: Prefs? = none
+
+  mutation listM as shape ListReply then listArrived
+  mutation writeM as shape Reply queue then settleHead
+  mutation saveM as shape SettingsReply then keepSaved
+
+  resource detailRes = issueOne(sel) as shape IssueOne else empty() when sel > 0
+
+  derive detailLoading = pending(detailRes)
+  derive detailFailed = !detailLoading && detailRes.error != ""
+  derive detailFound = !detailLoading && detailRes.error == "" && detailRes.found
+  derive detailMissing = !detailLoading && detailRes.error == "" && !detailRes.found
+  derive detailTitle = textOr(ovs, "rename", sel, detailRes.title)
+
+  resource relRes = helpSearch(detailRes.title) as shape HitsReply else empty() when detailFound
+  resource commentsRes = issueComments(sel) as shape CommentsReply else empty() when sel > 0
+  resource labelsRes = issueLabels(sel) as shape LabelsReply else empty() when sel > 0
+  resource helpRes = helpSearch(query) as shape HitsReply else empty() when query.length >= 2
+  resource itemRes = helpItem(selHit) as shape HelpItem else empty() when selHit > 0
+  resource settingsRes = loadSettingsTS() as shape SettingsReply else empty() when tab == "settings"
+
+  task boot mount:
+    after(1, boot)
+
+  derive listXs = match listM { case some(r) => r.items, case none => [] }
+  derive listErr = match listM { case some(r) => r.error, case none => "" }
+  derive listLoading = pending(listM)
+  derive listFailed = !listLoading && listErr != ""
+  derive rows = listXs.filter(i => filter == "closed" || !isClosed(ovs, i.id)).map(i => rowOf(i, ovs))
+  derive openShown = filter == "open" && !listLoading && !listFailed ? rows : []
+  derive issuesLabel = openCount < 0 ? "Issues" : `Issues (${openCount})`
+  derive lastOk = match writeM { case some(r) => r.ok, case none => false }
+  derive lastErr = match writeM { case some(r) => r.error, case none => "" }
+
+  derive detailMsg = detailRes.error
+
+  derive relLoading = pending(relRes)
+  derive relFailed = !relLoading && relRes.error != ""
+  derive relTop = relRes.items.slice(0, 3)
+
+  derive commentsLoading = pending(commentsRes)
+  derive commentsFailed = !commentsLoading && commentsRes.error != ""
+  derive cmtLines = commentsRes.items.map(c => Line(key=`s${c.author}:${c.text}`, val=`${c.author}: ${c.text}`)).concat(ovs.filter(o => o.kind == "comment" && o.issue == sel).map(o => Line(key=`o${o.id}`, val=`${o.who}: ${o.val}${ops.some(p => p.id == o.id) ? " (sending…)" : ""}`)))
+
+  derive labelsLoading = pending(labelsRes)
+  derive labelsFailed = !labelsLoading && labelsRes.error != ""
+  derive labelNames = labelsRes.items.filter(l => lastLabelOp(ovs, sel, l) != "removeLabel").concat(ovs.filter(o => o.kind == "addLabel" && o.issue == sel).map(o => o.val).filter(l => !labelsRes.items.includes(l) && lastLabelOp(ovs, sel, l) == "addLabel"))
+
+  derive helpHits = query.length >= 2 ? helpRes.items : []
+  derive helpFailed = query.length >= 2 && !pending(helpRes) && helpRes.error != ""
+  derive helpLine = query.length == 0 ? "" : query.length == 1 ? `too short: ${query}` : pending(helpRes) ? "searching…" : helpFailed ? `search failed: ${helpRes.error}` : `${helpRes.items.length} results for ${query}`
+  derive itemLoading = pending(itemRes)
+  derive itemFailed = !itemLoading && itemRes.error != ""
+  derive itemMissing = !itemLoading && itemRes.error == "" && !itemRes.found
+
+  derive settingsLoading = pending(settingsRes)
+  derive settingsFailed = !settingsLoading && settingsRes.error != ""
+  derive loadText = settingsFailed ? `Could not load settings: ${settingsRes.error}` : settingsLoading ? "Loading settings…" : ""
+  derive loadedPrefs = Prefs(name=settingsRes.name, theme=settingsRes.theme, density=settingsRes.density)
+  derive nameShown = nameEdit ?? settingsRes.name
+  derive themeShown = themeEdit ?? settingsRes.theme
+  derive densityShown = densityEdit ?? settingsRes.density
+  derive nameLen = nameShown.length
+  derive nameErr = nameLen == 0 ? "Display name is required" : nameLen > 20 ? `Display name must be at most 20 characters, not ${nameLen}` : ""
+  derive savedBase = match lastSaved { case some(s) => s, case none => loadedPrefs }
+  derive savedLine = pending(saveM) ? `Saved: ${savingText} (saving…)` : `Saved: ${savedBase.name} · ${savedBase.theme} · ${savedBase.density}`
+
+  action boot:
+    send listM = listIssues("open")
+
+  action listArrived:
+    if filter == "open" && tab == "issues" && listErr == "":
+      openCount = listXs.filter(i => !isClosed(ovs, i.id)).length
+
+  action keepSaved:
+    match saveM:
+      some(r):
+        saveErr = r.error
+        if r.error == "":
+          lastSaved = some(Prefs(name=r.name, theme=r.theme, density=r.density))
+      none:
+        saveErr = ""
+
+  action resetIssues:
+    sel = 0
+    filter = "open"
+    user = "guest"
+    titleInput = ""
+    commentInput = ""
+    labelInput = ""
+    assignErr = ""
+    renameErr = ""
+    closeErr = ""
+    postErr = ""
+    labelErr = ""
+    rowErr = ""
+    ovs = []
+
+  action resetHelp:
+    query = ""
+    selHit = 0
+
+  action resetSettings:
+    nameEdit = none
+    themeEdit = none
+    densityEdit = none
+    saveErr = ""
+    lastSaved = none
+
+  action goTab(t: string):
+    if t != tab:
+      tab = t
+      resetIssues()
+      resetHelp()
+      resetSettings()
+      if t == "issues":
+        send listM = listIssues("open")
+
+  action openRelated(id: number, title: string):
+    tab = "help"
+    resetIssues()
+    resetSettings()
+    query = title
+    selHit = id
+
+  action setUser(v: string):
+    user = v
+
+  action setFilter(f: string):
+    if f != filter:
+      filter = f
+      send listM = listIssues(f)
+
+  action pickIssue(id: number):
+    if id != sel:
+      sel = id
+      titleInput = ""
+      commentInput = ""
+      labelInput = ""
+      assignErr = ""
+      renameErr = ""
+      closeErr = ""
+      postErr = ""
+      labelErr = ""
+      ovs = ovs.filter(o => o.kind == "assign" || o.kind == "rename" || o.kind == "close")
+
+  action editTitle(v: string):
+    titleInput = v
+
+  action editComment(v: string):
+    commentInput = v
+
+  action editLabel(v: string):
+    labelInput = v
+
+  action retryDetail:
+    refresh detailRes
+
+  action startOp(kind: string, issue: number, a: string, b: string, ovKind: string, who: string, val: string, dec: bool):
+    ops = ops.concat([Op(id=opSeq + 1, kind=kind, issue=issue, dec=dec)])
+    ovs = ovs.concat([Ov(id=opSeq + 1, kind=ovKind, issue=issue, who=who, val=val)])
+    opSeq = opSeq + 1
+    send writeM = doWrite(kind, issue, a, b)
+
+  action doAssign:
+    if sel > 0:
+      assignErr = ""
+      startOp("assign", sel, user, "", "assign", "", user, false)
+
+  action doRename:
+    if sel > 0 && titleInput != "":
+      renameErr = ""
+      startOp("rename", sel, titleInput, "", "rename", "", titleInput, false)
+
+  action doClose:
+    if sel > 0:
+      closeErr = ""
+      if openShown.some(r => r.id == sel):
+        openCount = openCount - 1
+        startOp("close", sel, "", "", "close", "", "", true)
+      else:
+        startOp("close", sel, "", "", "close", "", "", false)
+
+  action doRowAssign(id: number):
+    rowErr = ""
+    startOp("rowAssign", id, user, "", "assign", "", user, false)
+
+  action doRowClose(id: number):
+    rowErr = ""
+    if openShown.some(r => r.id == id):
+      openCount = openCount - 1
+      startOp("rowClose", id, "", "", "close", "", "", true)
+    else:
+      startOp("rowClose", id, "", "", "close", "", "", false)
+
+  action doPost:
+    if sel > 0 && commentInput != "":
+      postErr = ""
+      startOp("comment", sel, user, commentInput, "comment", user, commentInput, false)
+      commentInput = ""
+
+  action doAddLabel:
+    if sel > 0 && labelInput != "" && !labelNames.includes(labelInput):
+      labelErr = ""
+      startOp("addLabel", sel, labelInput, "", "addLabel", "", labelInput, false)
+      labelInput = ""
+
+  action doRemoveLabel(lbl: string):
+    if sel > 0:
+      labelErr = ""
+      startOp("removeLabel", sel, lbl, "", "removeLabel", "", lbl, false)
+
+  action settleHead:
+    match ops.at(0):
+      some(d):
+        ops = ops.slice(1)
+        if !lastOk:
+          ovs = ovs.filter(o => o.id != d.id)
+          if d.kind == "assign":
+            assignErr = `assign error: ${lastErr}`
+          elif d.kind == "rename":
+            renameErr = `rename error: ${lastErr}`
+          elif d.kind == "close":
+            closeErr = `close error: ${lastErr}`
+          elif d.kind == "comment":
+            postErr = `post error: ${lastErr}`
+          elif d.kind == "addLabel" || d.kind == "removeLabel":
+            labelErr = `label error: ${lastErr}`
+          else:
+            rowErr = `row error: ${lastErr}`
+          if d.dec:
+            openCount = openCount + 1
+      none:
+        openCount = openCount
+
+  action pickHit(id: number):
+    selHit = id
+
+  action editQuery(v: string):
+    query = v
+
+  action retryItem:
+    refresh itemRes
+
+  action editName(v: string):
+    nameEdit = some(v)
+
+  action pickTheme(t: string):
+    themeEdit = some(t)
+
+  action toggleDensity:
+    densityEdit = some(densityShown == "compact" ? "comfortable" : "compact")
+
+  action retryLoad:
+    refresh settingsRes
+
+  action doSave:
+    if nameLen > 0 && nameLen <= 20:
+      saveErr = ""
+      savingText = `${nameShown} · ${themeShown} · ${densityShown}`
+      send saveM = saveSettingsTS(nameShown, themeShown, densityShown)
+
+  view:
+    column(gap=12, padding=16):
+      row(gap=8):
+        button(issuesLabel, press=goTab("issues"), testId="tab-issues")
+        button("Help", press=goTab("help"), testId="tab-help")
+        button("Settings", press=goTab("settings"), testId="tab-settings")
+      if tab == "issues":
+        column(gap=12):
+          row(gap=8):
+            input(value=user, input=setUser, aria-label="Current user", testId="user")
+            button("Open", press=setFilter("open"), testId="filter-open")
+            button("Closed", press=setFilter("closed"), testId="filter-closed")
+          column(gap=4, testId="list"):
+            if listLoading:
+              text(`loading ${filter} issues`)
+            elif listFailed:
+              text(`list error: ${listErr}`)
+            else:
+              for r in rows key=r.id:
+                row(gap=8):
+                  button(`#${r.id} ${r.title} (${r.who == "" ? "unassigned" : r.who})`, press=pickIssue(r.id), testId="issue")
+                  button(`assign to ${user}`, press=doRowAssign(r.id), testId="row-assign")
+                  if filter == "open":
+                    button("close", press=doRowClose(r.id), testId="row-close")
+          if rowErr != "":
+            text(rowErr, testId="row-error")
+          column(gap=8, testId="detail"):
+            if sel == 0:
+              text("select an issue")
+            else:
+              if detailLoading:
+                text(`loading #${sel}`)
+              elif detailFailed:
+                text(`detail error: ${detailMsg}`)
+              elif detailMissing:
+                text(`detail error: issue #${sel} not found`)
+              else:
+                text(`#${sel} ${detailTitle}`, role="heading", aria-level=2)
+                text(detailRes.body)
+              button("retry", press=retryDetail, testId="retry")
+              button(`assign to ${user}`, press=doAssign, testId="assign")
+              if assignErr != "":
+                text(assignErr, testId="assign-error")
+              row(gap=8):
+                input(value=titleInput, input=editTitle, aria-label="New title", testId="title-input")
+                button("rename", press=doRename, testId="rename")
+              if renameErr != "":
+                text(renameErr, testId="rename-error")
+              button("close", press=doClose, testId="close")
+              if closeErr != "":
+                text(closeErr, testId="close-error")
+              column(gap=4, testId="comments"):
+                if commentsLoading:
+                  text("loading comments")
+                elif commentsFailed:
+                  text(`comments error: ${commentsRes.error}`)
+                else:
+                  for c in cmtLines key=c.key:
+                    text(c.val, testId="comment")
+              row(gap=8):
+                input(value=commentInput, input=editComment, aria-label="Comment", testId="comment-input")
+                button("post", press=doPost, testId="post")
+              if postErr != "":
+                text(postErr, testId="post-error")
+              column(gap=4, testId="labels"):
+                if labelsLoading:
+                  text("loading labels")
+                elif labelsFailed:
+                  text(`labels error: ${labelsRes.error}`)
+                else:
+                  for l in labelNames key=l:
+                    row(gap=8):
+                      text(l, testId="label")
+                      button(`remove ${l}`, press=doRemoveLabel(l), testId="remove-label")
+              row(gap=8):
+                input(value=labelInput, input=editLabel, aria-label="Label", testId="label-input")
+                button("Add label", press=doAddLabel, testId="add-label")
+              if labelErr != "":
+                text(labelErr, testId="label-error")
+              if detailFound:
+                column(gap=4, testId="related"):
+                  if relLoading:
+                    text("finding related help")
+                  elif relFailed:
+                    text(`related help failed: ${relRes.error}`)
+                  elif relRes.items.length == 0:
+                    text("no related help")
+                  else:
+                    for h in relTop key=h.id:
+                      button(h.name, press=openRelated(h.id, detailRes.title), testId="related-hit")
+      elif tab == "help":
+        column(gap=12):
+          input(value=query, input=editQuery, aria-label="Search help", testId="query")
+          column(gap=4, testId="results"):
+            text(helpLine)
+            for h in helpHits key=h.id:
+              button((selHit == h.id ? `> ${h.name}` : h.name), press=pickHit(h.id), testId="hit")
+          column(gap=8, testId="item"):
+            if selHit == 0:
+              text("pick a result")
+            elif itemLoading:
+              text("loading…")
+            elif itemFailed:
+              text(`failed: ${itemRes.error}`)
+              button("retry", press=retryItem, testId="retry-item")
+            elif itemMissing:
+              text(`item ${selHit} not found`)
+            else:
+              text(itemRes.name, role="heading", aria-level=2)
+              text(itemRes.blurb)
+      else:
+        column(gap=12):
+          text(loadText, testId="load")
+          if settingsFailed:
+            button("Retry", press=retryLoad, testId="retry-load")
+          if !settingsLoading && !settingsFailed:
+            text(savedLine, testId="saved")
+            input(value=nameShown, input=editName, aria-label="Display name", testId="name")
+            text(`${nameLen}/20`, testId="name-count")
+            if nameErr != "":
+              text(nameErr, testId="name-error")
+            row(gap=8):
+              button("Light", press=pickTheme("light"), testId="theme-light")
+              button("Dark", press=pickTheme("dark"), testId="theme-dark")
+              button(`Density: ${densityShown}`, press=toggleDensity, testId="density-toggle")
+            text(`Preview: ${themeShown} / ${densityShown}`, testId="preview")
+            button("Save", press=doSave, testId="save")
+            if saveErr != "":
+              text(`Save failed: ${saveErr}`, testId="save-error")

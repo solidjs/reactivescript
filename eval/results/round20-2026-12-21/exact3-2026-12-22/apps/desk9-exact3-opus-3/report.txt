@@ -1,0 +1,1 @@
+Streams snapshots from app.ts via ReadableStream cast (watch*); queued mutation per command; 30/30 visible, 4 runs.

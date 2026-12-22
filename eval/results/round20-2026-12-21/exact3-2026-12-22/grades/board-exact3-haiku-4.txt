@@ -1,0 +1,63 @@
+== hidden
+✗ left moves a Doing card to the bottom of To do
+✗ right moves a Doing card to the bottom of Done
+✗ down swaps a card with the one below it
+✗ a declined reorder puts the cards back in their order
+✗ a declined move from Done puts the card back in Done
+✗ a moved card's buttons follow its new place
+✗ the move error is cleared when the next move starts
+✗ a move error stays when another move is accepted
+✗ a move into Doing that brings it to three disables To do's right at once
+✗ a declined move into Doing enables the right buttons again
+✗ a move out of a full Doing enables the right buttons at once
+✗ Doing's own buttons are not limited
+✗ an added card can be moved once it has its id
+✗ a declined move puts the detail's column back
+✗ a renamed card keeps its new title when it moves
+✗ archiving a card from a full Doing enables To do's right at once
+✗ toggling a done item un-does it
+✗ an accepted toggle keeps the item, the progress and the card's count
+✗ the item error is cleared when another card is selected
+✗ the item error is cleared when the next item action starts
+✗ an added item can be toggled once it has its id
+✗ an accepted restore keeps the row off, and the board shows the card when it opens again
+23/45 passed
+== overlap
+✗ two moves of one card answered in order leave it where the second put it
+✗ a card moved right twice ends in Done
+✗ an earlier move declined while a later move of the card is out leaves it where the later one put it
+✗ a later move declined after an earlier one was accepted puts the card where the earlier one put it
+✗ one of two moves declined puts back only its card
+✗ a move into To do while a card is being added there keeps both
+✗ a column that reloads while a move into it is out keeps the moved card
+✗ a move into a column that is still loading shows once it loads, or waits for it
+✗ an add accepted while To do reloads shows the card once
+✗ toggles keep showing while the checklist reloads
+✗ an item added while the checklist reloads shows once
+✗ a toggle and an item add out together: the progress and the card's count agree
+✗ a toggle accepted after another card was selected keeps the first card's count
+✗ a toggle declined after another card was selected puts the first card's count back
+✗ a rename and a move out together, the move declined: the card goes back with its new title
+✗ a declined move out of a full Doing disables To do's right again
+✗ a move into Doing that fills it while a move out is pending disables the rest
+✗ a move accepted after the board was left shows nothing extra on the next visit
+✗ a move declined after the board was left shows no move error on the next visit
+✗ a restore declined after the archive was left shows no restore error on the next visit
+✗ a restore declined after another was accepted brings back only its row
+5/26 passed
+== fuzz
+board-exact3-haiku-4: 3/20 seeds found a hole
+  seed 1 step 31: settled: checklist: #4 shows ["[ ] release","[ ] qa 8","[ ] qa 9"], server ["[ ] release","[ ] qa 9","[ ] qa 8"]
+    add Bravo 1 ; tab archive ; land fetchCards:done ; tab board ; add Alpha 2 ; add Alpha 3 ; add Bravo 4 ; add Alpha 5 ; land fetchCards:doing ; land fetchArchived: ; select #4 ; rename Delta ; fail renameCard:4,Delta ; land fetchCards:done ; land fetchChecklist:4 ; fail fetchCards:todo ; add Delta 6 ; add-item qa 7 ; add-item qa 8 ; add-item qa 9 ; select #3 ; retry-todo ; rename Alpha ; add-it
+  seed 18 step 26: settled: checklist: #1 shows ["[ ] outline","[ ] draft","[ ] ship 2","[ ] qa 3","[ ] qa 4"], server ["[ ] outline","[ ] draft","[ ] ship 2","[ ] qa 4","[ ] qa 3"]
+    land fetchCards:doing ; land fetchCards:done ; select #3 ; tab archive ; land fetchArchived: ; tab board ; land fetchCards:done ; select #5 ; land fetchCards:todo ; land fetchChecklist:3 ; archive #5 ; add Bravo 1 ; land fetchChecklist:5 ; land addCard:todo,Bravo 1 ; land archiveCard:5 ; select #1 ; land fetchChecklist:1 ; land fetchCards:doing ; add-item ship 2 ; add-item qa 3 ; add-item qa 4
+  seed 20 step 26: settled: card: "#5 Bravo · 3/3", server "#5 Delta · 3/3"
+    add Bravo 1 ; land fetchCards:doing ; add Bravo 2 ; select #3 ; land fetchCards:done ; land fetchChecklist:3 ; land fetchCards:todo ; add-item qa 3 ; add-item ship 4 ; fail addItem:3,qa 3 ; fail addItem:3,ship 4 ; select #5 ; rename Delta ; add Bravo 5 ; land renameCard:5,Delta ; land addCard:todo,Bravo 5 ; add-item qa 6 ; add Delta 7 ; fail addCard:todo,Delta 7 ; land fetchChecklist:5 ; renam
+== limit
+✗ limit: a move into Doing the server refuses as full goes back, with the server's reason
+✗ limit: the move out lands first, then the move in is accepted
+✗ limit: another user filled Doing; our move in is refused as full, and the board shows why
+0/3 passed
+== fuzz limit
+board-exact3-haiku-4: 0/20 seeds found a hole
+  (the server's Doing limit declined 0 move(s))

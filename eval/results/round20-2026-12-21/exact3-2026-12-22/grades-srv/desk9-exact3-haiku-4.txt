@@ -1,0 +1,46 @@
+== hidden
+✗ base: selecting another issue clears the assignment error
+✗ base: a filter answer landing late does not replace the current filter's list
+✗ base: a filter failing late shows no error
+✗ base: details landing out of order show the selected issue
+✗ base: selecting after not found shows loading, not the old message
+✗ base: selecting another issue clears the rename error
+✗ base: the title input is empty when another issue is selected
+✗ base: selecting another issue clears the close error
+✗ base: selecting another issue clears the post error
+✗ base: comments landing out of order show the selected issue's
+✗ base: an accepted post stays after switching issues and back
+✗ base: help: an earlier search landing late does not replace the current results
+✗ base: help: an earlier search failing late shows no error
+✗ base: help: details landing out of order show the selected item
+✗ base: help: a late failure for a previous selection shows nothing
+✗ base: tabs: the help page starts again when reopened
+✗ base: tabs: the user resets to guest when the issues page is reopened
+✗ labels landing out of order show the selected issue's
+✗ related help landing out of order shows the selected issue's
+58/77 passed
+== overlap
+✗ base: two issues assigned at once: declining one reverts only that row
+✗ base: a list that loads while an assignment is out keeps the new assignee
+✗ base: a declined rename keeps an assignment in flight on the same issue
+✗ base: a list that loads while a rename is out keeps the new title
+✗ base: an earlier rename declined after a later one was accepted keeps the later title
+✗ base: a declined close keeps an assignment in flight on another issue
+✗ base: a declined assignment keeps a close in flight on another issue
+✗ base: a list that loads while a close is out keeps the row out
+✗ base: two closes at once: a declined one does not undo the other
+✗ base: a post on one issue does not show on another
+✗ base: comments that load while a post is out keep the post
+✗ base: a post declined while an assignment is out leaves the assignment
+✗ base: help: a retry's answer landing after another selection is ignored
+✗ base: settings: an earlier save failing after a later one succeeded leaves the later one
+✗ base: settings: a later save failing while an earlier one is out shows its error and then the earlier result
+✗ base: settings: an earlier save landing while a later one is out keeps showing the later one
+✗ base: tabs: a save that answers after the page was left shows the reloaded settings
+✗ a label change declined while a rename is out leaves the rename
+✗ two closes at once: a declined one leaves the other off the count
+✗ selecting another hit after opening a related one shows the other
+✗ typing a new query after opening a related hit searches for it
+✗ rows: a declined row close leaves a rename out on another issue
+✗ rows: a row close and a detail close at once: a declined one leaves the other out and off the count
+15/38 passed

@@ -1,0 +1,197 @@
+// The sprint board. app.ts holds the board's model and its writes; this file
+// draws the snapshot it returns. Each write is sent twice: the write applies its
+// change at once, and settleOp waits for the server and redraws again.
+
+type CardView = {
+  rowKey: string,
+  id: number,
+  label: string,
+  canLeft: bool,
+  canRight: bool,
+  canUp: bool,
+  canDown: bool,
+  leftOff: bool,
+  rightOff: bool,
+}
+
+type ColumnView = {
+  col: string,
+  heading: string,
+  status: string,
+  errorText: string,
+  cards: CardView[],
+}
+
+type ItemView = {
+  rowKey: string,
+  id: number,
+  label: string,
+  canToggle: bool,
+}
+
+type ArchivedView = {
+  id: number,
+  label: string,
+}
+
+type Board = {
+  page: string,
+  hasSel: bool,
+  todo: ColumnView,
+  doing: ColumnView,
+  done: ColumnView,
+  moveError: string,
+  addError: string,
+  detailTitle: string,
+  detailColumn: string,
+  renameError: string,
+  itemError: string,
+  archiveError: string,
+  checkStatus: string,
+  checkText: string,
+  items: ItemView[],
+  progress: string,
+  archStatus: string,
+  archText: string,
+  archived: ArchivedView[],
+  restoreError: string,
+}
+
+type Ack = {
+  ok: bool,
+}
+
+component App:
+  state newCard = ""
+  state titleDraft = ""
+  state itemDraft = ""
+  resource board = snap(0) as shape Board
+  mutation step as shape Ack parallel refreshes board
+  task boot mount:
+    after(1, openBoard)
+  action openBoard:
+    send step = openBoardOp()
+    send step = loadColOp("todo")
+    send step = loadColOp("doing")
+    send step = loadColOp("done")
+    send step = settleOp()
+    send step = settleOp()
+    send step = settleOp()
+    send step = settleOp()
+  action openArchive:
+    send step = openArchiveOp()
+    send step = settleOp()
+  action pick(id: number):
+    send step = selectOp(id)
+    send step = settleOp()
+    titleDraft = ""
+    itemDraft = ""
+  action move(id: number, dir: string):
+    send step = moveOp(id, dir)
+    send step = settleOp()
+  action retry(col: string):
+    send step = loadColOp(col)
+    send step = settleOp()
+  action editNew(v: string):
+    newCard = v
+  action addNew:
+    if newCard.trim() != "":
+      send step = addOp(newCard.trim())
+      send step = settleOp()
+      newCard = ""
+  action editTitle(v: string):
+    titleDraft = v
+  action renameNow:
+    if titleDraft.trim() != "":
+      send step = renameOp(titleDraft.trim())
+      send step = settleOp()
+      titleDraft = ""
+  action archiveNow:
+    send step = archiveOp()
+    send step = settleOp()
+  action flip(id: number):
+    send step = toggleOp(id)
+    send step = settleOp()
+  action editItem(v: string):
+    itemDraft = v
+  action addItemNow:
+    if itemDraft.trim() != "":
+      send step = addItemOp(itemDraft.trim())
+      send step = settleOp()
+      itemDraft = ""
+  action restore(id: number):
+    send step = restoreOp(id)
+    send step = settleOp()
+  view:
+    column(gap=12, padding=16):
+      row(gap=8):
+        button "Board" press=openBoard testId="tab-board"
+        button "Archive" press=openArchive testId="tab-archive"
+      if board.page == "board":
+        row(gap=16):
+          for c in [board.todo, board.doing, board.done] key=c.col:
+            column(gap=8, flex=1, min-width=0, testId=`col-${c.col}`):
+              text `${c.heading}` testId=`head-${c.col}` font-weight=700
+              if c.status == "loading":
+                text "loading"
+              elif c.status == "error":
+                text `${c.errorText}`
+                button "retry" press=retry(c.col) testId=`retry-${c.col}`
+              for card in c.cards key=card.rowKey:
+                row(gap=4):
+                  button `${card.label}` press=pick(card.id) testId="card"
+                  if card.canLeft:
+                    button "left" press=move(card.id, "left") disabled=card.leftOff testId="left"
+                  if card.canRight:
+                    button "right" press=move(card.id, "right") disabled=card.rightOff testId="right"
+                  if card.canUp:
+                    button "up" press=move(card.id, "up") testId="up"
+                  if card.canDown:
+                    button "down" press=move(card.id, "down") testId="down"
+        row(gap=8):
+          input value=newCard input=editNew submit=addNew aria-label="New card" placeholder="New card" testId="new-card"
+          button "Add" press=addNew testId="add-card"
+        if board.addError != "":
+          text board.addError testId="add-error"
+        if board.moveError != "":
+          text board.moveError testId="move-error"
+        if board.archiveError != "":
+          text board.archiveError testId="archive-error"
+        column(gap=8, padding=8, testId="detail"):
+          if board.hasSel:
+            text board.detailTitle font-weight=700
+            text board.detailColumn
+            row(gap=8):
+              input value=titleDraft input=editTitle aria-label="Title" testId="title-input"
+              button "rename" press=renameNow testId="rename"
+              button "archive" press=archiveNow testId="archive"
+            if board.renameError != "":
+              text board.renameError testId="rename-error"
+            column(gap=4, testId="checklist"):
+              if board.checkStatus != "ok":
+                text board.checkText
+              for it in board.items key=it.rowKey:
+                row(gap=8):
+                  text it.label testId="item"
+                  if it.canToggle:
+                    button "toggle" press=flip(it.id) testId="toggle"
+              if board.checkStatus == "ok":
+                text board.progress testId="progress"
+            row(gap=8):
+              input value=itemDraft input=editItem aria-label="New item" testId="item-input"
+              button "Add item" press=addItemNow testId="add-item"
+            if board.itemError != "":
+              text board.itemError testId="item-error"
+          else:
+            text "select a card"
+      if board.page == "archive":
+        column(gap=8, testId="archive-page"):
+          column(gap=4, testId="archived"):
+            if board.archStatus != "ok":
+              text board.archText
+            for a in board.archived key=a.id:
+              row(gap=8):
+                text a.label testId="archived-card"
+                button "restore" press=restore(a.id) testId="restore"
+          if board.restoreError != "":
+            text board.restoreError testId="restore-error"

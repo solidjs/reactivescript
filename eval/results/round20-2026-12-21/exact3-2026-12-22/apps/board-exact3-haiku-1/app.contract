@@ -1,0 +1,404 @@
+// The sprint board: two pages behind a row of tabs. Each write is sent at once and
+// shown at once from the log `ops`: the board is laid out from the server's answers
+// and every write that is still in the air or was accepted; a declined write drops
+// out of the layout and its reply says why. Replies are read by the layouts, so each
+// one re-lays the board (the `sent` argument).
+
+type Card = {
+  id: number,
+  title: string,
+  done: number,
+  total: number,
+}
+
+type ColumnLoad = {
+  ok: bool,
+  error: string,
+  cards: Card[],
+}
+
+type Item = {
+  id: number,
+  text: string,
+  done: bool,
+}
+
+type ChecklistLoad = {
+  ok: bool,
+  error: string,
+  items: Item[],
+}
+
+type Archived = {
+  id: number,
+  title: string,
+}
+
+type ArchiveLoad = {
+  ok: bool,
+  error: string,
+  cards: Archived[],
+}
+
+type Shown = {
+  ck: string,
+  id: number,
+  title: string,
+  done: number,
+  total: number,
+  col: string,
+  adding: bool,
+  lcol: string,
+  lidx: number,
+  lblock: bool,
+  rcol: string,
+  ridx: number,
+  rblock: bool,
+  uidx: number,
+  didx: number,
+}
+
+type Decline = {
+  kind: string,
+  seq: number,
+  msg: string,
+}
+
+type Board = {
+  todo: Shown[],
+  doing: Shown[],
+  done: Shown[],
+  errs: Decline[],
+}
+
+type Row = {
+  ck: string,
+  id: number,
+  text: string,
+  done: bool,
+  adding: bool,
+}
+
+// One write made on this screen. `num` is the move's index or the toggled item's id;
+// `id` is the card it concerns.
+type Op = {
+  seq: number,
+  kind: string,
+  id: number,
+  num: number,
+  col: string,
+  text: string,
+  done: bool,
+}
+
+type Reply = {
+  seq: number,
+  ok: bool,
+  error: string,
+  id: number,
+}
+
+fn mk(seq: number, kind: string, id: number, num: number, col: string, text: string, done: bool) -> Op = Op(seq=seq, kind=kind, id=id, num=num, col=col, text=text, done=done)
+
+// The latest error of one kind of write, if it came after that kind's last action started.
+fn lastErr(errs: Decline[], group: string, floor: number) -> string = match errs.slice(0, 256).filter(e => e.kind == group && e.seq >= floor).at(-1) { case some(e) => e.msg, case none => "" }
+
+component App:
+  state tab = "board"
+  state sel = 0
+  state nextSeq = 1
+  state ops: Op[256] = []
+  state newCard = ""
+  state titleDraft = ""
+  state itemDraft = ""
+  // Each kind of error shows only if it came after the last action of its kind.
+  state floorMove = 0
+  state floorAdd = 0
+  state floorRename = 0
+  state floorItem = 0
+  state floorArchive = 0
+  state floorRestore = 0
+
+  resource todoLoad = loadColumn("todo") as shape ColumnLoad else empty()
+  resource doingLoad = loadColumn("doing") as shape ColumnLoad else empty()
+  resource doneLoad = loadColumn("done") as shape ColumnLoad else empty()
+  resource archiveLoad = loadArchive() as shape ArchiveLoad else empty()
+  resource checklist = loadChecklist(sel) when sel != 0 as shape ChecklistLoad else empty()
+  resource board = layoutBoard(todoLoad, doingLoad, doneLoad, ops, sentSeq) as shape Board else empty()
+  resource rows = layoutItems(checklist, ops, sel, sentSeq) as shape Row[] else empty()
+  resource shelf = layoutArchive(archiveLoad, ops, sentSeq) as shape Archived[] else empty()
+  mutation sent as shape Reply parallel
+
+  derive sentSeq = match sent { case some(r) => r.seq, case none => 0 }
+  derive moveErr = lastErr(board.errs, "move", floorMove)
+  derive addErr = lastErr(board.errs, "add", floorAdd)
+  derive renameErr = lastErr(board.errs, "rename", floorRename)
+  derive itemErr = lastErr(board.errs, "item", floorItem)
+  derive archiveErr = lastErr(board.errs, "archive", floorArchive)
+  derive restoreErr = lastErr(board.errs, "restore", floorRestore)
+  derive todoState = pending(todoLoad) ? "loading" : todoLoad.ok ? "ok" : "error"
+  derive doingState = pending(doingLoad) ? "loading" : doingLoad.ok ? "ok" : "error"
+  derive doneState = pending(doneLoad) ? "loading" : doneLoad.ok ? "ok" : "error"
+  derive everyCard = board.todo.slice(0, 128).concat(board.doing.slice(0, 128)).concat(board.done.slice(0, 128))
+  derive selCard = first(everyCard.slice(0, 384).filter(c => c.id == sel))
+  derive doneCount = rows.slice(0, 256).filter(r => r.done).length
+
+  action openBoard:
+    tab = "board"
+    sel = 0
+    newCard = ""
+    titleDraft = ""
+    itemDraft = ""
+    ops = []
+    refresh todoLoad
+    refresh doingLoad
+    refresh doneLoad
+  action openArchive:
+    tab = "archive"
+    sel = 0
+    ops = []
+    refresh archiveLoad
+  action retryTodo:
+    refresh todoLoad
+  action retryDoing:
+    refresh doingLoad
+  action retryDone:
+    refresh doneLoad
+
+  action editNew(v: string):
+    newCard = v
+  action editTitle(v: string):
+    titleDraft = v
+  action editItem(v: string):
+    itemDraft = v
+
+  action selectCard(id: number):
+    sel = id
+    titleDraft = ""
+    itemDraft = ""
+    floorRename = nextSeq
+    floorItem = nextSeq
+
+  action moveTo(id: number, col: string, index: number):
+    let seq = nextSeq
+    nextSeq = seq + 1
+    floorMove = seq
+    ops = ops.concat([mk(seq, "move", id, index, col, "", false)])
+    send sent = runWrite(seq, "move", id, index, col, "", false)
+
+  action addCardAct:
+    if newCard.trim() != "":
+      let title = newCard.trim()
+      let seq = nextSeq
+      nextSeq = seq + 1
+      floorAdd = seq
+      ops = ops.concat([mk(seq, "add", 0, 0, "todo", title, false)])
+      newCard = ""
+      send sent = runWrite(seq, "add", 0, 0, "todo", title, false)
+
+  action renameSel:
+    if sel != 0 && titleDraft.trim() != "":
+      let title = titleDraft.trim()
+      let seq = nextSeq
+      nextSeq = seq + 1
+      floorRename = seq
+      ops = ops.concat([mk(seq, "rename", sel, 0, "", title, false)])
+      send sent = runWrite(seq, "rename", sel, 0, "", title, false)
+
+  action archiveSel:
+    if sel != 0:
+      let id = sel
+      let seq = nextSeq
+      nextSeq = seq + 1
+      floorArchive = seq
+      ops = ops.concat([mk(seq, "archive", id, 0, "", "", false)])
+      sel = 0
+      titleDraft = ""
+      send sent = runWrite(seq, "archive", id, 0, "", "", false)
+
+  action flip(itemId: number, done: bool):
+    let seq = nextSeq
+    nextSeq = seq + 1
+    floorItem = seq
+    ops = ops.concat([mk(seq, "toggle", sel, itemId, "", "", done)])
+    send sent = runWrite(seq, "toggle", sel, itemId, "", "", done)
+
+  action addItemAct:
+    if sel != 0 && itemDraft.trim() != "":
+      let t = itemDraft.trim()
+      let seq = nextSeq
+      nextSeq = seq + 1
+      floorItem = seq
+      ops = ops.concat([mk(seq, "additem", sel, 0, "", t, false)])
+      itemDraft = ""
+      send sent = runWrite(seq, "additem", sel, 0, "", t, false)
+
+  action restoreCard(id: number):
+    let seq = nextSeq
+    nextSeq = seq + 1
+    floorRestore = seq
+    ops = ops.concat([mk(seq, "restore", id, 0, "", "", false)])
+    send sent = runWrite(seq, "restore", id, 0, "", "", false)
+
+  view:
+    column gap=12 padding=16 testId="app":
+      row gap=8:
+        button press=openBoard testId="tab-board":
+          text "Board"
+        button press=openArchive testId="tab-archive":
+          text "Archive"
+
+      if tab == "board":
+        row gap=16:
+          column gap=8 testId="col-todo":
+            text (todoState == "ok" ? `To do (${board.todo.length})` : "To do") testId="head-todo" role="heading" aria-level=2
+            if todoState == "loading":
+              text "loading"
+            elif todoState == "error":
+              text `error: ${todoLoad.error}`
+              button press=retryTodo testId="retry-todo":
+                text "retry"
+            else:
+              for c in board.todo key=c.ck:
+                column gap=4:
+                  if c.adding:
+                    text `${c.title} (adding…)` testId="card"
+                  else:
+                    button press=selectCard(c.id) testId="card":
+                      text `#${c.id} ${c.title} · ${c.done}/${c.total}`
+                    row gap=4:
+                      if c.lcol != "":
+                        button press=moveTo(c.id, c.lcol, c.lidx) disabled=c.lblock testId="left":
+                          text "left"
+                      if c.rcol != "":
+                        button press=moveTo(c.id, c.rcol, c.ridx) disabled=c.rblock testId="right":
+                          text "right"
+                      if c.uidx >= 0:
+                        button press=moveTo(c.id, c.col, c.uidx) testId="up":
+                          text "up"
+                      if c.didx >= 0:
+                        button press=moveTo(c.id, c.col, c.didx) testId="down":
+                          text "down"
+            row gap=8:
+              input value=newCard input=editNew testId="new-card" aria-label="New card"
+              button press=addCardAct testId="add-card":
+                text "Add"
+            if addErr != "":
+              text addErr testId="add-error"
+
+          column gap=8 testId="col-doing":
+            text (doingState == "ok" ? `Doing (${board.doing.length})` : "Doing") testId="head-doing" role="heading" aria-level=2
+            if doingState == "loading":
+              text "loading"
+            elif doingState == "error":
+              text `error: ${doingLoad.error}`
+              button press=retryDoing testId="retry-doing":
+                text "retry"
+            else:
+              for c in board.doing key=c.ck:
+                column gap=4:
+                  if c.adding:
+                    text `${c.title} (adding…)` testId="card"
+                  else:
+                    button press=selectCard(c.id) testId="card":
+                      text `#${c.id} ${c.title} · ${c.done}/${c.total}`
+                    row gap=4:
+                      if c.lcol != "":
+                        button press=moveTo(c.id, c.lcol, c.lidx) disabled=c.lblock testId="left":
+                          text "left"
+                      if c.rcol != "":
+                        button press=moveTo(c.id, c.rcol, c.ridx) disabled=c.rblock testId="right":
+                          text "right"
+                      if c.uidx >= 0:
+                        button press=moveTo(c.id, c.col, c.uidx) testId="up":
+                          text "up"
+                      if c.didx >= 0:
+                        button press=moveTo(c.id, c.col, c.didx) testId="down":
+                          text "down"
+
+          column gap=8 testId="col-done":
+            text (doneState == "ok" ? `Done (${board.done.length})` : "Done") testId="head-done" role="heading" aria-level=2
+            if doneState == "loading":
+              text "loading"
+            elif doneState == "error":
+              text `error: ${doneLoad.error}`
+              button press=retryDone testId="retry-done":
+                text "retry"
+            else:
+              for c in board.done key=c.ck:
+                column gap=4:
+                  if c.adding:
+                    text `${c.title} (adding…)` testId="card"
+                  else:
+                    button press=selectCard(c.id) testId="card":
+                      text `#${c.id} ${c.title} · ${c.done}/${c.total}`
+                    row gap=4:
+                      if c.lcol != "":
+                        button press=moveTo(c.id, c.lcol, c.lidx) disabled=c.lblock testId="left":
+                          text "left"
+                      if c.rcol != "":
+                        button press=moveTo(c.id, c.rcol, c.ridx) disabled=c.rblock testId="right":
+                          text "right"
+                      if c.uidx >= 0:
+                        button press=moveTo(c.id, c.col, c.uidx) testId="up":
+                          text "up"
+                      if c.didx >= 0:
+                        button press=moveTo(c.id, c.col, c.didx) testId="down":
+                          text "down"
+
+          column gap=8 testId="detail":
+            match selCard:
+              some(c):
+                text `#${c.id} ${c.title}` role="heading" aria-level=3
+                text `in ${c.col == "todo" ? "To do" : c.col == "doing" ? "Doing" : "Done"}`
+                row gap=8:
+                  input value=titleDraft input=editTitle testId="title-input" aria-label="Title"
+                  button press=renameSel testId="rename":
+                    text "rename"
+                if renameErr != "":
+                  text renameErr testId="rename-error"
+                button press=archiveSel testId="archive":
+                  text "archive"
+                column gap=4 testId="checklist":
+                  if pending(checklist):
+                    text "loading checklist"
+                  elif !checklist.ok:
+                    text `checklist error: ${checklist.error}`
+                  else:
+                    for r in rows key=r.ck:
+                      row gap=8:
+                        text `${r.done ? "[x]" : "[ ]"} ${r.text}${r.adding ? " (adding…)" : ""}` testId="item"
+                        if !r.adding:
+                          button press=flip(r.id, !r.done) testId="toggle":
+                            text "toggle"
+                    text `${doneCount}/${rows.length} done` testId="progress"
+                row gap=8:
+                  input value=itemDraft input=editItem testId="item-input" aria-label="New item"
+                  button press=addItemAct testId="add-item":
+                    text "Add item"
+                if itemErr != "":
+                  text itemErr testId="item-error"
+              none:
+                text "select a card" testId="no-selection"
+
+        if moveErr != "":
+          text moveErr testId="move-error"
+        if archiveErr != "":
+          text archiveErr testId="archive-error"
+
+      else:
+        column gap=8 testId="archive-page":
+          text "Archive" role="heading" aria-level=2
+          column gap=8 testId="archived":
+            if pending(archiveLoad):
+              text "loading archive"
+            elif !archiveLoad.ok:
+              text `archive error: ${archiveLoad.error}`
+            else:
+              for a in shelf key=a.id:
+                row gap=8:
+                  text `#${a.id} ${a.title}` testId="archived-card"
+                  button press=restoreCard(a.id) testId="restore":
+                    text "restore"
+          if restoreErr != "":
+            text restoreErr testId="restore-error"

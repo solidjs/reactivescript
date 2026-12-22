@@ -1,0 +1,1 @@
+app.ts store; view snapshot re-read every 30ms while requests wait (polling); 30/30 visible; 8 runs.

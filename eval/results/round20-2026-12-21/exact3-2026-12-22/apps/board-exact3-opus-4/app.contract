@@ -1,0 +1,258 @@
+// Sprint board: a board page (three columns, a detail panel with the selected
+// card's checklist) and an archive page, behind a row of tabs.
+//
+// The pages' data lives in app.ts: each page is a live read (a stream) that
+// starts afresh for a new epoch, and every write goes through a command that
+// shows the change at once and takes it back if the server declines it.
+
+type CardView = {
+  key: string,
+  id: number,
+  label: string,
+  adding: bool,
+  left: number,
+  right: number,
+  up: bool,
+  down: bool,
+}
+
+type ColView = {
+  heading: string,
+  status: string,
+  error: string,
+  cards: CardView[],
+}
+
+type ItemView = {
+  key: string,
+  id: number,
+  label: string,
+  adding: bool,
+}
+
+type BoardView = {
+  todo: ColView,
+  doing: ColView,
+  done: ColView,
+  moveError: string,
+  addError: string,
+  archiveError: string,
+  hasSel: bool,
+  selId: number,
+  selTitle: string,
+  selColumn: string,
+  renameError: string,
+  itemError: string,
+  listStatus: string,
+  listError: string,
+  items: ItemView[],
+  progress: string,
+}
+
+type ArchivedView = {
+  key: string,
+  id: number,
+  label: string,
+}
+
+type ArchiveView = {
+  status: string,
+  error: string,
+  rows: ArchivedView[],
+  restoreError: string,
+}
+
+style Panel:
+  padding=12
+  border-radius=8
+  background-color="-exact-secondary-background"
+
+component App:
+  state tab = "board"
+  state boardEpoch = 0
+  state archiveEpoch = 0
+  state newCard = ""
+  state titleDraft = ""
+  state itemDraft = ""
+  resource board = boardPage(boardEpoch) as shape BoardView when tab == "board"
+  resource archive = archivePage(archiveEpoch) as shape ArchiveView when tab == "archive"
+  mutation cmd as shape bool parallel
+
+  action showBoard:
+    if tab != "board":
+      tab = "board"
+      boardEpoch = boardEpoch + 1
+      newCard = ""
+      titleDraft = ""
+      itemDraft = ""
+  action showArchive:
+    if tab != "archive":
+      tab = "archive"
+      archiveEpoch = archiveEpoch + 1
+
+  action retry(col: string):
+    send cmd = retryColumn(col)
+  action move(id: number, dir: string):
+    send cmd = moveCard(id, dir)
+  action pick(id: number):
+    if !board.hasSel || board.selId != id:
+      titleDraft = ""
+      itemDraft = ""
+    send cmd = selectCard(id)
+
+  action editNewCard(v: string):
+    newCard = v
+  action add:
+    if newCard.trim() != "":
+      let title = newCard
+      newCard = ""
+      send cmd = addCard(title)
+
+  action editTitle(v: string):
+    titleDraft = v
+  action rename:
+    if board.hasSel && titleDraft.trim() != "":
+      let title = titleDraft
+      titleDraft = ""
+      send cmd = renameCard(board.selId, title)
+  action archiveSelected:
+    if board.hasSel:
+      titleDraft = ""
+      itemDraft = ""
+      send cmd = archiveCard(board.selId)
+
+  action toggle(itemId: number):
+    if board.hasSel:
+      send cmd = toggleItem(board.selId, itemId)
+  action editItem(v: string):
+    itemDraft = v
+  action addNewItem:
+    if board.hasSel && itemDraft.trim() != "":
+      let text = itemDraft
+      itemDraft = ""
+      send cmd = addItem(board.selId, text)
+
+  action retryArch:
+    send cmd = retryArchive()
+  action restore(id: number):
+    send cmd = restoreCard(id)
+
+  view:
+    column(gap=16, padding=16):
+      row(gap=8, role="tablist", aria-label="Pages"):
+        if tab == "board":
+          button("Board", testId="tab-board", role="tab", aria-selected=true, press=showBoard)
+          button("Archive", testId="tab-archive", role="tab", aria-selected=false, press=showArchive)
+        else:
+          button("Board", testId="tab-board", role="tab", aria-selected=false, press=showBoard)
+          button("Archive", testId="tab-archive", role="tab", aria-selected=true, press=showArchive)
+
+      if tab == "board":
+        column(gap=12):
+          row(gap=12, align-items="flex-start"):
+            column(gap=8, flex=1, style=[Panel], testId="col-todo"):
+              text((board.todo.status == "ok" ? board.todo.heading : "To do"), font-weight=700, testId="head-todo")
+              if board.todo.status == "error":
+                text(`error: ${board.todo.error}`)
+                button("Retry", testId="retry-todo", press=retry("todo"))
+              elif board.todo.status == "ok":
+                Cards(cards=board.todo.cards, choose=pick, shift=move)
+              else:
+                text("loading")
+              row(gap=8):
+                input(value=newCard, input=editNewCard, aria-label="New card title", placeholder="New card", testId="new-card")
+                button("Add", press=add, testId="add-card")
+              if board.addError != "":
+                text(board.addError, role="status", testId="add-error")
+            column(gap=8, flex=1, style=[Panel], testId="col-doing"):
+              text((board.doing.status == "ok" ? board.doing.heading : "Doing"), font-weight=700, testId="head-doing")
+              if board.doing.status == "error":
+                text(`error: ${board.doing.error}`)
+                button("Retry", testId="retry-doing", press=retry("doing"))
+              elif board.doing.status == "ok":
+                Cards(cards=board.doing.cards, choose=pick, shift=move)
+              else:
+                text("loading")
+            column(gap=8, flex=1, style=[Panel], testId="col-done"):
+              text((board.done.status == "ok" ? board.done.heading : "Done"), font-weight=700, testId="head-done")
+              if board.done.status == "error":
+                text(`error: ${board.done.error}`)
+                button("Retry", testId="retry-done", press=retry("done"))
+              elif board.done.status == "ok":
+                Cards(cards=board.done.cards, choose=pick, shift=move)
+              else:
+                text("loading")
+          if board.moveError != "":
+            text(board.moveError, role="status", testId="move-error")
+          if board.archiveError != "":
+            text(board.archiveError, role="status", testId="archive-error")
+
+          column(gap=8, style=[Panel], testId="detail"):
+            if board.hasSel:
+              text(board.selTitle, font-weight=700)
+              text(board.selColumn)
+              row(gap=8):
+                input(value=titleDraft, input=editTitle, aria-label="New title", placeholder="New title", testId="title-input")
+                button("Rename", press=rename, testId="rename")
+                button("Archive card", press=archiveSelected, destructive=true, testId="archive")
+              if board.renameError != "":
+                text(board.renameError, role="status")
+              column(gap=4, testId="checklist"):
+                if board.listStatus == "error":
+                  text(`checklist error: ${board.listError}`)
+                elif board.listStatus == "ok":
+                  for it in board.items key=it.key:
+                    row(gap=8):
+                      text(it.label, testId="item")
+                      if !it.adding:
+                        button("Toggle", press=toggle(it.id), testId="toggle")
+                  text(board.progress, testId="progress")
+                else:
+                  text("loading checklist")
+              row(gap=8):
+                input(value=itemDraft, input=editItem, aria-label="New item", placeholder="New item", testId="item-input")
+                button("Add item", press=addNewItem, testId="add-item")
+              if board.itemError != "":
+                text(board.itemError, role="status")
+            else:
+              text("select a card")
+      else:
+        column(gap=8, style=[Panel]):
+          text("Archive", font-weight=700)
+          column(gap=4, testId="archived"):
+            if archive.status == "error":
+              text(`archive error: ${archive.error}`)
+              button("Retry", press=retryArch, testId="retry-archive")
+            elif archive.status == "ok":
+              for r in archive.rows key=r.key:
+                row(gap=8):
+                  text(r.label, testId="archived-card")
+                  button("Restore", press=restore(r.id), testId="restore")
+              empty:
+                text("No archived cards")
+            else:
+              text("loading archive")
+          if archive.restoreError != "":
+            text(archive.restoreError, role="status", testId="restore-error")
+
+component Cards(cards: CardView[], choose: action(number), shift: action(number, string)):
+  view:
+    column(gap=6):
+      for c in cards key=c.key:
+        row(gap=4, align-items="center"):
+          if c.adding:
+            text(c.label, testId="card")
+          else:
+            button(c.label, press=choose(c.id), testId="card")
+            if c.left == 1:
+              button("←", press=shift(c.id, "left"), aria-label="Move left", testId="left")
+            elif c.left == 2:
+              button("←", disabled=true, aria-label="Move left", testId="left")
+            if c.up:
+              button("↑", press=shift(c.id, "up"), aria-label="Move up", testId="up")
+            if c.down:
+              button("↓", press=shift(c.id, "down"), aria-label="Move down", testId="down")
+            if c.right == 1:
+              button("→", press=shift(c.id, "right"), aria-label="Move right", testId="right")
+            elif c.right == 2:
+              button("→", disabled=true, aria-label="Move right", testId="right")

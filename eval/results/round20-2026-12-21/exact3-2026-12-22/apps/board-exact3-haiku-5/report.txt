@@ -1,0 +1,1 @@
+all state in app.ts, snapshot() resource refreshed by nudge mutation; no re-fetch after writes; 26/26 visible; 11 runs.

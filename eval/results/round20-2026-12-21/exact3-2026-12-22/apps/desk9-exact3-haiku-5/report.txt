@@ -1,0 +1,1 @@
+ops list with seq, queue mutation per kind with then; app.ts never throws; 30/30 visible; 3 runs.

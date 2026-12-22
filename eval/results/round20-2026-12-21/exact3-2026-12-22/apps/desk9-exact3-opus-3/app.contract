@@ -1,0 +1,270 @@
+// Issue desk: issues, help and settings behind a row of tabs.
+// The pages' data and optimistic writes live in app.ts; this view subscribes
+// to its streams and sends each command through the queued `cmd` mutation.
+
+type Ui = {
+  issuesTab: string,
+  listStatus: string,
+  filterOpen: bool,
+  rowError: string,
+  selected: bool,
+  detailStatus: string,
+  detailLoaded: bool,
+  heading: string,
+  body: string,
+  assignError: string,
+  renameError: string,
+  closeError: string,
+  postError: string,
+  labelError: string,
+  commentsStatus: string,
+  labelsStatus: string,
+  relatedStatus: string,
+  resultsStatus: string,
+  resultsLine: string,
+  itemStatus: string,
+  itemName: string,
+  itemBlurb: string,
+  itemFailed: bool,
+  loadStatus: string,
+  loadFailed: bool,
+  settingsLoaded: bool,
+  savedLine: string,
+  saveError: string,
+  draftName: string,
+  nameCount: string,
+  nameError: string,
+  preview: string,
+}
+
+type IssueRow = {
+  id: number,
+  text: string,
+}
+
+type CommentRow = {
+  key: string,
+  text: string,
+}
+
+type LabelRow = {
+  name: string,
+}
+
+type RelatedRow = {
+  id: number,
+  name: string,
+  q: string,
+}
+
+type HitRow = {
+  id: number,
+  text: string,
+}
+
+component App:
+  state tab = "issues"
+  state user = "guest"
+  state titleDraft = ""
+  state commentDraft = ""
+  state labelDraft = ""
+  state query = ""
+  resource ui = watchUi() as shape Ui else empty()
+  resource issues = watchIssues() as shape IssueRow[] else empty()
+  resource comments = watchComments() as shape CommentRow[] else empty()
+  resource labels = watchLabels() as shape LabelRow[] else empty()
+  resource related = watchRelated() as shape RelatedRow[] else empty()
+  resource hits = watchHits() as shape HitRow[] else empty()
+  mutation cmd as shape bool queue
+
+  action openTab(t: string):
+    if t != tab:
+      tab = t
+      user = "guest"
+      titleDraft = ""
+      commentDraft = ""
+      labelDraft = ""
+      query = ""
+      send cmd = cmdOpenTab(t)
+  action setUser(v: string):
+    user = v
+  action setFilter(f: string):
+    send cmd = cmdFilter(f)
+  action pick(id: number):
+    titleDraft = ""
+    commentDraft = ""
+    labelDraft = ""
+    send cmd = cmdSelect(id)
+  action retry:
+    send cmd = cmdRetryDetail()
+  action assignSelected:
+    send cmd = cmdAssign(user)
+  action assignRow(id: number):
+    send cmd = cmdRowAssign(id, user)
+  action closeSelected:
+    send cmd = cmdClose()
+  action closeRow(id: number):
+    send cmd = cmdRowClose(id)
+  action setTitle(v: string):
+    titleDraft = v
+  action renameSelected:
+    if titleDraft.trim() != "":
+      send cmd = cmdRename(titleDraft)
+  action setComment(v: string):
+    commentDraft = v
+  action postComment:
+    if commentDraft.trim() != "":
+      send cmd = cmdPost(user, commentDraft)
+      commentDraft = ""
+  action setLabel(v: string):
+    labelDraft = v
+  action addLabel:
+    let l = labelDraft.trim()
+    if l != "" && !labels.slice(0, 256).some(x => x.name == l):
+      send cmd = cmdAddLabel(l)
+      labelDraft = ""
+  action dropLabel(l: string):
+    send cmd = cmdRemoveLabel(l)
+  action openRelated(id: number, q: string):
+    tab = "help"
+    user = "guest"
+    titleDraft = ""
+    commentDraft = ""
+    labelDraft = ""
+    query = q
+    send cmd = cmdOpenRelated(id, q)
+  action setQuery(v: string):
+    query = v
+    send cmd = cmdQuery(v)
+  action pickHit(id: number):
+    send cmd = cmdSelectHit(id)
+  action retryItem:
+    send cmd = cmdRetryItem()
+  action retryLoad:
+    send cmd = cmdRetryLoad()
+  action setName(v: string):
+    send cmd = cmdName(v)
+  action setTheme(t: string):
+    send cmd = cmdTheme(t)
+  action toggleDensity:
+    send cmd = cmdDensity()
+  action saveSettings:
+    send cmd = cmdSave()
+
+  view:
+    column(gap=16, padding=16):
+      row(gap=8):
+        button(ui.issuesTab, press=openTab("issues"), testId="tab-issues")
+        button("Help", press=openTab("help"), testId="tab-help")
+        button("Settings", press=openTab("settings"), testId="tab-settings")
+      if tab == "issues":
+        column(gap=12):
+          row(gap=8):
+            input(value=user, input=setUser, aria-label="Current user", testId="user")
+            button("Open", press=setFilter("open"), testId="filter-open")
+            button("Closed", press=setFilter("closed"), testId="filter-closed")
+          column(gap=4, testId="list"):
+            if ui.listStatus != "":
+              text(ui.listStatus)
+            if ui.filterOpen:
+              for r in issues key=r.id:
+                row(gap=8):
+                  button(r.text, press=pick(r.id), testId="issue")
+                  button(`assign to ${user}`, press=assignRow(r.id), testId="row-assign")
+                  button("close", press=closeRow(r.id), testId="row-close")
+            else:
+              for r in issues key=r.id:
+                row(gap=8):
+                  button(r.text, press=pick(r.id), testId="issue")
+                  button(`assign to ${user}`, press=assignRow(r.id), testId="row-assign")
+          if ui.rowError != "":
+            text(ui.rowError, role="status", testId="row-error")
+          column(gap=8, testId="detail"):
+            if !ui.selected:
+              text("select an issue")
+            else:
+              if ui.detailStatus != "":
+                text(ui.detailStatus)
+              if ui.detailLoaded:
+                text(ui.heading, role="heading", aria-level=2, font-weight=700)
+                text(ui.body)
+              button("retry", press=retry, testId="retry")
+              button(`assign to ${user}`, press=assignSelected, testId="assign")
+              if ui.assignError != "":
+                text(ui.assignError, role="status", testId="assign-error")
+              row(gap=8):
+                input(value=titleDraft, input=setTitle, aria-label="New title", testId="title-input")
+                button("rename", press=renameSelected, testId="rename")
+              if ui.renameError != "":
+                text(ui.renameError, role="status", testId="rename-error")
+              button("close", press=closeSelected, testId="close")
+              if ui.closeError != "":
+                text(ui.closeError, role="status", testId="close-error")
+              column(gap=4, testId="comments"):
+                if ui.commentsStatus != "":
+                  text(ui.commentsStatus)
+                for c in comments key=c.key:
+                  text(c.text, testId="comment")
+              row(gap=8):
+                input(value=commentDraft, input=setComment, aria-label="Comment", testId="comment-input")
+                button("post", press=postComment, testId="post")
+              if ui.postError != "":
+                text(ui.postError, role="status", testId="post-error")
+              column(gap=4, testId="labels"):
+                if ui.labelsStatus != "":
+                  text(ui.labelsStatus)
+                for l in labels key=l.name:
+                  row(gap=8):
+                    text(l.name, testId="label")
+                    button(`remove ${l.name}`, press=dropLabel(l.name), testId="remove-label")
+              row(gap=8):
+                input(value=labelDraft, input=setLabel, aria-label="Label", testId="label-input")
+                button("add label", press=addLabel, testId="add-label")
+              if ui.labelError != "":
+                text(ui.labelError, role="status", testId="label-error")
+              if ui.detailLoaded:
+                column(gap=4, testId="related"):
+                  if ui.relatedStatus != "":
+                    text(ui.relatedStatus)
+                  for h in related key=h.id:
+                    button(h.name, press=openRelated(h.id, h.q), testId="related-hit")
+      if tab == "help":
+        column(gap=12):
+          input(value=query, input=setQuery, aria-label="Search help", testId="query")
+          column(gap=4, testId="results"):
+            if ui.resultsStatus != "":
+              text(ui.resultsStatus)
+            if ui.resultsLine != "":
+              text(ui.resultsLine)
+            for h in hits key=h.id:
+              button(h.text, press=pickHit(h.id), testId="hit")
+          column(gap=4, testId="item"):
+            if ui.itemStatus != "":
+              text(ui.itemStatus)
+            if ui.itemName != "":
+              text(ui.itemName, font-weight=700)
+              text(ui.itemBlurb)
+            if ui.itemFailed:
+              button("retry", press=retryItem, testId="retry-item")
+      if tab == "settings":
+        column(gap=12):
+          if !ui.settingsLoaded:
+            column(gap=4, testId="load"):
+              text(ui.loadStatus)
+              if ui.loadFailed:
+                button("retry", press=retryLoad, testId="retry-load")
+          else:
+            text(ui.savedLine, testId="saved")
+            if ui.saveError != "":
+              text(ui.saveError, role="status", testId="save-error")
+            row(gap=8):
+              input(value=ui.draftName, input=setName, aria-label="Display name", testId="name")
+              text(ui.nameCount, testId="name-count")
+            if ui.nameError != "":
+              text(ui.nameError, role="status", testId="name-error")
+            row(gap=8):
+              button("Light", press=setTheme("light"), testId="theme-light")
+              button("Dark", press=setTheme("dark"), testId="theme-dark")
+              button("Toggle density", press=toggleDensity, testId="density-toggle")
+            text(ui.preview, testId="preview")
+            button("Save", press=saveSettings, testId="save")

@@ -1,0 +1,272 @@
+// Issue desk: an issue tracker, a help catalogue and the user's settings
+// behind a row of tabs. The pages' data lives in app.ts, which streams one
+// view model (`deskView`) and takes each user event through a `do*` export.
+// The text inputs and the settings draft are Contract state.
+
+type Row = {
+  id: number,
+  text: string,
+}
+
+type Line = {
+  key: string,
+  text: string,
+}
+
+type VM = {
+  page: string,
+  tabIssues: string,
+  listMsg: string,
+  rows: Row[],
+  rowCloses: bool,
+  rowError: string,
+  selected: bool,
+  detailHead: string,
+  detailBody: string,
+  detailErrors: Line[],
+  commentsMsg: string,
+  comments: Line[],
+  labelsMsg: string,
+  labels: Line[],
+  relatedShown: bool,
+  relatedMsg: string,
+  related: Row[],
+  relatedTitle: string,
+  resultsMsg: string,
+  resultsHead: string,
+  hits: Row[],
+  itemMsg: string,
+  itemName: string,
+  itemBlurb: string,
+  itemRetry: bool,
+  loadMsg: string,
+  loadRetry: bool,
+  loaded: bool,
+  savedLine: string,
+  saveError: string,
+  sName: string,
+  sTheme: string,
+  sDensity: string,
+}
+
+component Desk:
+  resource vm = deskView() as shape VM else empty()
+  mutation ev as shape bool parallel
+
+  // Issues page inputs
+  state user = "guest"
+  state titleDraft = ""
+  state commentDraft = ""
+  state labelDraft = ""
+  // Help page input
+  state query = ""
+  // Settings draft: empty means "as loaded"
+  state nameDraft = ""
+  state nameTouched = false
+  state themeDraft = ""
+  state densityDraft = ""
+
+  derive tabLabel = vm.tabIssues == "" ? "Issues" : vm.tabIssues
+  derive draftName = nameTouched ? nameDraft : vm.sName
+  derive draftTheme = themeDraft != "" ? themeDraft : vm.sTheme
+  derive draftDensity = densityDraft != "" ? densityDraft : vm.sDensity
+  derive nameLen = draftName.length
+  derive nameError = draftName.trim() == "" ? "Display name is required" : (nameLen > 20 ? `Display name must be at most 20 characters, not ${nameLen}` : "")
+
+  action resetInputs:
+    user = "guest"
+    titleDraft = ""
+    commentDraft = ""
+    labelDraft = ""
+    query = ""
+    nameDraft = ""
+    nameTouched = false
+    themeDraft = ""
+    densityDraft = ""
+
+  action tabTo(p: string):
+    if p != vm.page:
+      resetInputs()
+      send ev = doTab(p)
+
+  // ---- issues ----
+  action editUser(v: string):
+    user = v
+  action pickFilter(f: string):
+    send ev = doFilter(f)
+  action pickIssue(id: number):
+    titleDraft = ""
+    commentDraft = ""
+    labelDraft = ""
+    send ev = doSelect(id)
+  action retryDetail:
+    send ev = doRetry()
+  action assignSelected:
+    send ev = doAssign(user)
+  action editTitle(v: string):
+    titleDraft = v
+  action renameSelected:
+    if titleDraft.trim() != "":
+      send ev = doRename(titleDraft)
+  action closeSelected:
+    send ev = doClose()
+  action rowAssign(id: number):
+    send ev = doRowAssign(id, user)
+  action rowClose(id: number):
+    send ev = doRowClose(id)
+  action editComment(v: string):
+    commentDraft = v
+  action postComment:
+    let text = commentDraft
+    if text.trim() != "":
+      commentDraft = ""
+      send ev = doPost(user, text)
+  action editLabel(v: string):
+    labelDraft = v
+  action addLabel:
+    let label = labelDraft
+    if label.trim() != "":
+      labelDraft = ""
+      send ev = doAddLabel(label)
+  action removeLabel(label: string):
+    send ev = doRemoveLabel(label)
+  action openRelated(id: number):
+    user = "guest"
+    titleDraft = ""
+    commentDraft = ""
+    labelDraft = ""
+    query = vm.relatedTitle
+    send ev = doRelated(id)
+
+  // ---- help ----
+  action editQuery(v: string):
+    query = v
+    send ev = doQuery(v)
+  action pickHit(id: number):
+    send ev = doHit(id)
+  action retryItem:
+    send ev = doRetryItem()
+
+  // ---- settings ----
+  action retryLoad:
+    send ev = doRetryLoad()
+  action editName(v: string):
+    nameDraft = v
+    nameTouched = true
+  action pickTheme(t: string):
+    themeDraft = t
+  action toggleDensity:
+    densityDraft = draftDensity == "compact" ? "comfortable" : "compact"
+  action saveSettings:
+    if nameError == "":
+      send ev = doSave(draftName, draftTheme, draftDensity)
+
+  view:
+    column(gap=12, padding=16):
+      row(gap=8, role="tablist", aria-label="Pages"):
+        button(tabLabel, press=tabTo("issues"), testId="tab-issues")
+        button("Help", press=tabTo("help"), testId="tab-help")
+        button("Settings", press=tabTo("settings"), testId="tab-settings")
+
+      if vm.page == "issues":
+        column(gap=12):
+          row(gap=8):
+            text("User")
+            input(value=user, input=editUser, aria-label="Current user", testId="user")
+          row(gap=8):
+            button("Open", press=pickFilter("open"), testId="filter-open")
+            button("Closed", press=pickFilter("closed"), testId="filter-closed")
+          column(gap=4, testId="list"):
+            if vm.listMsg != "":
+              text(vm.listMsg)
+            for r in vm.rows key=r.id:
+              row(gap=8):
+                button(r.text, press=pickIssue(r.id), testId="issue")
+                button(`assign to ${user}`, press=rowAssign(r.id), testId="row-assign")
+                if vm.rowCloses:
+                  button("close", press=rowClose(r.id), testId="row-close")
+          if vm.rowError != "":
+            text(vm.rowError, role="alert", testId="row-error")
+          column(gap=8, testId="detail"):
+            if vm.selected:
+              text(vm.detailHead, font-weight=700)
+              if vm.detailBody != "":
+                text(vm.detailBody)
+              row(gap=8):
+                button("retry", press=retryDetail, testId="retry")
+                button(`assign to ${user}`, press=assignSelected, testId="assign")
+                button("close", press=closeSelected, testId="close")
+              row(gap=8):
+                input(value=titleDraft, input=editTitle, aria-label="New title", testId="title-input")
+                button("rename", press=renameSelected, testId="rename")
+              for e in vm.detailErrors key=e.key:
+                text(e.text, role="alert")
+              column(gap=4, testId="comments"):
+                if vm.commentsMsg != "":
+                  text(vm.commentsMsg)
+                for c in vm.comments key=c.key:
+                  text(c.text, testId="comment")
+              row(gap=8):
+                input(value=commentDraft, input=editComment, aria-label="Comment", testId="comment-input")
+                button("post", press=postComment, testId="post")
+              column(gap=4, testId="labels"):
+                if vm.labelsMsg != "":
+                  text(vm.labelsMsg)
+                for l in vm.labels key=l.key:
+                  row(gap=8):
+                    text(l.text, testId="label")
+                    button(`remove ${l.text}`, press=removeLabel(l.text), testId="remove-label")
+              row(gap=8):
+                input(value=labelDraft, input=editLabel, aria-label="New label", testId="label-input")
+                button("add label", press=addLabel, testId="add-label")
+              if vm.relatedShown:
+                column(gap=4, testId="related"):
+                  if vm.relatedMsg != "":
+                    text(vm.relatedMsg)
+                  for h in vm.related key=h.id:
+                    button(h.text, press=openRelated(h.id), testId="related-hit")
+            else:
+              text("select an issue")
+
+      if vm.page == "help":
+        column(gap=12):
+          input(value=query, input=editQuery, aria-label="Search help", testId="query")
+          column(gap=4, testId="results"):
+            if vm.resultsMsg != "":
+              text(vm.resultsMsg)
+            if vm.resultsHead != "":
+              text(vm.resultsHead)
+            for h in vm.hits key=h.id:
+              button(h.text, press=pickHit(h.id), testId="hit")
+          column(gap=4, testId="item"):
+            if vm.itemMsg != "":
+              text(vm.itemMsg)
+            if vm.itemName != "":
+              text(vm.itemName, font-weight=700)
+              text(vm.itemBlurb)
+            if vm.itemRetry:
+              button("retry", press=retryItem, testId="retry-item")
+
+      if vm.page == "settings":
+        column(gap=12):
+          if vm.loadMsg != "":
+            column(gap=4, testId="load"):
+              text(vm.loadMsg)
+              if vm.loadRetry:
+                button("retry", press=retryLoad, testId="retry-load")
+          if vm.loaded:
+            text(vm.savedLine, testId="saved")
+            column(gap=8):
+              row(gap=8):
+                input(value=draftName, input=editName, aria-label="Display name", testId="name")
+                text(`${nameLen}/20`, testId="name-count")
+              if nameError != "":
+                text(nameError, role="alert", testId="name-error")
+              row(gap=8):
+                button("light", press=pickTheme("light"), testId="theme-light")
+                button("dark", press=pickTheme("dark"), testId="theme-dark")
+                button("density", press=toggleDensity, testId="density-toggle")
+              text(`Preview: ${draftTheme} / ${draftDensity}`, testId="preview")
+              button("save", press=saveSettings, testId="save")
+              if vm.saveError != "":
+                text(vm.saveError, role="alert", testId="save-error")
