@@ -365,6 +365,8 @@ export function solidify(code: string): string {
     const seed = unseed(a[1] ?? "undefined");
     const prim = /^[[{]/.test(seed.trim()) ? "createStore" : "createSignal";
     if (prim === "createStore") stores.add(JSON.parse(a[0]));
+    // guessed (AC-3): a truth signal, and the optimistic layer a guess writes over it
+    else if (a[2] === "true") optimistic.add(JSON.parse(a[0])), used.add("createOptimistic");
     used.add(prim);
     return `${prim}(${seed})`;
   });
