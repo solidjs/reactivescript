@@ -331,6 +331,17 @@ export function solidify(code: string): string {
   for (const m of code.matchAll(/^import \{([^}]*)\}/gm)) for (const x of m[1].split(",")) taken.add(x.trim().split(/\s+as\s+/).pop()!.replace(/^[vw]\$/, ""));
   const setter = (n: string) => (taken.has(`set${cap(n)}`) ? `set${cap(n)}Value` : `set${cap(n)}`);
 
+  // RG-7b: `return __rt.own(() => { … })`, a component that provides run in an owner of its own on the server: in Solid the
+  // provider's own owner does that, so the body is the component's
+  for (let i = code.indexOf("return __rt.own("); i >= 0; i = code.indexOf("return __rt.own(", i + 1)) {
+    const open = i + "return __rt.own".length;
+    const { list, end } = args(code, open);
+    const f = /^\(\)\s*=>\s*([\s\S]*)$/.exec((list[0] ?? "").trim());
+    if (!f) continue;
+    const body = f[1].trim();
+    const semi = code[end] === ";" ? end + 1 : end;
+    code = code.slice(0, i) + (body.startsWith("{") ? body.slice(1, close(body, 0) - 1).trim() : `return ${body};`) + code.slice(semi);
+  }
   // import aliases: `import { f as w$f }` and `const v$f = w$f;` are one name
   code = code.replace(/(\w+) as w\$\1\b/g, "$1").replace(/^\s*const v\$(\w+) = w\$\1;\n/gm, "");
   // at the module's top level (a server fn's body) an import is still read by its alias
