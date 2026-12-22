@@ -10,7 +10,7 @@
 **Bug.** The detail goes empty: the new row's `<div>` is on screen with nothing in it. It should stay on #4 or show #3. It fills in once everything has been answered.
 
 **Builds.**
-- Fails on main ca37537ce and 889e7688c, in both the dev and the prod build.
+- Fails on main 3f719984f (also ca37537ce and 889e7688c), in both the dev and the prod build.
 - Passes on ec9719273.
 - On 889e7688c it passes again when the check #5533 added to `heldCreator` (`CONFIG_HELD && txOf(c) !== h && bornInto(...)`) is removed. Removing it brings #5531 back, so that is not a fix.
 
