@@ -1,0 +1,5 @@
+A-board-rx-haiku-2: 1/20 seeds found a hole
+  seed 16 step 16: duplicate card: #2 shows in todo and doing
+    add Delta 1 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; fail fetchCards:doing ; add Alpha 2 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; add Alpha 3 ; (move failed: loca
+A-board-rx-haiku-2: 0/20 seeds found a hole
+  (the server's Doing limit declined 5 move(s))

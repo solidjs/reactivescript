@@ -1,0 +1,12 @@
+== hidden
+45/45 passed
+== overlap
+✗ a move into a column that is still loading shows once it loads, or waits for it
+25/26 passed
+== fuzz
+board-rx-haiku-1: 0/20 seeds found a hole
+== limit
+3/3 passed
+== fuzz limit
+board-rx-haiku-1: 0/20 seeds found a hole
+  (the server's Doing limit declined 8 move(s))

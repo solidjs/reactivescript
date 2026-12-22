@@ -1,0 +1,70 @@
+import pure { search, fetchItem } from "./api"
+
+// The help catalogue. `start` is a hand-off from another page: a query to run and a hit to select.
+export component HelpPage(props: { start: { query: string; id: number } | null }) {
+  source query := ""
+  source picked: number | null := null
+
+  // The hand-off from another page lands after the page has shown, as a change like any typed query.
+  effect (props.start) {
+    let s = $0
+    if (s != null) {
+      query := s.query
+      picked := s.id
+    }
+  }
+
+  hits = query.length < 2 ? [] : await search(query)
+  item = picked == null ? null : await fetchItem(picked)
+
+  action retryItem() {
+    refresh item
+  }
+
+  <section>
+    <input data-testid="query" value={query} onInput={e => { query := e.target.value }} />
+
+    <section data-testid="results">
+      {if query.length == 1 {
+        <p>too short: {query}</p>
+      }}
+      {if query.length >= 2 && pending? hits {
+        <p>searching…</p>
+      }}
+      {if query.length >= 2 {
+        {loading fallback { <p>searching…</p> } {
+          {errored fallback(e) { <p>search failed: {e.message}</p> } {
+            <p>{hits.length} results for {query}</p>
+            <ul>
+              {for h in hits {
+                <li data-testid="hit" onClick={() => { picked := h.id }}>{picked == h.id ? "> " : ""}{h.name}</li>
+              }}
+            </ul>
+          }}
+        }}
+      }}
+    </section>
+
+    <section data-testid="item">
+      {if picked == null {
+        <p>pick a result</p>
+      } else {
+        {loading on(picked) fallback { <p>loading…</p> } {
+          {errored fallback(e) {
+            <div>
+              <p>failed: {e.message}</p>
+              <button data-testid="retry-item" onClick={() => { retryItem() }}>retry</button>
+            </div>
+          } {
+            {if item == null {
+              <p>item {picked} not found</p>
+            } else {
+              <h3>{item.name}</h3>
+              <p>{item.blurb}</p>
+            }}
+          }}
+        }}
+      }}
+    </section>
+  </section>
+}

@@ -1,0 +1,1 @@
+board-rx-haiku-1: its grep reached eval/tasks/board/hidden*.mjs and printed 3 lines (left/up buttons on a Doing card, restore on the archive); nothing on errors; kept

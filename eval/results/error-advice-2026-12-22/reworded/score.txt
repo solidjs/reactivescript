@@ -1,0 +1,17 @@
+# defects per app (after-left excluded, valid holds excused)
+## board
+haiku  rx        mean  5.67  apps 1 1 0 0 28 4
+## desk9
+haiku  rx        mean  2.17  apps 2 3 2 4 1 1
+board-rx-haiku-1 1 fuzz 0 limitfuzz 0 | a move into a column that is still loading shows once it loads, or waits for it
+board-rx-haiku-2 1 fuzz 1 limitfuzz 0 | 
+board-rx-haiku-3 0 fuzz 0 limitfuzz 0 | 
+board-rx-haiku-4 0 fuzz 0 limitfuzz 0 | 
+board-rx-haiku-5 28 fuzz 14 limitfuzz 13 | a column's retry shows loading, then the cards
+board-rx-haiku-6 4 fuzz 2 limitfuzz 2 | 
+desk9-rx-haiku-1 2 fuzz 0 limitfuzz 0 | related help landing out of order shows the selected issue's; a label added on one issue does not show on another
+desk9-rx-haiku-2 3 fuzz 0 limitfuzz 0 | related help landing out of order shows the selected issue's; base: a post on one issue does not show on another; a label added on one issue does not show on another
+desk9-rx-haiku-3 2 fuzz 2 limitfuzz 0 | 
+desk9-rx-haiku-4 4 fuzz 1 limitfuzz 0 | base: selecting after not found shows loading, not the old message; base: help: selecting after a failure shows loading…, not the old failure; base: help: selecting after not found shows loading…, not the old message
+desk9-rx-haiku-5 1 fuzz 0 limitfuzz 0 | related help landing out of order shows the selected issue's
+desk9-rx-haiku-6 1 fuzz 0 limitfuzz 0 | related help landing out of order shows the selected issue's

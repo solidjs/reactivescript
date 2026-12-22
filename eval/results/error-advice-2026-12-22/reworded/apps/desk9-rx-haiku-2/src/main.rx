@@ -1,0 +1,22 @@
+import { IssuesPage } from "./IssuesPage.rx"
+import { HelpPage } from "./HelpPage.rx"
+import { SettingsPage } from "./SettingsPage.rx"
+import { openCount, openHelp } from "./shared.rx"
+
+export default component App() {
+  source page: string := "issues"
+
+  <nav>
+    <button data-testid="tab-issues" onClick={() => { page := "issues" }}>{openCount == null ? "Issues" : `Issues (${openCount})`}</button>{" "}
+    <button data-testid="tab-help" onClick={() => { openHelp("", null); page := "help" }}>Help</button>{" "}
+    <button data-testid="tab-settings" onClick={() => { page := "settings" }}>Settings</button>
+  </nav>
+
+  {if page == "issues" {
+    <IssuesPage onHelp={(q, id) => { openHelp(q, id); page := "help" }} />
+  } else if page == "help" {
+    <HelpPage />
+  } else {
+    <SettingsPage />
+  }}
+}

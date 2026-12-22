@@ -1,0 +1,12 @@
+board-rx-haiku-3
+board-rx-haiku-5
+desk9-rx-haiku-3
+desk9-rx-haiku-5
+desk9-rx-haiku-4
+board-rx-haiku-4
+desk9-rx-haiku-1
+board-rx-haiku-6
+board-rx-haiku-1
+desk9-rx-haiku-6
+desk9-rx-haiku-2
+board-rx-haiku-2

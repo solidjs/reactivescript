@@ -26,3 +26,21 @@ an "optional" `guess err := ""`, in place of `onFlush(() => { err := "" })`.
   thrown away and rerun (`apps/tainted-board-rx-haiku-5`).
 - Open: desk9 Opus 5 reported the page running out of memory on two overlapping renames before its last edit; desk9 Opus 2
   has page error NotReadyError on 3 fuzz seeds.
+
+## The reworded advice (`reworded/`)
+
+The guide no longer calls the guess optional: the plain clear waits, and the guess is what hides the old error when the new
+try starts (`reworded/err-wording2.patch`, on top of `err-advice.patch`). 12 new Haiku apps, everything else as above.
+
+| Haiku, 12 apps | round 20 (`onFlush`) | "optional" guess | reworded |
+| --- | --- | --- | --- |
+| apps where the old error stays up | 4 | 8 | 0 |
+| failed old-error tests | 17 | 37 | 0 |
+| mean defects, board / desk9 | 9.83 / 5.33 | 18.17 / 4.50 | 5.67 / 2.17 |
+
+- All 12 apps use the guess for every action's error, with the plain clear beside it.
+- The means are dominated by single apps (board: 47 of round 20's, 84 of the second set's, 28 of this one's), so only the
+  old-error rows are a finding.
+- Five apps have fuzz holes. With `onFlush` clears instead the same seeds find the same holes (`reworded/swap`).
+- board haiku-5's 27 holes are one fault: a column's heading counts cards that are not shown yet.
+- board haiku-1's search reached the hidden test files and printed three lines about buttons, none about errors. Kept.

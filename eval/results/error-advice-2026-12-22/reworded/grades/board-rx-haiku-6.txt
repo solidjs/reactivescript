@@ -1,0 +1,20 @@
+== hidden
+✗ the new-card input starts empty when the board opens again
+44/45 passed
+== overlap
+26/26 passed
+== fuzz
+board-rx-haiku-6: 2/20 seeds found a hole
+  seed 15 step 9: count: card "#3 Review PR · 2/2", progress "0/1 done"
+    land fetchCards:doing ; select #4 ; land fetchCards:done ; land fetchCards:todo ; fail fetchChecklist:4 ; add-item qa 1 ; left #3 ; select #3 ; land fetchChecklist:3
+  seed 17 step 18: duplicate card: "Alpha 2 (adding…)" shows 1 time(s) with 0 add(s) of it in the air, beside its added card
+    add Bravo 1 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; land fetchCards:todo ; land fetchCards:done ; add Alpha 2 ; land fetchCards:doing ; right #3 ; up #2 ; right #1 ; land addCard:todo,Alpha 2 ; land moveCard:2,todo,0 ; select #4 ; select #3 ; land moveCard:3,done,1 ; land fetchCards:doing ; land fetchChecklist:4 ; add-item docs 3 ; land fetchCards:todo
+== limit
+3/3 passed
+== fuzz limit
+board-rx-haiku-6: 2/20 seeds found a hole
+  (the server's Doing limit declined 2 move(s))
+  seed 5 step 34: duplicate card: "Delta 4 (adding…)" shows 1 time(s) with 0 add(s) of it in the air, beside its added card
+    add Bravo 1 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; other: #2 into Doing ; tab archive ; tab board ; land fetchCards:doing ; land fetchArchived: ; land fetchCards:done ; land fetchCards:todo ; select #5 ; add-item ship 2 ; land addItem:5,ship 2 ; rename Bravo ; add Alpha 3 ; select #5 ; fail addCard:todo,Alpha 3 ; down #4 ; up #4 ; down #4 ; right #4 ; add Delta 4 ; select #3
+  seed 15 step 30: count: card "#5 Kickoff · 3/3", progress "3/4 done"
+    add Bravo 1 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; tab archive ; land fetchCards:doing ; land fetchArchived: ; land fetchCards:done ; land fetchCards:todo ; other: #2 into Doing ; tab board ; add Bravo 2 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; land fetchCards:done ; land fetchCards:todo ; land fetchCards:doing ; left #2 ; left #5 ; left #3 ; select #2 ; add

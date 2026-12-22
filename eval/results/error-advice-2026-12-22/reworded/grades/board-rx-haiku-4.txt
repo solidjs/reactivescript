@@ -1,0 +1,13 @@
+== hidden
+45/45 passed
+== overlap
+✗ a rename and a move out together, the move declined: the card goes back with its new title
+✗ a declined archive of a card whose rename is out brings it back with the new title
+24/26 passed
+== fuzz
+board-rx-haiku-4: 0/20 seeds found a hole
+== limit
+3/3 passed
+== fuzz limit
+board-rx-haiku-4: 0/20 seeds found a hole
+  (the server's Doing limit declined 1 move(s))

@@ -1,0 +1,15 @@
+// App-level state that outlives a page visit.
+
+// The open-issue count shown on the Issues tab; null until the open issues have loaded once.
+export source openCount: number | null := null
+export action setOpenCount(n: number) {
+  openCount := n
+}
+
+// Seeds for the help page, read when it opens.
+export source helpQuery: string := ""
+export source helpPick: number | null := null
+export action openHelp(q: string, id: number | null) {
+  helpQuery := q
+  helpPick := id
+}

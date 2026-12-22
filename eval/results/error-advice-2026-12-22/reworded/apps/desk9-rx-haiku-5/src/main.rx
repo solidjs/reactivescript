@@ -1,0 +1,35 @@
+import { IssuesPage } from "./IssuesPage.rx"
+import { HelpPage } from "./HelpPage.rx"
+import { SettingsPage } from "./SettingsPage.rx"
+import { openCount } from "./counts.rx"
+
+export default component App() {
+  source page: string := "issues"
+  source start: { query: string; id: number } | null := null
+
+  action showTab(name: string) {
+    page := name
+    start := null
+  }
+
+  action openHelp(query: string, id: number) {
+    start := { query: query, id: id }
+    page := "help"
+  }
+
+  <main>
+    <nav>
+      <button data-testid="tab-issues" onClick={() => { showTab("issues") }}>{openCount == null ? "Issues" : `Issues (${openCount})`}</button>
+      <button data-testid="tab-help" onClick={() => { showTab("help") }}>Help</button>
+      <button data-testid="tab-settings" onClick={() => { showTab("settings") }}>Settings</button>
+    </nav>
+
+    {if page == "issues" {
+      <IssuesPage onOpenHelp={(q, id) => { openHelp(q, id) }} />
+    } else if page == "help" {
+      <HelpPage start={start} />
+    } else {
+      <SettingsPage />
+    }}
+  </main>
+}

@@ -1,0 +1,62 @@
+import pure { loadSettings } from "./api"
+import { saveSettings, Settings } from "./api"
+
+// The draft is seeded once from the loaded settings and belongs to the user from then on.
+component SettingsForm(props: { initial: Settings }) {
+  source saved: Settings := peek(props.initial)
+  source name := peek(props.initial.name)
+  source theme := peek(props.initial.theme)
+  source density := peek(props.initial.density)
+  source saveError := ""
+  nameProblem = name.length == 0 ? "Display name is required" : name.length > 20 ? `Display name must be at most 20 characters, not ${name.length}` : ""
+  savingNow = pending? saved
+
+  action save(s: Settings) {
+    guess saveError := ""
+    saveError := ""
+    affects saved
+    guess saved := s
+    try {
+      let answer = await saveSettings(s)
+      saved := answer
+    } catch (e) {
+      saveError := e.message
+    }
+  }
+
+  <form>
+    <p data-testid="saved">Saved: {saved.name} · {saved.theme} · {saved.density}{savingNow ? " (saving…)" : ""}</p>
+    <label>Display name <input data-testid="name" value={name} onInput={(e) => { name := e.target.value }} /></label>
+    <span data-testid="name-count">{name.length}/20</span>
+    {if nameProblem != "" { <p data-testid="name-error">{nameProblem}</p> }}
+    <div>
+      <button type="button" data-testid="theme-light" onClick={() => { theme := "light" }}>light</button>
+      <button type="button" data-testid="theme-dark" onClick={() => { theme := "dark" }}>dark</button>
+      <button type="button" data-testid="density-toggle" onClick={() => { density := density == "compact" ? "comfortable" : "compact" }}>density</button>
+    </div>
+    <p data-testid="preview">Preview: {theme} / {density}</p>
+    <button type="button" data-testid="save" onClick={() => {
+      if (nameProblem == "") {
+        save({ name: name, theme: theme, density: density })
+      }
+    }}>save</button>
+    {if saveError != "" { <p data-testid="save-error">Save failed: {saveError}</p> }}
+  </form>
+}
+
+export component SettingsPage() {
+  settings = await loadSettings()
+
+  <section>
+    {loading fallback { <p data-testid="load">Loading settings…</p> } {
+      {errored fallback(e) {
+        <div>
+          <p data-testid="load">Could not load settings: {e.message}</p>
+          <button data-testid="retry-load" onClick={() => { refresh settings }}>retry</button>
+        </div>
+      } {
+        <SettingsForm initial={settings} />
+      }}
+    }}
+  </section>
+}

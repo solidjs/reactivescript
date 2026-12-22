@@ -1,0 +1,57 @@
+A-board-rx-haiku-5: 14/20 seeds found a hole
+  seed 3 step 12: heading: head-todo counts 10, the column shows 0 cards
+    add Bravo 1 ; land addCard:todo,Bravo 1 ; add Alpha 2 ; add Alpha 3 ; add Delta 4 ; add Delta 5 ; land addCard:todo,Alpha 3 ; add Alpha 6 ; add Delta 7 ; add Delta 8 ; land addCard:todo,Alpha 2 ; 
+  seed 4 step 2: heading: head-todo counts 3, the column shows 0 cards
+    add Alpha 1 ; land fetchCards:todo
+  seed 5 step 8: heading: head-done counts 1, the column shows 0 cards
+    tab archive ; fail fetchCards:done ; tab board ; tab archive ; land fetchCards:done ; tab board ; add Delta 1 ; land fetchCards:done
+  seed 7 step 1: heading: head-todo counts 2, the column shows 0 cards
+    land fetchCards:todo
+  seed 9 step 1: heading: head-done counts 1, the column shows 0 cards
+    land fetchCards:done
+  seed 10 step 4: heading: head-todo counts 3, the column shows 0 cards
+    tab archive ; tab board ; add Alpha 1 ; land fetchCards:todo
+  seed 11 step 8: heading: head-done counts 1, the column shows 0 cards
+    add Bravo 1 ; tab archive ; tab board ; add Bravo 2 ; tab archive ; tab board ; add Alpha 3 ; land fetchCards:done
+  seed 12 step 1: heading: head-todo counts 2, the column shows 0 cards
+    land fetchCards:todo
+  seed 13 step 3: heading: head-done counts 1, the column shows 0 cards
+    add Alpha 1 ; fail fetchCards:todo ; land fetchCards:done
+  seed 14 step 2: heading: head-todo counts 3, the column shows 0 cards
+    add Bravo 1 ; land fetchCards:todo
+  seed 16 step 18: heading: head-done counts 1, the column shows 0 cards
+    add Delta 1 ; fail fetchCards:doing ; add Alpha 2 ; add Alpha 3 ; land addCard:todo,Delta 1 ; retry-doing ; tab archive ; land fetchCards:doing ; tab board ; add Delta 4 ; add Alpha 5 ; add Delta 
+  seed 17 step 2: heading: head-todo counts 3, the column shows 0 cards
+    add Bravo 1 ; land fetchCards:todo
+  seed 18 step 34: heading: head-todo counts 3, the column shows 0 cards
+    land fetchCards:doing ; land fetchCards:done ; select #3 ; right #4 ; land fetchChecklist:3 ; land moveCard:4,done,1 ; add Alpha 1 ; down #5 ; fail addCard:todo,Alpha 1 ; fail moveCard:5,done,1 ; 
+  seed 19 step 1: heading: head-todo counts 2, the column shows 0 cards
+    land fetchCards:todo
+A-board-rx-haiku-5: 13/20 seeds found a hole
+  (the server's Doing limit declined 4 move(s))
+  seed 1 step 27: heading: head-done counts 2, the column shows 0 cards
+    land fetchCards:doing ; land fetchCards:done ; right #4 ; select #3 ; land moveCard:4,done,1 ; land fetchCards:todo ; left #4 ; rename Alpha ; rename Delta ; select #2 ; land fetchCards:doing ; fa
+  seed 2 step 1: heading: head-todo counts 2, the column shows 0 cards
+    land fetchCards:todo
+  seed 3 step 28: heading: head-todo counts 2, the column shows 0 cards
+    fail fetchCards:doing ; add Alpha 1 ; retry-doing ; other: #5 into Doing ; tab archive ; tab board ; tab archive ; land fetchArchived: ; restore 1 ; fail fetchCards:doing ; tab board ; add Bravo 2
+  seed 4 step 8: heading: head-todo counts 2, the column shows 0 cards
+    fail fetchCards:todo ; retry-todo ; tab archive ; land fetchCards:todo ; tab board ; tab archive ; tab board ; land fetchCards:todo
+  seed 5 step 5: heading: head-done counts 1, the column shows 0 cards
+    add Bravo 1 ; other: #2 into Doing ; tab archive ; tab board ; land fetchCards:done
+  seed 7 step 3: heading: head-done counts 1, the column shows 0 cards
+    other: #1 into Doing ; add Bravo 1 ; land fetchCards:done
+  seed 8 step 4: heading: head-done counts 1, the column shows 0 cards
+    add Delta 1 ; tab archive ; tab board ; land fetchCards:done
+  seed 10 step 3: heading: head-todo counts 2, the column shows 0 cards
+    tab archive ; tab board ; land fetchCards:todo
+  seed 11 step 25: heading: head-todo counts 5, the column shows 0 cards
+    add Bravo 1 ; add Bravo 2 ; add Delta 3 ; tab archive ; land fetchCards:doing ; tab board ; add Delta 4 ; add Bravo 5 ; land fetchCards:doing ; land fetchArchived: ; add Alpha 6 ; up #4 ; other: #
+  seed 12 step 9: heading: head-done counts 1, the column shows 0 cards
+    land fetchCards:doing ; land fetchCards:done ; select #5 ; tab archive ; tab board ; land fetchChecklist:5 ; add Alpha 1 ; land fetchArchived: ; land fetchCards:done
+  seed 13 step 6: heading: head-todo counts 2, the column shows 0 cards
+    fail fetchCards:todo ; other: #1 into Doing ; tab archive ; tab board ; add Bravo 1 ; land fetchCards:todo
+  seed 16 step 1: heading: head-done counts 1, the column shows 0 cards
+    land fetchCards:done
+  seed 19 step 11: heading: head-todo counts 2, the column shows 0 cards
+    other: #1 into Doing ; tab archive ; tab board ; add Bravo 1 ; fail fetchCards:done ; tab archive ; land fetchCards:todo ; land fetchCards:doing ; tab board ; land addCard:todo,Bravo 1 ; land fetc

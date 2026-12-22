@@ -1,0 +1,6 @@
+// The open-issue count shown on the issues tab. App state: it keeps its last number while another page is open.
+export source openCount: number | null := null
+
+export action setOpenCount(n: number) {
+  openCount := n
+}

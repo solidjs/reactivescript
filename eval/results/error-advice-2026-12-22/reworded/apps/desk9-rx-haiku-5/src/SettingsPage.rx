@@ -1,0 +1,73 @@
+import pure { loadSettings } from "./api"
+import { saveSettings } from "./api"
+import { Settings } from "./api"
+
+export component SettingsPage() {
+  source settings: Settings = await loadSettings()
+  source saveError: string := ""
+
+  action retryLoad() {
+    refresh settings
+  }
+
+  action save(next: Settings) {
+    saveError := ""
+    guess saveError := ""
+    affects settings
+    try {
+      guess settings := next
+      let answer = await saveSettings(next)
+      settings := answer
+    } catch (e) {
+      saveError := `Save failed: ${e.message}`
+    }
+  }
+
+  <section>
+    {loading fallback { <p data-testid="load">Loading settings…</p> } {
+      {errored fallback(e) {
+        <div>
+          <p data-testid="load">Could not load settings: {e.message}</p>
+          <button data-testid="retry-load" onClick={() => { retryLoad() }}>retry</button>
+        </div>
+      } {
+        <SettingsForm saved={settings} saving={pending? settings} saveError={saveError} onSave={next => { save(next) }} />
+      }}
+    }}
+  </section>
+}
+
+// The draft: seeded once from the loaded settings, then it belongs to the user.
+component SettingsForm(props: { saved: Settings; saving: boolean; saveError: string; onSave: (s: Settings) => void }) {
+  source name := peek(props.saved.name)
+  source theme := peek(props.saved.theme)
+  source density := peek(props.saved.density)
+
+  nameProblem = name == "" ? "Display name is required" : name.length > 20 ? `Display name must be at most 20 characters, not ${name.length}` : ""
+
+  <section>
+    <p data-testid="saved">Saved: {props.saved.name} · {props.saved.theme} · {props.saved.density}{props.saving ? " (saving…)" : ""}</p>
+    {if props.saveError != "" {
+      <p data-testid="save-error">{props.saveError}</p>
+    }}
+
+    <input data-testid="name" value={name} onInput={e => { name := e.target.value }} />
+    <span data-testid="name-count">{name.length}/20</span>
+    {if nameProblem != "" {
+      <p data-testid="name-error">{nameProblem}</p>
+    }}
+
+    <div>
+      <button data-testid="theme-light" onClick={() => { theme := "light" }}>light</button>
+      <button data-testid="theme-dark" onClick={() => { theme := "dark" }}>dark</button>
+      <button data-testid="density-toggle" onClick={() => { density := density == "compact" ? "comfortable" : "compact" }}>density</button>
+    </div>
+    <p data-testid="preview">Preview: {theme} / {density}</p>
+
+    <button data-testid="save" onClick={() => {
+      if (nameProblem == "") {
+        props.onSave({ name: name, theme: theme, density: density })
+      }
+    }}>save</button>
+  </section>
+}
