@@ -203,10 +203,37 @@ class Proj {
       const key = this.modPath(d.from) + ".ts"; let s = this.jsStubs.get(key); if (!s) this.jsStubs.set(key, (s = new Set())); for (const n of rest) s.add(n.name); from = d.from;
     }
     void names; void dflt;
+    const decls = d.declared && !d.resolved ? this.set.declarations?.get(d.declared) : undefined;
+    if (decls && !rest.some(n => n.name === "default")) { this.declaredImport(d.declared!, rest, decls, d.line, ind); return; }   // TY-4b
     const parts = rest.filter(n => n.name !== "default").map(n => n.name === n.alias ? n.name : `${n.name} as ${n.alias}`);
     const def = rest.find(n => n.name === "default")?.alias;
     this.w.emit(`${ind}import ${def ? def + (parts.length ? ", " : "") : ""}${parts.length ? `{ ${parts.join(", ")} }` : ""} from "${from}";`, d.line);
   }
+  /** TY-4b: a JS module with a `.d.rx` is typed by it, whatever sits beside it (a `.ts` written with accessors, a `.js` with
+   *  no types at all, a package's own entry: #144). The projection declares it as a namespace of its own and binds each
+   *  imported name to its member, so TypeScript never resolves
+   *  the module. With thanks to Dev Agrawal (#98). */
+  private declaredImport(dts: string, rest: { name: string; alias: string }[], decls: JsDecl[], line: number, ind: string) {
+    const ns = "__D_" + dts.replace(/[^A-Za-z0-9_]/g, "_");
+    if (!this.ambients.has(dts)) {
+      this.ambients.add(dts);
+      const body = declarationFile(decls).trimEnd().replace(/^export declare /gm, "export ").split("\n").map(l => `${ind}  ${l}`).join("\n");
+      this.w.emit(`${ind}declare namespace ${ns} {\n${body}\n${ind}}`, line);
+    }
+    // declared here under the import's name, so going to its definition lands on the import: a function (or component) as the
+    // `.d.rx` declares it, so it hovers as one; an error as a value of its type; a type as an alias of the member
+    const of = (n: string) => decls.find(x => x.name === n);
+    const lines = declarationFile(decls).split("\n");
+    const own = new Set(decls.filter(x => x.kind === "type" || x.kind === "error").map(x => x.name));   // the `.d.rx`'s own types, which a signature names
+    this.w.emit(`${ind}${rest.map(n => {
+      const k = of(n.name)?.kind;
+      if (!k || k === "type") return `import ${n.alias} = ${ns}.${n.name};`;
+      const head = `export declare function ${n.name}(`, f = lines.find(l => l.startsWith(head));
+      if (f) return `declare function ${n.alias}(${f.slice(head.length).replace(/(?<![\w$.])[A-Za-z_$][\w$]*/g, t => own.has(t) ? `${ns}.${t}` : t)}`;
+      return `declare const ${n.alias}: typeof ${ns}.${n.name}; type ${n.alias} = ${ns}.${n.name};`;
+    }).join(" ")}`, line);
+  }
+  private ambients = new Set<string>();                     // TY-4b: the `.d.rx` namespaces declared so far
   /** A JS import's module, from the program's root (where the stubs are written). */
   private modPath(from: string) { const base = this.path.split("/").slice(0, -1); const parts = [...base]; for (const seg of from.split("/")) { if (seg === "." || !seg) continue; if (seg === "..") parts.pop(); else parts.push(seg); } return parts.join("/"); }
   /** E-7: values in dependency order (C-1 makes it a DAG; a `pre` reads the previous instant, so it is no edge). */
