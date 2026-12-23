@@ -354,6 +354,8 @@ export function solidify(code: string): string {
     const semi = code[end] === ";" ? end + 1 : end;
     code = code.slice(0, i) + (body.startsWith("{") ? body.slice(1, close(body, 0) - 1).trim() : `return ${body};`) + code.slice(semi);
   }
+  // ST-5: `__rt.cond(x)` reads a store tested whole; Solid's own form tests it as it is
+  code = eachCall(code, "__rt.cond", (a) => (a.length === 1 ? a[0] : undefined));
   // import aliases: `import { f as w$f }` and `const v$f = w$f;` are one name
   code = code.replace(/(\w+) as w\$\1\b/g, "$1").replace(/^\s*const v\$(\w+) = w\$\1;\n/gm, "");
   // at the module's top level (a server fn's body) an import is still read by its alias

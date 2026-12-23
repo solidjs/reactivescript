@@ -1510,7 +1510,7 @@ impl<'p> Gen<'p> {
             ExprKind::Latest(x) => rtc("latest", vec![thunk(self.expr(x, env, &Ctx { imp: false, ..ctx.clone() })?)]),
             ExprKind::Pending(x) => rtc("isPending", vec![thunk(self.expr(x, env, &sub)?)]),
             ExprKind::If { c, t, f } => {
-                let c = self.expr(c, env, &sub)?;
+                let c = cond_of(c, self.expr(c, env, &sub)?);
                 let t = self.expr(t, env, ctx)?;
                 let f = self.expr(f, env, ctx)?;
                 E::Cond(Box::new(c), Box::new(t), Box::new(f))
@@ -1620,8 +1620,11 @@ impl<'p> Gen<'p> {
                 }
             }
             ExprKind::Use(n) => rtc("useGet", vec![self.reference(n, env, &Ctx { dynamic: ctx.dynamic, ..Ctx::default() })?, id("__o")]),
-            ExprKind::Bin { op, l, r } => {
-                let l = self.expr(l, env, &sub)?;
+            ExprKind::Bin { op, l: lx, r } => {
+                let mut l = self.expr(lx, env, &sub)?;
+                if matches!(op.as_str(), "&&" | "||" | "??") {
+                    l = cond_of(lx, l);
+                }
                 let r = self.expr(r, env, &sub)?;
                 match op.as_str() {
                     "==" => rtc("eq", vec![l, r]),
@@ -1629,7 +1632,10 @@ impl<'p> Gen<'p> {
                     op => bin(static_op(op), l, r),
                 }
             }
-            ExprKind::Un { op, e: x } => E::Un(static_op(op), Box::new(self.expr(x, env, &sub)?)),
+            ExprKind::Un { op, e: x } => {
+                let v = self.expr(x, env, &sub)?;
+                E::Un(static_op(op), Box::new(if op == "!" { cond_of(x, v) } else { v }))
+            }
             ExprKind::Draft { .. } => return fail("a draft is an equation's whole expression"),
             ExprKind::Spread(_) => return fail("spread outside an array literal"),
             ExprKind::ServerFn { .. } => undef(),
@@ -1953,7 +1959,7 @@ impl<'p> Gen<'p> {
                     (n, nb)
                 });
                 let tf = self.region_fn(t_decls, t, env, Some("__item".into()), narrow, None)?;
-                let when = self.expr(c, env, &re)?;
+                let when = cond_of(c, self.expr(c, env, &re)?);
                 let fb = self.region_fn(f_decls, f, env, None, None, None)?;
                 el(JsxName::Ident("Show".into()), vec![("when".into(), AttrValue::Expr(when)), ("fallback".into(), AttrValue::Expr(call(fb, vec![])))], vec![Child::Expr(tf)], false)
             }
@@ -2116,4 +2122,14 @@ pub fn lower_view(module: &[S], filename: &str, target: Target, module_name: &st
         _ => None,
     };
     Ok(Lowered { code: out.code, map })
+}
+
+/// ST-5: a test of a value that may be a store, whole (`!rows`, `rows ? … : …`, `rows && …`, `if rows`): the runtime reads
+/// a store there, to wait for its answer (S-store-12). A literal, a comparison or arithmetic is never one.
+fn cond_of(x: &Expr, v: E) -> E {
+    if matches!(x.k, ExprKind::Id(_) | ExprKind::Member { .. } | ExprKind::Index { .. } | ExprKind::Call { .. } | ExprKind::Use(_)) {
+        rtc("cond", vec![v])
+    } else {
+        v
+    }
 }

@@ -337,6 +337,9 @@ export function createApp(opts: { root: any; api?: Record<string, (...a: any[]) 
     throw: (e: unknown): never => { throw e; },
     /** `x == null` reads x: a store is the same object before its answer, so it is read here to wait for it (S-store-11). */
     eq: (a: unknown, b: unknown) => { if (getObserver()) { if (a == null) readWhole(b); else if (b == null) readWhole(a); } return same(a, b); },
+    /** ST-5: a store tested whole (`!rows`, `rows ? … : …`, `rows && …`, `if rows`) is the same object before and after its
+     *  answer, so the test reads it, to wait for the answer and fail with its question (S-store-12). Not in a handler. */
+    cond: <T>(v: T): T => { if (getObserver() && isStore(v)) readWhole(v); return v; },
     untrack, omit, latest: (f: () => unknown) => latest(() => latestWhole(f())), isPending: (f: () => unknown) => isPending(() => readWhole(f())),
     fmt,
 

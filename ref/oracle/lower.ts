@@ -483,7 +483,7 @@ export class Oracle {
       }   // in tail position the memo returns the flight (R-1); elsewhere the operand checks below refuse it
       case "latest": { const was = this.imperative; this.imperative = 0; try { return latest(() => { const v = this.ev(e.e, scope, env); return isStore(v) ? readCopy(v) : v; }); } finally { this.imperative = was; } }   // R-12: `latest` of a value that never had one throws, in a handler as anywhere (Solid S-28)
       case "pending": return isPending(() => { const v = this.ev(e.e, scope, env); if (v !== null && typeof v === "object") Reflect.ownKeys(v); return v; });   // Solid D-23: the probe judges reads, so a structured value is read whole
-      case "if": return this.ev(e.c, scope, env) ? this.ev(e.t, scope, env) : this.ev(e.f, scope, env);
+      case "if": return cond(this.ev(e.c, scope, env)) ? this.ev(e.t, scope, env) : this.ev(e.f, scope, env);
       case "throw": throw this.ev(e.e, scope, env);                    // R-f-3
       case "serverfn": { let f = this.serverFns.get(e); if (!f) this.serverFns.set(e, (f = this.serverFn({ name: this.serverNames.get(e) ?? "server fn", params: e.params, body: e.body }, scope))); return f; }   // SF-1d
       case "catch": {                                                  // R-f-4: a matching failure becomes a value
@@ -493,9 +493,10 @@ export class Oracle {
         if (this.imperative) { try { return this.ev(e.e, scope, env); } catch (err) { if (err instanceof NotReadyError || !match(err)) throw err; return alt(err); } }
         return boundaryRead(() => { const v = this.ev(e.e, scope, env); noFlight(v); return v; }, match, alt)();   // Solid: an error read inside try still reaches the boundary — a catch is a boundary around the read
       }
-      case "un": { const v = this.ev(e.e, scope, env) as any; noFlight(v); return e.op === "!" ? !v : -v; }
+      case "un": { const v = this.ev(e.e, scope, env) as any; noFlight(v); return e.op === "!" ? !cond(v) : -v; }
       case "bin": {
         const l = this.ev(e.l, scope, env) as any; noFlight(l);
+        if (e.op === "&&" || e.op === "||" || e.op === "??") cond(l);
         if (e.op === "&&") return l ? this.ev(e.r, scope, env) : l;
         if (e.op === "||") return l ? l : this.ev(e.r, scope, env);
         if (e.op === "??") return l != null ? l : this.ev(e.r, scope, env);
@@ -680,7 +681,7 @@ export class Oracle {
       case "mif": {
         const narrowed = m.c.k === "id" ? m.c.name : null;
         return R.createComponent(Show as any, {
-          get when() { return self.ev(m.c, scope); },
+          get when() { return cond(self.ev(m.c, scope)); },
           get fallback() { const s2 = new Scope(scope); return self.region(m.fDecls, m.f, s2); },
           children: (item: () => unknown) => { const s2 = new Scope(scope); if (narrowed) s2.vars.set(narrowed, { k: "memo", get: item }); return self.region(m.tDecls, m.t, s2); },
         });
@@ -723,6 +724,9 @@ export class Oracle {
 
 /** ST-2d / #129: `==` through a store compares proxies, which are stable across edits (solidjs/solid#5512). */
 /** `x == null` reads x: a store is the same object before its answer, so it is read here to wait for it (S-store-11). */
+/** ST-5: a store tested whole (`!rows`, `rows ? … : …`, `rows && …`, `if rows`) is the same object before and after its
+ *  answer, so the test reads it, to wait for the answer and fail with its question (S-store-12). */
+const cond = (v: unknown): unknown => { if (getObserver() && v !== null && typeof v === "object" && (v as any)[$PROXY] === v) Reflect.ownKeys(v); return v; };
 const same = (a: unknown, b: unknown): boolean => { if (getObserver()) { const v = a == null ? b : b == null ? a : null; if (v !== null && typeof v === "object") Reflect.ownKeys(v); } return a === b; };
 const BIN: Record<string, (a: any, b: any) => unknown> = {
   "+": (a, b) => a + b, "-": (a, b) => a - b, "*": (a, b) => a * b, "/": (a, b) => a / b, "%": (a, b) => a % b,
