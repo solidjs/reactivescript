@@ -55,7 +55,7 @@ board-rx-opus-4 seed 13 and limit seed 5: its card lookup reads the failed To do
 
 `steps/` has the shortened step lists, `tools/` the scripts that made and replay them (they belong in `eval/harness`).
 
-## Also found: a Solid regression, not filed
+## Also found: a Solid regression (solidjs/solid#5588)
 
 `s39.spec.tsx` (Solid's own scenario S-39, row 2′): a branch mounts with a fresh `<Loading>` while an action holds
 `s`, and its memo asks with `latest(s)`. When the answer lands, the section keeps its fallback until the action ends.
