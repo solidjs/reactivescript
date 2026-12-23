@@ -54,3 +54,10 @@ board-rx-opus-4 seed 13 and limit seed 5: its card lookup reads the failed To do
 - desk9-rx-opus-4 seeds 3, 18: wrong at rest; it keeps a write log by hand, so probably the app.
 
 `steps/` has the shortened step lists, `tools/` the scripts that made and replay them (they belong in `eval/harness`).
+
+## Also found: a Solid regression, not filed
+
+`s39.spec.tsx` (Solid's own scenario S-39, row 2′): a branch mounts with a fresh `<Loading>` while an action holds
+`s`, and its memo asks with `latest(s)`. When the answer lands, the section keeps its fallback until the action ends.
+Expected: the content. It passes before #5523 (`cf25d1266`) and fails from it (`ec9719273`) to `da4c99a1e`.
+Our scenario S-solid-39 fails for this reason on newer Solid.
