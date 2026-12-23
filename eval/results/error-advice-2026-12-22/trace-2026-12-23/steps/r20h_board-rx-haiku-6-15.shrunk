@@ -1,0 +1,3 @@
+r20h_board-rx-haiku-6-15 count replay fails: true steps 9
+7 steps: land fetchCards:doing ; select #4 ; land fetchCards:done ; land fetchCards:todo ; add-item qa 1 ; select #3 ; land fetchChecklist:3
+  card "#3 Review PR · 2/2", progress "2/3 done"

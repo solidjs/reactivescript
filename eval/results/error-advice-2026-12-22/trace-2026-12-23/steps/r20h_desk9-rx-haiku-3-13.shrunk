@@ -1,0 +1,3 @@
+r20h_desk9-rx-haiku-3-13 detail title replay fails: true steps 36
+TIMEOUT 18 steps: fail closeIssue:3 ; land fetchIssues:open ; select #3 ; select #1 ; select #1 ; land fetchLabels:1 ; land fetchComments:1 ; land fetchIssue:1 ; add-label bug ; land search:Login fails ; fail addLabel:1,bug ; post ping ; land fetchLabels:1 ; row-close 2 ; filter closed ; add-label ui ; rename Bravo ; land closeIssue:4
+  "retry#1 Login failson Safari onlyassign to guestrenamecloseg", server "Bravo"

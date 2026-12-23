@@ -1,0 +1,3 @@
+r20h_desk9-rx-haiku-3-15 detail title replay fails: true steps 31
+TIMEOUT 12 steps: filter closed ; land fetchIssues:closed ; select #2 ; land fetchIssues:closed ; land fetchComments:2 ; land fetchIssue:2 ; land search:Old bug ; user ann ; select #2 ; close ; rename Delta ; remove-label 1
+  "retry#2 Old buglong goneassign to annrenameclosepostold remo", server "Delta"

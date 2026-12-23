@@ -1,0 +1,3 @@
+r20g_board-rx-haiku-1-15--limit heading replay fails: true steps 26
+18 steps: add Bravo 1 ; tab archive ; land fetchArchived: ; land fetchCards:todo ; restore 0 ; tab board ; land fetchCards:doing ; add Alpha 2 ; land fetchCards:done ; land addCard:todo,Alpha 2 ; land restoreCard:8 ; land fetchCards:todo ; select #4 ; rename Delta ; land renameCard:4,Delta ; right #3 ; land fetchCards:doing ; right #8
+  head-doing counts 2, the column shows 1 cards

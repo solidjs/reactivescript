@@ -1,0 +1,3 @@
+r20g_board-rx-opus-6-12 duplicate card replay fails: true steps 22
+8 steps: land fetchCards:todo ; add Bravo 1 ; select #2 ; land fetchCards:doing ; fail addCard:todo,Bravo 1 ; land fetchChecklist:2 ; select #3 ; right #1
+  #1 shows in todo and doing

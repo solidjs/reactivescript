@@ -1,0 +1,3 @@
+r20g_desk9-rx-opus-4-18 at rest replay fails: false steps 40
+TIMEOUT 40 steps: land fetchIssues:open ; select #4 ; row-close 0 ; land fetchLabels:4 ; assign ; row-close 0 ; row-close 0 ; assign ; rename Delta ; fail closeIssue:3 ; fail closeIssue:4 ; land fetchComments:4 ; land renameIssue:4,Delta ; user bob ; row-assign 0 ; add-label ui ; rename Delta ; assign ; row-close 0 ; fail closeIssue:1 ; rename Alpha ; close ; fail closeIssue:4 ; focus ; close ; focus ; row-assign 0 ; close ; land fetchIssue:4 ; user guest ; land search:Alpha ; land closeIssue:4 ; fail addLabel:4,ui ; land assign:4,guest ; fail assign:1,bob ; land assign:4,bob ; land assign:3,bob ; land renameIssue:4,Alpha ; land renameIssue:4,Delta ; fail closeIssue:3
+  undefined

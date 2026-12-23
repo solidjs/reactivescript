@@ -1,0 +1,3 @@
+r20g_desk9-rx-opus-2-19 page error replay fails: true steps 38
+5 steps: filter closed ; filter open ; land fetchIssues:open ; select #1 ; add-label p1
+  NotReadyError

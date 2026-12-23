@@ -1,0 +1,2 @@
+x
+9 steps: add Alpha 1 ; land fetchCards:todo ; select #1 ; land fetchCards:done ; land fetchChecklist:1 ; land fetchCards:doing ; toggle 0 ; select #4 ; right #1

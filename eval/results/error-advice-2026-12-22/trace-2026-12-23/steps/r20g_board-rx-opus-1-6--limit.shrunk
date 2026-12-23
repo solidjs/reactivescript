@@ -1,0 +1,3 @@
+r20g_board-rx-opus-1-6--limit count replay fails: true steps 14
+7 steps: land fetchCards:todo ; land fetchCards:done ; add Bravo 1 ; select #5 ; land fetchChecklist:5 ; add-item qa 2 ; select #2
+  card "#2 Fix login · 1/3", progress "3/4 done"

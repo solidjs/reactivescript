@@ -1,0 +1,3 @@
+r20g_desk9-rx-opus-2-15 page error replay fails: true steps 38
+TIMEOUT 26 steps: land fetchIssues:open ; row-assign 0 ; focus ; land assign:1,guest ; fail fetchIssues:open ; tab help ; tab issues ; land fetchIssues:open ; focus ; filter closed ; land fetchIssues:closed ; select #2 ; land fetchLabels:2 ; rename Bravo ; select #2 ; assign ; land fetchIssue:2 ; row-assign 0 ; select #2 ; land fetchComments:2 ; assign ; add-label ui ; land search:Old bug ; land fetchLabels:2 ; assign ; land fetchIssue:2
+  NotReadyError

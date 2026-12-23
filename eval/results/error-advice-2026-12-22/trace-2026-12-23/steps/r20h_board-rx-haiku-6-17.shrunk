@@ -1,0 +1,3 @@
+r20h_board-rx-haiku-6-17 duplicate card replay fails: true steps 17
+9 steps: land fetchCards:todo ; land fetchCards:done ; add Alpha 2 ; land fetchCards:doing ; right #3 ; up #2 ; land addCard:todo,Alpha 2 ; land moveCard:3,done,1 ; land fetchCards:todo
+  "Alpha 2 (adding…)" shows 1 time(s) with 0 add(s) of it in the air, beside its added card

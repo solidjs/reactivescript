@@ -1,0 +1,11 @@
+--- ref/compile/rt-web.ts	2026-12-21 10:54:09.162369469 +0000
++++ ref/compile/rt-web.ts	2026-12-23 08:26:05.023782653 +0000
+@@ -326,7 +326,7 @@
+     errorClass: (name: string, params: string[], message: (...args: unknown[]) => unknown) => errorClass(name, params, message, `${name}#${classSeq++}`),   // a declaration's identity: the same on both sides (SV-5a)
+     isA, PANIC, catchMemo: catchAcc, tryCatch, catchRead,
+     throw: (e: unknown): never => { throw e; },
+-    eq: (a: unknown, b: unknown) => same(a, b),
++    eq: (a: unknown, b: unknown) => { if (getObserver()) { if (a == null) readWhole(b); else if (b == null) readWhole(a); } return same(a, b); },
+     untrack, omit, latest: (f: () => unknown) => latest(() => latestWhole(f())), isPending: (f: () => unknown) => isPending(() => readWhole(f())),
+     fmt,
+ 

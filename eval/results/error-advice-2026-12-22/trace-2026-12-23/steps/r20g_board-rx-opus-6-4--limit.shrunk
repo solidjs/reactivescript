@@ -1,0 +1,3 @@
+r20g_board-rx-opus-6-4--limit heading replay fails: true steps 45
+7 steps: land fetchCards:todo ; up #2 ; land fetchCards:done ; add Alpha 1 ; down #1 ; land moveCard:1,todo,2 ; fail fetchCards:done
+  head-done counts 1, the column shows 0 cards

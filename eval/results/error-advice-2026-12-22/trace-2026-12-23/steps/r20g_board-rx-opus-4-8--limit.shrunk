@@ -1,0 +1,3 @@
+r20g_board-rx-opus-4-8--limit count replay fails: true steps 26
+8 steps: land fetchCards:done ; other: #1 into Doing ; land fetchCards:doing ; up #1 ; land moveCard:1,doing,1 ; fail fetchCards:done ; select #4 ; land fetchChecklist:4
+  card "#4 Deploy · 0/1", progress "0/0 done"
