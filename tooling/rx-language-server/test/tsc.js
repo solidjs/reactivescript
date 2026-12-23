@@ -112,6 +112,16 @@ const typed = run(
 );
 check("the .d.rx's types are checked (a wrong argument fails)", typed.status !== 0 && /main\.rx\(\d+,\d+\): error TS2345/.test(typed.out), typed);
 
+// a .d.rx type named in a signature is the namespace's; a property, parameter or method of that name, and a string with
+// it, are not (the review's case: `{ User: User, tag: "User" }`)
+const names = run(
+  strict,
+  { file: "media.d.rx", text: () => 'export type User = { id: number, name: string }\nexport pure fn pair(id: number): { User: User, tag: "User", pick(User?: User): User }\n' },
+  { file: "media.js", text: () => "export const pair = id => ({ User: { id, name: 'a' }, tag: 'User', pick: u => u });\n" },
+  { file: "main.rx", text: t => t.replace('import { Row, Panel } from "./ui.rx"', 'import { Row, Panel } from "./ui.rx"\nimport pure { pair } from "./media"').replace('title="The shop"', 'title={pair(1).User.name + pair(1).tag + pair(1).pick().name}') },
+);
+check("a .d.rx type's name as a property, parameter, method or string stays as written", names.status === 0 && names.out.trim() === "", names);
+
 const pkg = run(
   strict,
   { dir: "node_modules/fmt-kit" },

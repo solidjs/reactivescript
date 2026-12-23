@@ -1114,34 +1114,54 @@ mod tests {
     }
 }
 
-/// TY-4b: a `.d.rx` signature declared outside its namespace: the `.d.rx`'s own types (and errors) it names, as members.
+/// TY-4b: a `.d.rx` signature declared outside its namespace: the `.d.rx`'s own types it names, as members. Not a string's
+/// or template's text, a member's name (`.User`), nor a property, parameter or method name (`{ User: …`, `(User?: …`,
+/// `; User(): …`: a word after `{`, `(`, `,` or `;` and before `:`, `?` or `(`). Same scan as `ref/types/project.ts`'s.
 fn qualify(sig: &str, decls: &[JsDecl], ns: &str) -> String {
     let own: HashSet<&str> = decls.iter().filter(|x| matches!(x, JsDecl::Type { .. } | JsDecl::Error { .. })).map(|x| x.name()).collect();
-    let word = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '$';
+    let b = sig.as_bytes();
+    let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_' || c == b'$';
     let mut out = String::new();
-    let mut prev: Option<char> = None;
-    let mut it = sig.char_indices().peekable();
-    while let Some((i, c)) = it.next() {
-        if (c.is_ascii_alphabetic() || c == '_' || c == '$') && !prev.is_some_and(|p| word(p) || p == '.') {
-            let mut j = i + c.len_utf8();
-            while let Some(&(k, d)) = it.peek() {
-                if !word(d) {
-                    break;
-                }
-                j = k + d.len_utf8();
-                it.next();
+    let (mut i, mut prev) = (0usize, 0u8);
+    while i < b.len() {
+        let c = b[i];
+        if c == b'"' || c == b'\'' || c == b'`' {
+            let mut j = i + 1;
+            while j < b.len() && b[j] != c {
+                j += if b[j] == b'\\' { 2 } else { 1 };
+            }
+            let end = (j + 1).min(b.len());
+            out.push_str(&sig[i..end]);
+            i = end;
+            prev = c;
+            continue;
+        }
+        if (c.is_ascii_alphabetic() || c == b'_' || c == b'$') && !(i > 0 && (word(b[i - 1]) || b[i - 1] == b'.')) {
+            let mut j = i;
+            while j < b.len() && word(b[j]) {
+                j += 1;
             }
             let t = &sig[i..j];
-            if own.contains(t) {
+            let mut k = j;
+            while k < b.len() && b[k] == b' ' {
+                k += 1;
+            }
+            let key = (prev == 0 || b"{(,;".contains(&prev)) && k < b.len() && matches!(b[k], b':' | b'?' | b'(');
+            if !key && own.contains(t) {
                 out.push_str(ns);
                 out.push('.');
             }
             out.push_str(t);
-            prev = t.chars().last();
-        } else {
-            out.push(c);
-            prev = Some(c);
+            i = j;
+            prev = b[j - 1];
+            continue;
         }
+        let ch = sig[i..].chars().next().unwrap();
+        out.push(ch);
+        if !matches!(c, b' ' | b'\n' | b'\t') {
+            prev = c;
+        }
+        i += ch.len_utf8();
     }
     out
 }

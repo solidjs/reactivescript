@@ -111,6 +111,25 @@ export function projectModules(set: ModuleSet): Projected[] {
 function signatureStub(sig: ModSig): string {
   return [...sig.exports].map(([n, x]) => x.kind === "type" ? `export type ${n} = any;` : x.kind === "comp" ? `export declare function ${n}(props: any): any;` : `export declare const ${n}: any;`).join("\n");
 }
+/** TY-4b: a `.d.rx` signature declared outside its namespace: the `.d.rx`'s own types it names, as members. Not a string's
+ *  or template's text, a member's name (`.User`), nor a property, parameter or method name (`{ User: …`, `(User?: …`,
+ *  `; User(): …`: a word after `{`, `(`, `,` or `;` and before `:`, `?` or `(`). Same scan as the crate's. */
+export function qualify(sig: string, own: Set<string>, ns: string): string {
+  const word = (c: string | undefined) => !!c && /[\w$]/.test(c);
+  let out = "", i = 0, prev = "";                                   // prev: the last character that is not a space
+  while (i < sig.length) {
+    const c = sig[i];
+    if (c === '"' || c === "'" || c === "`") { let j = i + 1; while (j < sig.length && sig[j] !== c) j += sig[j] === "\\" ? 2 : 1; out += sig.slice(i, j + 1); i = j + 1; prev = c; continue; }
+    if (/[A-Za-z_$]/.test(c) && !word(sig[i - 1]) && sig[i - 1] !== ".") {
+      let j = i; while (j < sig.length && word(sig[j])) j++;
+      const t = sig.slice(i, j); let k = j; while (sig[k] === " ") k++;
+      const key = (prev === "" || "{(,;".includes(prev)) && (sig[k] === ":" || sig[k] === "?" || sig[k] === "(");
+      out += !key && own.has(t) ? `${ns}.${t}` : t; i = j; prev = t[t.length - 1]; continue;
+    }
+    out += c; if (c !== " " && c !== "\n" && c !== "\t") prev = c; i++;
+  }
+  return out;
+}
 /** MO-8: a `.d.rx` as TypeScript's `.d.ts` for the same JS module. */
 function declarationFile(decls: JsDecl[]): string {
   const own = new Set(decls.filter(d => d.kind === "type").map(d => d.name));
@@ -229,7 +248,7 @@ class Proj {
       const k = of(n.name)?.kind;
       if (!k || k === "type") return `import ${n.alias} = ${ns}.${n.name};`;
       const head = `export declare function ${n.name}(`, f = lines.find(l => l.startsWith(head));
-      if (f) return `declare function ${n.alias}(${f.slice(head.length).replace(/(?<![\w$.])[A-Za-z_$][\w$]*/g, t => own.has(t) ? `${ns}.${t}` : t)}`;
+      if (f) return `declare function ${n.alias}(${qualify(f.slice(head.length), own, ns)}`;
       return `declare const ${n.alias}: typeof ${ns}.${n.name}; type ${n.alias} = ${ns}.${n.name};`;
     }).join(" ")}`, line);
   }
