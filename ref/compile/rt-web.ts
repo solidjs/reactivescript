@@ -335,7 +335,8 @@ export function createApp(opts: { root: any; api?: Record<string, (...a: any[]) 
      *  `affects x` marks (AC-4, AC-5): the boundary's accessor is a plain closure, which Solid's `refresh` refuses (#133). */
     catchMemo(f: () => unknown, match: (err: unknown) => boolean, alt: (err: unknown) => unknown, truth?: Acc): Acc { const acc = catchAcc(f, match, alt) as Acc; if (truth) caughtOf.set(acc, truth); return acc; },
     throw: (e: unknown): never => { throw e; },
-    eq: (a: unknown, b: unknown) => same(a, b),
+    /** `x == null` reads x: a store is the same object before its answer, so it is read here to wait for it (S-store-11). */
+    eq: (a: unknown, b: unknown) => { if (getObserver()) { if (a == null) readWhole(b); else if (b == null) readWhole(a); } return same(a, b); },
     untrack, omit, latest: (f: () => unknown) => latest(() => latestWhole(f())), isPending: (f: () => unknown) => isPending(() => readWhole(f())),
     fmt,
 

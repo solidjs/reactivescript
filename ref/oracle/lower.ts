@@ -722,7 +722,8 @@ export class Oracle {
 }
 
 /** ST-2d / #129: `==` through a store compares proxies, which are stable across edits (solidjs/solid#5512). */
-const same = (a: unknown, b: unknown): boolean => a === b;
+/** `x == null` reads x: a store is the same object before its answer, so it is read here to wait for it (S-store-11). */
+const same = (a: unknown, b: unknown): boolean => { if (getObserver()) { const v = a == null ? b : b == null ? a : null; if (v !== null && typeof v === "object") Reflect.ownKeys(v); } return a === b; };
 const BIN: Record<string, (a: any, b: any) => unknown> = {
   "+": (a, b) => a + b, "-": (a, b) => a - b, "*": (a, b) => a * b, "/": (a, b) => a / b, "%": (a, b) => a % b,
   "==": (a, b) => same(a, b), "!=": (a, b) => !same(a, b),   // identity through a store is the raw object's (ST-2 keeps identity; Solid wraps)
