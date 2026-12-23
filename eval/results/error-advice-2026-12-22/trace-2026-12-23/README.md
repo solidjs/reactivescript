@@ -2,34 +2,34 @@
 
 Every shortened step list that still failed on Solid main was traced to a cause where one could be found.
 The plain Solid tests here fail on Solid main `da4c99a1e` (which includes #5572) and on older builds.
-None has been filed. None is #5117: all seven still fail with that issue's `holdWithDerive` branch turned off.
+Filed 2026-12-23 as solidjs/solid #5574 to #5580, in this order. None is #5117: all seven still fail with that issue's `holdWithDerive` branch turned off.
 
 Run one test at a time (`-t`), since the first one halts reactivity for the rest of its file:
 `signals.test.ts` goes in `packages/signals/tests`, `web.spec.tsx` in `packages/web/test`.
 
-## Solid bugs (drafts)
+## Solid bugs
 
-1. **Two overlapping guesses on a nested field re-run their readers forever.** Two actions guess `view.issue.title` in a
+1. (#5574) **Two overlapping guesses on a nested field re-run their readers forever.** Two actions guess `view.issue.title` in a
    `createOptimisticStore(() => otherStore)`, then both writes land. Two render effects that read `view.issue` keep
    re-running each other inside one flush, so the page hangs until it runs out of memory.
    Expected: they settle on the second title. (`signals.test.ts`, first test; found in desk9-rx-opus-5)
-2. **An accepted write shows the old value while another action's guess on the list is out.** One action guesses a row's
+2. (#5575) **An accepted write shows the old value while another action's guess on the list is out.** One action guesses a row's
    field, another guesses a row away, then the first is accepted and replaces its row. The row shows neither the guess
    nor the accepted value until the second action ends. Expected: the accepted value.
    (`signals.test.ts`, second test; desk9-rx-opus-5)
-3. **Content still on screen misses a guess while its replacement loads.** The heading outside shows the guess, a memo
-   (or nested `<Show>`) in the outgoing keyed content doesn't. Expected: both show it.
+3. (#5576) **Content still on screen misses a guess while its replacement loads.** The heading outside shows the guess, a memo
+   (or a nested `<Show>`) in the outgoing keyed content doesn't. Expected: both show it.
    (`signals.test.ts`, third test; board-rx-opus-1, board-rx-opus-6)
-4. **The next key's content shows the previous key's list.** With a guess on the list out, switching a `<Show keyed>` whose
-   content is a fragment and which is its element's only child shows `#2` with `#1`'s rows, even after `#2`'s answer.
+4. (#5577) **The next key's content shows the previous key's list.** With a guess on the list out, switching a `<Show keyed>` whose
+   content is a fragment, in an element of its own, shows `#2` with `#1`'s rows, even after `#2`'s answer.
    With an element as the content it holds correctly. Expected: the switch holds with the guess (S-44).
    (`web.spec.tsx`, first test; board-rx-opus-1, board-rx-haiku-6)
-5. **A second guess on a list never shows while a selection is held.** If the held selection's content reads that list, a
+5. (#5578) **A second guess on a list never shows while a selection is held.** If the held selection's content reads that list, a
    card moved to another list shows in both. Expected: it leaves the first one. (`web.spec.tsx`, second test; board-rx-opus-6)
-6. **A section stays on its error after the re-ask succeeded.** The refresh failure was held by other actions; when
+6. (#5579) **A section stays on its error after the re-ask succeeded.** The refresh failure was held by other actions; when
    everything has landed and nothing is in flight, `<Errored>` still shows its fallback. Expected: the rows.
    (`web.spec.tsx`, third test; board-rx-opus-6)
-7. **A list's rows miss a guess that its count takes.** After a held re-ask failed, a guess removes a row: the count says 0
+7. (#5580) **A list's rows miss a guess that its count takes.** After a held re-ask failed, a guess removes a row: the count says 0
    and the row stays. Same symptom as #5505 (closed 2026-12-21), but with `createOptimistic` instead of a keyed store.
    Expected: no rows. (`web.spec.tsx`, fourth test; board-rx-haiku-1)
 
