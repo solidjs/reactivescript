@@ -529,6 +529,7 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
 - `S-store-4`: `source x = e` derived until written; refresh is quiet (ST-5, AC-4). ✓
 - `S-store-5`: stream of answers, restart on input change (ST-6). ✓
 - `S-store-11`: `x == null` on a store reads it, so it waits for the answer (ST-5). ✓
+- `S-store-12`: testing a store whole (`!x`, `x ? … : …`, `x && …`, `x || …`, `x ?? …`, `if x`) reads it too (ST-5). ✓
 - Solid ports: S-8 (+ rejection variant), S-9 (inverted: no escape), S-15,
   S-20 (+ the race the fallback won), S-26 rows 4–7 (+ verdict-inert guess),
   S-32 (+ two rejected variants), S-33, S-34, S-35 (+ derived flight), S-37

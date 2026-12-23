@@ -240,6 +240,8 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
     /** `x == null` reads x: a store is the same object before its answer, so it is read here to wait for it (S-store-11);
      *  a hole has no observer here, and no handler runs here, so there is nothing to ask first. */
     eq: (a: unknown, b: unknown) => { if (a == null) readWhole(b); else if (b == null) readWhole(a); return a === b; },
+    /** ST-5: a store tested whole (`!rows`, `rows ? … : …`, `rows && …`, `if rows`) reads it (S-store-12). */
+    cond: <T>(v: T): T => { if (v !== null && typeof v === "object" && (v as any)[$PROXY] === v) readWhole(v); return v; },
     untrack, omit, latest: (f: () => unknown) => latest(() => latestWhole(f())), isPending: (f: () => unknown) => isPending(() => readWhole(f())),
     fmt,
 

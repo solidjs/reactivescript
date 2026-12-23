@@ -66,6 +66,12 @@ function deps(e: unknown, self: string, out = new Set<string>()): Set<string> {
 }
 
 // ---------------------------------------------------------------- the module
+/** ST-5: a test of a value that may be a store, whole (`!rows`, `rows ? … : …`, `rows && …`, `if rows`): the runtime reads a
+ *  store there, to wait for its answer (S-store-12). Anything that may hand a store through (`on && rows`, `c ? rows : x`)
+ *  may be one; only what never is — a literal, a comparison or arithmetic, `!`, a probe, a new array, record or function —
+ *  is left out, and `peek`, which reads untracked on purpose, and `latest`, a copy. */
+const NEVER_STORE = new Set(["lit", "un", "pending", "latest", "peek", "tpl", "arr", "rec", "fn", "stylemap", "serverfn", "throw", "draft", "spread", "omit"]);
+const condOf = (x: Expr): boolean => !NEVER_STORE.has(x.k) && !(x.k === "bin" && x.op !== "&&" && x.op !== "||" && x.op !== "??");
 export function compile(p: Program, opts: { extraStmts?: Stmt[][] } = {}): string { return compileModules(singleModule(p), opts).files.get("main.mjs")!; }
 
 /** 09 MO-1: one ES module per `.rx` module. A dependency's module is a factory over the app (`__rt.module` runs it once per app,
@@ -457,6 +463,7 @@ class Gen {
   expr(e: Expr, env: Env, ctx: Ctx): string {
     const sub: Ctx = { ...ctx, tail: false };
     const go = (x: Expr) => this.expr(x, env, sub);
+    const cond = (x: Expr) => condOf(x) ? `__rt.cond(${go(x)})` : go(x);      // ST-5: a store tested whole reads it (S-store-12)
     switch (e.k) {
       case "lit": return J(e.v);
       case "id": return this.ref(e.name, env, ctx);
@@ -475,7 +482,7 @@ class Gen {
       }
       case "latest": return `__rt.latest(() => ${this.expr(e.e, env, { ...ctx, imp: false })})`;   // R-12: Solid's latest — of a value that never had one it throws, in a handler too (S-solid-28)
       case "pending": return `__rt.isPending(() => ${go(e.e)})`;
-      case "if": return `(${go(e.c)} ? ${this.expr(e.t, env, ctx)} : ${this.expr(e.f, env, ctx)})`;
+      case "if": return `(${cond(e.c)} ? ${this.expr(e.t, env, ctx)} : ${this.expr(e.f, env, ctx)})`;
       case "throw": return `__rt.throw(${go(e.e)})`;                                          // R-f-3
       case "catch": {                                                                           // R-f-4: over a sync value, or the tail await's promise/stream
         if (!ctx.imp && this.hoistedCatch.has(e)) return `${this.hoistedCatch.get(e)}()`;
@@ -505,9 +512,10 @@ class Gen {
       case "bin": {
         if (e.op === "==") return `__rt.eq(${go(e.l)}, ${go(e.r)})`;
         if (e.op === "!=") return `!__rt.eq(${go(e.l)}, ${go(e.r)})`;
+        if (e.op === "&&" || e.op === "||" || e.op === "??") return `(${cond(e.l)} ${e.op} ${go(e.r)})`;
         return `(${go(e.l)} ${e.op} ${go(e.r)})`;
       }
-      case "un": return `(${e.op}${go(e.e)})`;
+      case "un": return `(${e.op}${e.op === "!" ? cond(e.e) : go(e.e)})`;
       case "draft": throw new CompileError("a draft is an equation's whole expression");
       case "spread": throw new CompileError("spread outside an array literal");
       case "omit": return `__rt.omit(${[go(e.e), ...e.keys.map(k => J(k))].join(", ")})`;   // RG-4b: Solid's live view
@@ -618,7 +626,7 @@ class Gen {
       case "mif": {
         const narrowed = m.c.k === "id" ? env.lookup(m.c.name) : undefined;
         const t = this.regionFn(m.tDecls, m.t, env, ind + 1, "__item", e => { if (m.c.k === "id" && narrowed && (narrowed.kind === "acc" || narrowed.kind === "src")) { e.vars.set(m.c.name, { kind: "acc", js: `n$${m.c.name}`, w: narrowed.w }); return `${pad}  const n$${m.c.name} = __item;\n`; } return ""; });
-        return `<Show when={${this.expr(m.c, env, re)}} fallback={(${this.regionFn(m.fDecls, m.f, env, ind + 1)})()}>{${t}}</Show>`;
+        return `<Show when={${condOf(m.c) ? `__rt.cond(${this.expr(m.c, env, re)})` : this.expr(m.c, env, re)}} fallback={(${this.regionFn(m.fDecls, m.f, env, ind + 1)})()}>{${t}}</Show>`;
       }
       case "mfor": {
         const body = this.regionFn(m.decls, m.body, env, ind + 1, mg(m.name), e => { e.vars.set(m.name, { kind: "val", js: mg(m.name) }); return ""; });
