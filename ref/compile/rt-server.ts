@@ -237,7 +237,9 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
     errorClass: (name: string, params: string[], message: (...args: unknown[]) => unknown) => errorClass(name, params, message, `${name}#${classSeq++}`),   // a declaration's identity, sent with its failures (SV-5a)
     isA, PANIC, catchMemo: catchAcc, tryCatch, catchRead,
     throw: (e: unknown): never => { throw e; },
-    eq: (a: unknown, b: unknown) => a === b,
+    /** `x == null` reads x: a store is the same object before its answer, so it is read here to wait for it (S-store-11);
+     *  a hole has no observer here, and no handler runs here, so there is nothing to ask first. */
+    eq: (a: unknown, b: unknown) => { if (a == null) readWhole(b); else if (b == null) readWhole(a); return a === b; },
     untrack, omit, latest: (f: () => unknown) => latest(() => latestWhole(f())), isPending: (f: () => unknown) => isPending(() => readWhole(f())),
     fmt,
 
