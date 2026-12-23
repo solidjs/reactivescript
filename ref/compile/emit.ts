@@ -67,8 +67,11 @@ function deps(e: unknown, self: string, out = new Set<string>()): Set<string> {
 
 // ---------------------------------------------------------------- the module
 /** ST-5: a test of a value that may be a store, whole (`!rows`, `rows ? … : …`, `rows && …`, `if rows`): the runtime reads a
- *  store there, to wait for its answer (S-store-12). A literal, a comparison or arithmetic is never one. */
-const condOf = (x: Expr): boolean => x.k === "id" || x.k === "member" || x.k === "index" || x.k === "call" || x.k === "use";
+ *  store there, to wait for its answer (S-store-12). Anything that may hand a store through (`on && rows`, `c ? rows : x`)
+ *  may be one; only what never is — a literal, a comparison or arithmetic, `!`, a probe, a new array, record or function —
+ *  is left out, and `peek`, which reads untracked on purpose, and `latest`, a copy. */
+const NEVER_STORE = new Set(["lit", "un", "pending", "latest", "peek", "tpl", "arr", "rec", "fn", "stylemap", "serverfn", "throw", "draft", "spread", "omit"]);
+const condOf = (x: Expr): boolean => !NEVER_STORE.has(x.k) && !(x.k === "bin" && x.op !== "&&" && x.op !== "||" && x.op !== "??");
 export function compile(p: Program, opts: { extraStmts?: Stmt[][] } = {}): string { return compileModules(singleModule(p), opts).files.get("main.mjs")!; }
 
 /** 09 MO-1: one ES module per `.rx` module. A dependency's module is a factory over the app (`__rt.module` runs it once per app,

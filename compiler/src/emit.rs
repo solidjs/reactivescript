@@ -2125,9 +2125,15 @@ pub fn lower_view(module: &[S], filename: &str, target: Target, module_name: &st
 }
 
 /// ST-5: a test of a value that may be a store, whole (`!rows`, `rows ? … : …`, `rows && …`, `if rows`): the runtime reads
-/// a store there, to wait for its answer (S-store-12). A literal, a comparison or arithmetic is never one.
+/// a store there, to wait for its answer (S-store-12). Anything that may hand a store through (`on && rows`, `c ? rows : x`)
+/// may be one; only what never is — a literal, a comparison or arithmetic, `!`, a probe, a new array, record or function —
+/// is left out, and `peek`, which reads untracked on purpose, and `latest`, a copy.
 fn cond_of(x: &Expr, v: E) -> E {
-    if matches!(x.k, ExprKind::Id(_) | ExprKind::Member { .. } | ExprKind::Index { .. } | ExprKind::Call { .. } | ExprKind::Use(_)) {
+    let never = match &x.k {
+        ExprKind::Bin { op, .. } => !matches!(op.as_str(), "&&" | "||" | "??"),
+        _ => matches!(x.kind(), "lit" | "un" | "pending" | "latest" | "peek" | "tpl" | "arr" | "rec" | "fn" | "stylemap" | "serverfn" | "throw" | "draft" | "spread" | "omit"),
+    };
+    if !never {
         rtc("cond", vec![v])
     } else {
         v
