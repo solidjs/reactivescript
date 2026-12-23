@@ -179,7 +179,7 @@ pub fn project_modules_with(set: &ModuleSet, prelude: Option<&str>) -> Vec<Proje
     for path in &set.order {
         let p = &set.programs[path];
         let src = set.sources.get(path).map(|s| s.as_str()).unwrap_or("");
-        let mut pr = Proj { w: W::new(), set, path, src, js_stubs: &mut js_stubs, used: IndexSet::new(), declared: HashSet::new(), prelude, dyn_tags: HashSet::new() };
+        let mut pr = Proj { w: W::new(), set, path, src, js_stubs: &mut js_stubs, used: IndexSet::new(), declared: HashSet::new(), prelude, dyn_tags: HashSet::new(), ambients: HashSet::new() };
         pr.module(p);
         let w = pr.w;
         out.push(Projected { path: projected_path(path), code: w.buf.s, lines: w.lines, rx: path.clone(), mappings: w.buf.m, ranges: w.buf.r });
@@ -300,6 +300,8 @@ struct Proj<'a> {
     js_stubs: &'a mut IndexMap<String, IndexSet<String>>,
     /// prelude names the module reads
     used: IndexSet<String>,
+    /// TY-4b: the `.d.rx` namespaces declared so far
+    ambients: HashSet<String>,
     /// RG-4e: the capitalised names a component's props pattern binds
     dyn_tags: HashSet<String>,
     /// names the module declares (they shadow the prelude)
@@ -579,6 +581,15 @@ impl Proj<'_> {
             }
         }
         let mut at = sp.start as usize;
+        // TY-4b
+        if let (None, Some(dts)) = (resolved, declared) {
+            if let Some(decls) = self.set.declarations.get(dts) {
+                if !rest.iter().any(|n| n.name == "default") {
+                    self.declared_import(dts, &rest, decls, *line, ind, sp, &mut at);
+                    return;
+                }
+            }
+        }
         let def = rest.iter().find(|n| n.name == "default").map(|n| self.name(&n.alias, sp, &mut at));
         let parts: Vec<Code> = rest
             .iter()
@@ -604,6 +615,35 @@ impl Proj<'_> {
         let fa = self.find(&q[1..q.len() - 1], sp, at).map(|a| a - 1).filter(|a| self.src[*a..].starts_with(&q));
         c = c.t(" from ").at(&q, fa).t(";");
         self.w.emit(c, *line);
+    }
+    /// TY-4b: a JS module with a `.d.rx` is typed by it, whatever sits beside it (a `.ts` written with accessors, a `.js`
+    /// with no types at all, a package's own entry: #144). The projection declares it as a namespace of its own and binds
+    /// each imported name to its member so TypeScript never
+    /// resolves the module. With thanks to Dev Agrawal (#98).
+    #[allow(clippy::too_many_arguments)]
+    fn declared_import(&mut self, dts: &str, rest: &[&ImportName], decls: &[JsDecl], line: usize, ind: &str, sp: Span, at: &mut usize) {
+        let ns: String = "__D_".chars().chain(dts.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })).collect();
+        if self.ambients.insert(dts.to_string()) {
+            let file = declaration_file(decls);
+            let body: Vec<String> = file.trim_end().lines().map(|l| format!("{ind}  {}", l.strip_prefix("export declare ").map(|r| format!("export {r}")).unwrap_or_else(|| l.to_string()))).collect();
+            self.w.emit(Code::of(&format!("{ind}declare namespace {ns} {{\n{}\n{ind}}}", body.join("\n"))), line);
+        }
+        // declared here under the import's name, so going to its definition lands on the import: a function (or component)
+        // as the `.d.rx` declares it, so it hovers as one; an error as a value of its type; a type as an alias of the member
+        let file = declaration_file(decls);
+        let mut parts = vec![];
+        for n in rest {
+            let kind = decls.iter().find(|x| x.name() == n.name).map(|x| matches!(x, JsDecl::Type { .. }));
+            let nm = if n.name == n.alias { Code::of(&n.name) } else { self.name(&n.name, sp, at) };
+            let al = self.name(&n.alias, sp, at);
+            let head = format!("export declare function {}(", n.name);
+            parts.push(match (kind, file.lines().find(|l| l.starts_with(&head))) {
+                (None | Some(true), _) => Code::of("import ").c(al).t(&format!(" = {ns}.")).c(nm).t(";"),
+                (_, Some(f)) => Code::of("declare function ").c(al).t("(").t(&qualify(&f[head.len()..], decls, &ns)),
+                _ => Code::of("declare const ").c(al).t(&format!(": typeof {ns}.")).c(nm).t(&format!("; type {} = {ns}.{};", n.alias, n.name)),
+            });
+        }
+        self.w.emit(Code::of(ind).c(Code::join(parts, " ")), line);
     }
     /// A JS import's module, from the program's root (where the stubs are written).
     fn mod_path(&self, from: &str) -> String {
@@ -1072,4 +1112,56 @@ mod tests {
         assert!(!dep.code.contains("export default"), "{}", dep.code);
         assert!(PRELUDE.contains("export type Main = (app: object) => () => View;"));
     }
+}
+
+/// TY-4b: a `.d.rx` signature declared outside its namespace: the `.d.rx`'s own types it names, as members. Not a string's
+/// or template's text, a member's name (`.User`), nor a property, parameter or method name (`{ User: …`, `(User?: …`,
+/// `; User(): …`: a word after `{`, `(`, `,` or `;` and before `:`, `?` or `(`). Same scan as `ref/types/project.ts`'s.
+fn qualify(sig: &str, decls: &[JsDecl], ns: &str) -> String {
+    let own: HashSet<&str> = decls.iter().filter(|x| matches!(x, JsDecl::Type { .. } | JsDecl::Error { .. })).map(|x| x.name()).collect();
+    let b = sig.as_bytes();
+    let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_' || c == b'$';
+    let mut out = String::new();
+    let (mut i, mut prev) = (0usize, 0u8);
+    while i < b.len() {
+        let c = b[i];
+        if c == b'"' || c == b'\'' || c == b'`' {
+            let mut j = i + 1;
+            while j < b.len() && b[j] != c {
+                j += if b[j] == b'\\' { 2 } else { 1 };
+            }
+            let end = (j + 1).min(b.len());
+            out.push_str(&sig[i..end]);
+            i = end;
+            prev = c;
+            continue;
+        }
+        if (c.is_ascii_alphabetic() || c == b'_' || c == b'$') && !(i > 0 && (word(b[i - 1]) || b[i - 1] == b'.')) {
+            let mut j = i;
+            while j < b.len() && word(b[j]) {
+                j += 1;
+            }
+            let t = &sig[i..j];
+            let mut k = j;
+            while k < b.len() && b[k] == b' ' {
+                k += 1;
+            }
+            let key = (prev == 0 || b"{(,;".contains(&prev)) && k < b.len() && matches!(b[k], b':' | b'?' | b'(');
+            if !key && own.contains(t) {
+                out.push_str(ns);
+                out.push('.');
+            }
+            out.push_str(t);
+            i = j;
+            prev = b[j - 1];
+            continue;
+        }
+        let ch = sig[i..].chars().next().unwrap();
+        out.push(ch);
+        if !matches!(c, b' ' | b'\n' | b'\t') {
+            prev = c;
+        }
+        i += ch.len_utf8();
+    }
+    out
 }
