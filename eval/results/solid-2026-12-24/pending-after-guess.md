@@ -1,3 +1,5 @@
+Filed as solidjs/solid#5621.
+
 `isPending(memo)` turns `false` when a guess re-runs the memo, while the memo's new question is still in flight. So a "loading…" sign beside held content disappears before the new content is there.
 
 `shown` is a memo over an async memo (`issues`) and an optimistic signal (`closed`). Changing `filter` re-asks `issues`: the old list stays and `isPending(shown)` is `true`. Then an action guesses on `closed`. `shown` re-runs with the guess, and `isPending(shown)` becomes `false`, although the request for the new filter is still out. `isPending(issues)` stays `true`.

@@ -1,3 +1,5 @@
+Filed as solidjs/solid#5622.
+
 A second guess on a list doesn't show while a selection is held. This is the symptom of #5578 (fixed in #5593), in a shape that fix doesn't cover.
 
 `add` guesses a card and was accepted, and its refresh is still out. The selection then moves to card 3, whose items are still loading, so the old selection stays. `remove(1)` now guesses card 1 away, and the list keeps showing it.
