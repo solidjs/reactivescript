@@ -14,6 +14,8 @@ replayed, cut down, and rewritten in plain Solid.
 | board-rx-haiku-6 15, limit 15 | the app: it guesses into a checklist that hasn't loaded, from a button outside that checklist's `loading`. The compiler should have refused it (`nested-loading-cover.patch`) |
 | desk9-rx-haiku-3 13, 15 | the app: Related sits in a `loading` without `on(title)`, so a guessed title waits for its search |
 | desk9-rx-opus-4 3, 18 | the app: a write log kept by hand |
+| r20 board-rx-opus-3 11 | Solid: `opened-content-old-answer`, here under a `<Loading on>` and an `<Errored>`. In plain Solid this shape fails with the production `solid-js` build and passes with the dev build |
+| r20 board-rx-opus-3 limit 8 | Solid: `condition-misses-guess` |
 | board-rx-opus-4 13, limit 5 | the app: it reads the failed To do column before the card's own |
 
 `pending-after-guess` (solidjs/solid#5621) came from checking the new briefs. Each `.md` is an issue draft and each test
