@@ -1,3 +1,5 @@
+Filed as solidjs/solid#5634.
+
 A guess shows in a list but not in a condition that reads the same list. The list drops card 4 while the panel beside it still says card 4 is there, until an unrelated re-ask lands.
 
 `done` is being asked again and still shows its answer. A panel then opens whose condition is `inDoing() || inDone()`, two memos. It shows, because card 4 is in `doing`. A guess takes card 4 out of `doing`, so the condition turns to `inDone()`, which waits for the re-ask. The panel keeps the value from before the guess.
@@ -64,4 +66,4 @@ What matters:
 
 A ternary in place of the `<Show>` fails the same way.
 
-On main `ebf96ff50`. PR #5619 doesn't change it. #5608 is about a signal write waiting for an unrelated refresh through a memo. This is about a guess, and the two readers of it disagree on screen.
+On main `a362d58b8`. PR #5619 (at `e760ab546`) doesn't change it. #5608 is about a signal write waiting for an unrelated refresh through a memo. This is about a guess, and the two readers of it disagree on screen.

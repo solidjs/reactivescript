@@ -1,3 +1,5 @@
+Filed as solidjs/solid#5637.
+
 An effect that reads the rows of an optimistic list gets rows that no list ever had, while a memo with the same body, and the screen, are right. Here the effect gets `1-,3bob,` (a removed row, and a hole at the end) and the memo gets `3bob,4-`.
 
 Two actions guess on one list: `close` removes row 1, `assign` edits row 3. `assign` is accepted, and its re-ask lands while `close` is still out. A user effect that reads the rows directly then runs again with the mix.
@@ -54,4 +56,4 @@ What matters:
 - `createOptimisticStore`, keyed or not: `createOptimistic` passes
 - the second action. With `assign` alone it passes
 
-On main `ebf96ff50`. PR #5619 doesn't change it, and neither does turning off the per-key lane staging from #5117.
+On main `a362d58b8`. PR #5619 (at `e760ab546`) doesn't change it, and neither does turning off the per-key lane staging from #5117 (tried on `ebf96ff50`).

@@ -1,3 +1,5 @@
+Filed as solidjs/solid#5636.
+
 A projection over an optimistic value misses a guess that every memo beside it shows. A list and its count come apart: the heading says 2, one row is on screen.
 
 `rows` is a keyed projection of `list`, an optimistic value over a memo that follows an async answer. Three actions guess on the list. The first was accepted and its re-ask has just landed, the second is still out, and the third adds an item. `list` shows the new item and `rows` doesn't.
@@ -57,4 +59,4 @@ What matters:
 - the projection: a memo with the same body passes. `createStore(fn)` fails like the projection, with or without `key`
 - `remove`'s guess before the re-ask lands. The first action's guess can change nothing (`l => l`)
 
-On main `ebf96ff50`. PR #5619 doesn't change it.
+On main `a362d58b8`. PR #5619 (at `e760ab546`) doesn't change it.

@@ -1,3 +1,5 @@
+Filed as solidjs/solid#5638.
+
 A placeholder for an added row shows beside the server's own row while another action's re-asks are still landing.
 
 `save` starts, then `add` guesses a placeholder into `todo`. Both are accepted: `add` re-asks `todo`, and `save` re-asks `todo` and `done`. When `todo` lands with the server's new row, the list shows the placeholder and the new row, until `done` lands too.
@@ -54,4 +56,4 @@ What matters:
 - a second list that is still being re-asked, with a reader on screen
 - `createOptimisticStore`, keyed or not, with either setter form: `createOptimistic` passes
 
-On main `ebf96ff50`. PR #5619 doesn't change it, and neither does turning off the per-key lane staging from #5117. #4874 had the same symptom from another cause.
+On main `a362d58b8`. PR #5619 (at `e760ab546`) doesn't change it, and neither does turning off the per-key lane staging from #5117 (tried on `ebf96ff50`). #4874 had the same symptom from another cause.

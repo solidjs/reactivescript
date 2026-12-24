@@ -1,3 +1,5 @@
+Filed as solidjs/solid#5639.
+
 A guess on a value whose last answer failed shows to a reader that mounts later, while the readers already on screen keep showing the error. So one part of the page says the list failed and another shows its items.
 
 `list` is a `createOptimistic` over an async answer. Its re-ask fails, and an action then guesses on it. The reader that was there keeps its error fallback. A reader mounted now shows the guess over the last good answer.
@@ -46,4 +48,4 @@ Both readers show the same thing (F-1). S-59 row 5 says "a guess under the error
 
 With `createOptimisticStore` in place of `createOptimistic`, both show the error.
 
-On main `ebf96ff50`. PR #5619 doesn't change it.
+On main `a362d58b8`. PR #5619 (at `e760ab546`) doesn't change it.

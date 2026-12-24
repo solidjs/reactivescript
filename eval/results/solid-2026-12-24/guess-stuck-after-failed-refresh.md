@@ -1,3 +1,5 @@
+Filed as solidjs/solid#5633.
+
 Two guesses stay on screen for good after their actions have ended. Nothing is in flight, the title is "Old" again, and the screen still says "New".
 
 A section shows a title and `latest(() => issues.length)`, the count of an optimistic store. `close` guesses the list empty and is accepted, so the list is asked again. `rename` guesses the title. The re-ask fails, then `rename` ends. The section should show its error. It keeps both guesses, `New 0`.
@@ -58,4 +60,4 @@ What matters:
 
 With the title outside the `Errored`, the title goes back to `Old`, but the count stays at the guessed `0`. So the count that never hears of the failure looks like the cause, and the title is stuck behind it.
 
-Dev and production builds, on main `ebf96ff50`. PR #5619 doesn't change it.
+Dev and production builds, on main `a362d58b8`. PR #5619 (at `e760ab546`) doesn't change it.

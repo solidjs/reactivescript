@@ -1,3 +1,5 @@
+Filed as solidjs/solid#5635.
+
 Content that opens while two lists are being asked again shows the previous key's answer: "0 items" for a card with two items, although its own answer has already landed.
 
 An accepted action re-asks two lists, `todo` and `doing`, and its guess on `doing` still stands. The user selects card 3, whose items arrive. The detail's condition reads both lists, so the selection is held. When the first list lands, the detail opens, with card 3 selected but with the items from before anything was selected (`[]`). It corrects itself when the second list lands.
@@ -68,4 +70,4 @@ Each of these is needed. Removing any one makes the test pass:
 - `todo` landing before `doing`
 - an element around the outer `<Show>`
 
-On main `ebf96ff50`. PR #5619 (for #5618, also an opened panel with empty content beside a guess) doesn't fix it: this test fails there too, at `8f646976d`.
+On main `a362d58b8`. PR #5619 (for #5618, also an opened panel with empty content beside a guess) doesn't fix it: this test fails there too, at `e760ab546`.
