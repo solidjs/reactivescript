@@ -1,0 +1,252 @@
+# S-store-13 — a saved source is the live store: a whole write updates what was saved
+
+Rules exercised: ST-2a, AC-3, W-3.
+
+A structured source is a store. Passing it, or saving it inside another source, hands over that store, not a copy
+of what it held at the time. A whole write `selected := v` updates the store in place, so every saved reference sees
+the new contents, as do guesses over it and a write held with an answer (#154). A field saved on its own (`f.sel`) is
+a value inside the store: a write of that field, or of the whole store, puts a new value there and the saved one keeps
+what it had. To record what was selected at that moment, save a copy: `[...selected]`.
+
+The cases with a source loaded by a question (ST-5) record what happens today and are not a promise: how such a
+source is stored is an implementation detail (ST-2a). Today the compiled app keeps it in a store when something writes,
+guesses or probes it by path, and then a saved answer follows a refresh; otherwise in a signal, and a saved answer
+keeps what it was when read.
+
+## Program
+
+```rx
+export default component App() {
+  source selected := [1, 2]
+  source batches := []
+  action submit(ids: number[]) { batches := [{ ids: ids }] }
+  action nine() { selected[0] := 9 }
+  shown = batches.length > 0 ? batches[0].ids.join(",") : "-"
+  <p>{shown}/{selected.join(",")}</p>
+}
+```
+
+## Frames
+
+| instant | action | frame |
+| ------- | ------ | ----- |
+| 0 | mount | `-/1,2` |
+| 1 | handler `submit(selected)` | `1,2/1,2` |
+| 2 | handler `selected := [3]` | `3/3` |
+| 3 | handler `nine()` | `9/9` |
+| 4 | handler `selected := [4, 5]` | `4,5/4,5` |
+| 5 | handler `selected := []` | `/` |
+
+## Variant: a copy keeps what was selected
+
+```rx
+export default component App() {
+  source selected := [1, 2]
+  source batches := []
+  action submit(ids: number[]) { batches := [{ ids: ids }] }
+  shown = batches.length > 0 ? batches[0].ids.join(",") : "-"
+  <p>{shown}/{selected.join(",")}</p>
+}
+```
+
+| instant | action | frame |
+| ------- | ------ | ----- |
+| 0 | mount | `-/1,2` |
+| 1 | handler `submit([...selected])` | `1,2/1,2` |
+| 2 | handler `selected := [3]` | `1,2/3` |
+| 3 | handler `selected := []` | `1,2/` |
+
+## Variant: a field saved on its own keeps its values
+
+```rx
+export default component App() {
+  source f := { sel: [1, 2] }
+  source batches := []
+  action submit(ids: number[]) { batches := [{ ids: ids }] }
+  shown = batches.length > 0 ? batches[0].ids.join(",") : "-"
+  <p>{shown}/{f.sel.join(",")}</p>
+}
+```
+
+| instant | action | frame |
+| ------- | ------ | ----- |
+| 0 | mount | `-/1,2` |
+| 1 | handler `submit(f.sel)` | `1,2/1,2` |
+| 2 | handler `f.sel := [3]` | `1,2/3` |
+| 3 | handler `f := { sel: [4] }` | `1,2/4` |
+
+## Variant: a keyed source
+
+```rx
+export default component App() {
+  source rows key id := [{ id: 1, t: "a" }]
+  source saved := []
+  action keep(r: { id: number, t: string }[]) { saved := [{ r: r }] }
+  shown = saved.length > 0 ? saved[0].r.map(x => x.t).join(",") : "-"
+  <p>{shown}/{rows.map(x => x.t).join(",")}</p>
+}
+```
+
+| instant | action | frame |
+| ------- | ------ | ----- |
+| 0 | mount | `-/a` |
+| 1 | handler `keep(rows)` | `a/a` |
+| 2 | handler `rows := [{ id: 1, t: "b" }, { id: 2, t: "c" }]` | `b,c/b,c` |
+| 3 | handler `rows := []` | `/` |
+
+## Variant: a guess shows through the saved store
+
+```rx
+export default component App() {
+  source selected := [1, 2]
+  source batches := []
+  action submit(ids: number[]) { batches := [{ ids: ids }] }
+  action pick() { try { guess selected := [7]; await fetch("s"); selected := [8] } catch (e) {} }
+  shown = batches.length > 0 ? batches[0].ids.join(",") : "-"
+  <p>{shown}/{selected.join(",")}</p>
+}
+```
+
+| instant | action | frame |
+| ------- | ------ | ----- |
+| 0 | mount | `-/1,2` |
+| 1 | handler `submit(selected)` | `1,2/1,2` |
+| 2 | handler `pick()` | `7/7` |
+| 3 | resolve "s" 0 | `8/8` |
+
+## Variant: a declined guess
+
+```rx
+export default component App() {
+  source selected := [1, 2]
+  source batches := []
+  action submit(ids: number[]) { batches := [{ ids: ids }] }
+  action pick() { try { guess selected := [7]; await fetch("s"); selected := [8] } catch (e) {} }
+  shown = batches.length > 0 ? batches[0].ids.join(",") : "-"
+  <p>{shown}/{selected.join(",")}</p>
+}
+```
+
+| instant | action | frame |
+| ------- | ------ | ----- |
+| 0 | mount | `-/1,2` |
+| 1 | handler `submit(selected)` | `1,2/1,2` |
+| 2 | handler `pick()` | `7/7` |
+| 3 | reject "s" "no" | `1,2/1,2` |
+
+## Variant: a held replacement shows when its answer lands
+
+```rx
+export default component App() {
+  source selected := [1, 2]
+  source batches := []
+  action submit(ids: number[]) { batches := [{ ids: ids }] }
+  action put() { try { selected := [5]; await fetch("h") } catch (e) {} }
+  shown = batches.length > 0 ? batches[0].ids.join(",") : "-"
+  <p>{shown}/{selected.join(",")}</p>
+}
+```
+
+| instant | action | frame |
+| ------- | ------ | ----- |
+| 0 | mount | `-/1,2` |
+| 1 | handler `submit(selected)` | `1,2/1,2` |
+| 2 | handler `put()` | `1,2/1,2` |
+| 3 | resolve "h" 1 | `5/5` |
+
+## Variant: a source with a question is a signal: a saved answer stays
+
+```rx
+export default component App() {
+  source rows = await fetch("l")
+  source saved := []
+  action keep(r: string[]) { saved := [{ r: r }] }
+  action again() { refresh rows }
+  shown = saved.length > 0 ? saved[0].r[0] : "-"
+  errored fallback(e) { <p>err</p> } {
+    loading fallback { <p>…</p> } { <p>{shown}/{rows[0]}</p> }
+  }
+}
+```
+
+| instant | action | frame |
+| ------- | ------ | ----- |
+| 0 | mount | `…` |
+| 1 | resolve "l" ["a"] | `-/a` |
+| 2 | handler `keep(rows)` | `a/a` |
+| 3 | handler `again()` | `a/a` |
+| 4 | resolve "l" ["c"] | `a/c` |
+
+## Variant: a source with a question written by path is a store: a saved answer follows it
+
+No handler calls `edit`; its path write alone makes `rows` a store in the compiled app (`createStore(fn)`).
+
+```rx
+export default component App() {
+  source rows = await fetch("l")
+  source saved := []
+  action keep(r: string[]) { saved := [{ r: r }] }
+  action again() { refresh rows }
+  action edit() { rows[0] := "z" }
+  shown = saved.length > 0 ? saved[0].r[0] : "-"
+  errored fallback(e) { <p>err</p> } {
+    loading fallback { <p>…</p> } { <p>{shown}/{rows[0]}</p> }
+  }
+}
+```
+
+| instant | action | frame |
+| ------- | ------ | ----- |
+| 0 | mount | `…` |
+| 1 | resolve "l" ["a"] | `-/a` |
+| 2 | handler `keep(rows)` | `a/a` |
+| 3 | handler `again()` | `a/a` |
+| 4 | resolve "l" ["c"] | `c/c` |
+
+## Variant: guessed by path, also a store
+
+```rx
+export default component App() {
+  source rows = await fetch("l")
+  source saved := []
+  action keep(r: string[]) { saved := [{ r: r }] }
+  action again() { refresh rows }
+  action mark() { try { guess rows[0] := "g"; await fetch("m") } catch (e) {} }
+  shown = saved.length > 0 ? saved[0].r[0] : "-"
+  errored fallback(e) { <p>err</p> } {
+    loading fallback { <p>…</p> } { <p>{shown}/{rows[0]}</p> }
+  }
+}
+```
+
+| instant | action | frame |
+| ------- | ------ | ----- |
+| 0 | mount | `…` |
+| 1 | resolve "l" ["a"] | `-/a` |
+| 2 | handler `keep(rows)` | `a/a` |
+| 3 | handler `again()` | `a/a` |
+| 4 | resolve "l" ["c"] | `c/c` |
+
+## Variant: guessed whole, still a signal
+
+```rx
+export default component App() {
+  source rows = await fetch("l")
+  source saved := []
+  action keep(r: string[]) { saved := [{ r: r }] }
+  action again() { refresh rows }
+  action swap() { try { guess rows := ["g"]; await fetch("m") } catch (e) {} }
+  shown = saved.length > 0 ? saved[0].r[0] : "-"
+  errored fallback(e) { <p>err</p> } {
+    loading fallback { <p>…</p> } { <p>{shown}/{rows[0]}</p> }
+  }
+}
+```
+
+| instant | action | frame |
+| ------- | ------ | ----- |
+| 0 | mount | `…` |
+| 1 | resolve "l" ["a"] | `-/a` |
+| 2 | handler `keep(rows)` | `a/a` |
+| 3 | handler `again()` | `a/a` |
+| 4 | resolve "l" ["c"] | `a/c` |
