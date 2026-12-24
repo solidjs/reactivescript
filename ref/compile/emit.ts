@@ -4,7 +4,6 @@
 // (`v$x` the value or accessor, `w$x` a source's writer, `p$x` a companion `pre` memo). The decisions are the
 // oracle's (ref/oracle/lower.ts); this file only makes them at compile time.
 import type { Decl, Expr, Markup, Program, Stmt } from "../src/ast.ts";
-import { LIST_METHODS } from "../src/ast.ts";
 import { singleModule, type ModuleSet } from "../src/modules.ts";
 import { heldAnswers, innerCatches, nonTailAwaits, viewReaders } from "../src/awaits.ts";
 import { inferredAction } from "../src/infer.ts";
@@ -35,9 +34,9 @@ const cm = (n: string) => `V$${n}`;   // a component: an uppercase JSX tag
 const VOID_TAGS = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 
 // ---------------------------------------------------------------- usage analysis (the oracle's walkers, at compile time)
-type Usage = { optimistic: Set<string>; paths: Set<string>; prevOf: Set<string>; plain: Set<string>; lists: Set<string> };
+type Usage = { optimistic: Set<string>; paths: Set<string>; prevOf: Set<string>; plain: Set<string> };
 function usage(p: Program | Program[], extra: Stmt[][] = []): Usage {
-  const u: Usage = { optimistic: new Set(), paths: new Set(), prevOf: new Set(), plain: new Set(), lists: new Set() };
+  const u: Usage = { optimistic: new Set(), paths: new Set(), prevOf: new Set(), plain: new Set() };
   const seen = new WeakSet<object>();
   const walk = (x: unknown, selfName?: string): void => {
     if (!x || typeof x !== "object" || seen.has(x as object)) return; seen.add(x as object);
@@ -48,14 +47,6 @@ function usage(p: Program | Program[], extra: Stmt[][] = []): Usage {
     if ((o.k === "write" || o.k === "optimistic") && o.target.path.length) u.paths.add(o.target.name);
     if (o.k === "pending" && (o.e.k === "member" || o.e.k === "index")) { let y = o.e; while (y.k === "member" || y.k === "index") y = y.o; if (y.k === "id") u.paths.add(y.name); }
     if (o.k === "pre" && o.name !== selfName) u.prevOf.add(o.name);
-    // ST-5: a store's root is a list or a record from the start (Solid fixes it at createStore). A question source is a list
-    // when the program uses it as one: a number index (`xs[0]`, written, guessed, probed or read), `.length`, an array method, `for … in`.
-    const num = (i: any) => i && i.k === "lit" && typeof i.v === "number";
-    if ((o.k === "write" || o.k === "optimistic") && o.target.path.length && typeof o.target.path[0] === "object" && num(o.target.path[0])) u.lists.add(o.target.name);
-    if (o.k === "index" && o.o.k === "id" && num(o.i)) u.lists.add(o.o.name);
-    if (o.k === "member" && o.o.k === "id" && o.p === "length") u.lists.add(o.o.name);
-    if (o.k === "call" && o.f.k === "member" && o.f.o.k === "id" && LIST_METHODS.has(o.f.p)) u.lists.add(o.f.o.name);
-    if (o.k === "mfor" && o.xs.k === "id") u.lists.add(o.xs.name);
     const nextSelf = (o.k === "eq" || o.k === "source") ? o.name : selfName;
     for (const v of Object.values(o)) walk(v, nextSelf);
   };
@@ -359,26 +350,19 @@ class Gen {
   private hoistAll(es: Expr[], env: Env, pad: string): string[] { return es.map(x => this.hoist(null, x, env, pad, false)).filter(Boolean); }
   /** An equation a guess sits over (AC-3): not deferred, not a draft, not a wrapped server fn. */
   private guessedEq(d: Extract<Decl, { k: "eq" }>): boolean { return this.u.optimistic.has(d.name) && !d.deferred && d.e.k !== "draft" && !unwrapServer(d.e); }
-  /** ST-5: a structured question source's store starts as a list (`[]`) when it is keyed, its type says so, or the
-   *  program uses it as one (usage `lists`); otherwise as a record (`{}`). A record initializer is a record. */
-  private listSeed(name: string, init: Expr, key: string | undefined, type: string | undefined): boolean {
-    if (init.k === "rec") return false;
-    if (type !== undefined) { const t = type.trim().replace(/(\s*\|\s*(null|undefined))+$/, ""); return /\[\]$|^Array\s*</.test(t); }
-    return !!key || init.k === "arr" || this.u.lists.has(name);
-  }
   private value1(d: Decl, env: Env, ind: number, b: Bind): string {
     const pad = " ".repeat(ind * 2);
     const prev = b.prev ? `\n${pad}const ${b.prev} = __rt.pre(${b.js});` : "";
     if (d.k === "source") {
       if (!d.question) return `${pad}const [${b.js}, ${b.w}] = __rt.source(${J(d.name)}, __rt.untrack(() => ${this.expr(d.init, env, { imp: false })})${this.u.optimistic.has(d.name) ? ", true" : ""});\n${pad}__rt.reg(${J(d.name)}, { get: ${b.js}, w: ${b.w} });${prev}`;
       const lv = this.loadingValue(d.init, env);
-      const mode = `{ optimistic: ${this.u.optimistic.has(d.name)}, structured: ${this.u.paths.has(d.name)}, record: ${d.init.k === "rec"}, plain: ${this.u.plain.has(d.name)}${this.listSeed(d.name, d.init, d.key, d.type) ? ", list: true" : ""} }`;
+      const mode = `{ optimistic: ${this.u.optimistic.has(d.name)}, structured: ${this.u.paths.has(d.name)}, record: ${d.init.k === "rec"}, plain: ${this.u.plain.has(d.name)} }`;
       return `${pad}const [${b.js}, ${b.w}] = __rt.question(${J(d.name)}, (__prev) => ${this.expr(d.init, env, { imp: false, tail: true, self: d.name })}, ${lv}, ${mode}${d.key ? `, ${J(d.key)}` : ""});\n${pad}__rt.reg(${J(d.name)}, { get: ${b.js}, w: ${b.w} });${prev}`;
     }
     if (d.k !== "eq") throw new CompileError("unreachable");
     if (this.guessedEq(d)) {                                                                   // AC-3 over an equation: createOptimistic(fn) / createOptimisticStore(fn, seed) — derived, its setter only guesses
       const lv = this.loadingValue(d.e, env);
-      const mode = `{ optimistic: true, structured: ${this.u.paths.has(d.name) || !!d.key}, derived: true, record: ${d.e.k === "rec"}${this.listSeed(d.name, d.e, d.key, undefined) ? ", list: true" : ""} }`;
+      const mode = `{ optimistic: true, structured: ${this.u.paths.has(d.name) || !!d.key}, derived: true, record: ${d.e.k === "rec"} }`;
       return `${pad}const [${b.js}, ${b.w}] = __rt.question(${J(d.name)}, (__prev) => ${this.expr(d.e, env, { imp: false, tail: true, self: d.name })}, ${lv}, ${mode}${d.key ? `, ${J(d.key)}` : ""});\n${pad}__rt.reg(${J(d.name)}, { get: ${b.js}, w: ${b.w} });${prev}`;
     }
     const reg = `\n${pad}__rt.reg(${J(d.name)}, { get: ${b.js} });${prev}`;

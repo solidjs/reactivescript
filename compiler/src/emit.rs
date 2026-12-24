@@ -102,11 +102,7 @@ struct Usage {
     prev_of: HashSet<String>,
     /// plain writes (not guesses): a question source that is guessed by path and written plainly lowers to a layer over a writable truth
     plain: HashSet<String>,
-    /// ST-5: question sources the program uses as a list (a number index, `.length`, an array method, `for … in`): their store starts as `[]`
-    lists: HashSet<String>,
 }
-/// Array methods a read can call on a list; `xs.map(…)` says `xs` holds a list (ref/src/ast.ts LIST_METHODS).
-const LIST_METHODS: &[&str] = &["map", "filter", "find", "findIndex", "findLast", "findLastIndex", "some", "every", "forEach", "reduce", "reduceRight", "slice", "join", "includes", "indexOf", "lastIndexOf", "flatMap", "flat", "at", "concat", "toSorted", "toReversed", "with", "entries", "keys", "values"];
 fn usage(programs: &[&Program], extra: &[Vec<Stmt>]) -> Usage {
     let mut u = Usage::default();
     fn walk(x: &Value, self_name: Option<&str>, u: &mut Usage) {
@@ -133,24 +129,6 @@ fn usage(programs: &[&Program], extra: &[Vec<Stmt>]) -> Usage {
                     if y["k"] == "id" {
                         u.paths.insert(y["name"].as_str().unwrap().to_string());
                     }
-                }
-                // ST-5: used as a list
-                let num = |i: &Value| i["k"] == "lit" && i["v"].is_number();
-                let id_name = |y: &Value| if y["k"] == "id" { y["name"].as_str().map(str::to_string) } else { None };
-                if matches!(k, Some("write" | "optimistic")) && target.and_then(|t| t["path"].as_array()).and_then(|p| p.first()).is_some_and(|p0| p0.is_object() && num(p0)) {
-                    u.lists.insert(tname());
-                }
-                if k == Some("index") && num(&o["i"]) {
-                    if let Some(n) = id_name(&o["o"]) { u.lists.insert(n); }
-                }
-                if k == Some("member") && o["p"] == "length" {
-                    if let Some(n) = id_name(&o["o"]) { u.lists.insert(n); }
-                }
-                if k == Some("call") && o["f"]["k"] == "member" && o["f"]["p"].as_str().is_some_and(|m| LIST_METHODS.contains(&m)) {
-                    if let Some(n) = id_name(&o["f"]["o"]) { u.lists.insert(n); }
-                }
-                if k == Some("mfor") {
-                    if let Some(n) = id_name(&o["xs"]) { u.lists.insert(n); }
                 }
                 if k == Some("pre") && o["name"].as_str() != self_name {
                     u.prev_of.insert(o["name"].as_str().unwrap().to_string());
@@ -1167,13 +1145,9 @@ impl<'p> Gen<'p> {
                 prev(&mut out);
                 Ok(out)
             }
-            Decl::Source { name, init, key, ty, .. } => {
+            Decl::Source { name, init, key, .. } => {
                 let lv = self.loading_value(init, env)?;
-                let mut fields = vec![("optimistic", E::Bool(self.u.optimistic.contains(name))), ("structured", E::Bool(self.u.paths.contains(name))), ("record", E::Bool(matches!(init.k, ExprKind::Rec(_)))), ("plain", E::Bool(self.u.plain.contains(name)))];
-                if self.list_seed(name, init, key.as_deref(), ty.as_deref()) {
-                    fields.push(("list", E::Bool(true)));
-                }
-                let mode = obj(fields);
+                let mode = obj(vec![("optimistic", E::Bool(self.u.optimistic.contains(name))), ("structured", E::Bool(self.u.paths.contains(name))), ("record", E::Bool(matches!(init.k, ExprKind::Rec(_)))), ("plain", E::Bool(self.u.plain.contains(name)))]);
                 let x = self.expr(init, env, &Ctx { tail: true, self_: Some(name.clone()), ..Ctx::default() })?;
                 let mut args = vec![str(name.clone()), arrow(&["__prev"], x), lv, mode];
                 if let Some(k) = key {
@@ -1189,11 +1163,7 @@ impl<'p> Gen<'p> {
                 let lv = self.loading_value(e, env)?;
                 // ST-4a: a key applies at any depth (Solid's); a record result is the store's root, its keyed lists inside it
                 let record = matches!(e.k, ExprKind::Rec(_));
-                let mut fields = vec![("optimistic", E::Bool(true)), ("structured", E::Bool(self.u.paths.contains(name) || key.is_some())), ("derived", E::Bool(true)), ("record", E::Bool(record))];
-                if self.list_seed(name, e, key.as_deref(), None) {
-                    fields.push(("list", E::Bool(true)));
-                }
-                let mode = obj(fields);
+                let mode = obj(vec![("optimistic", E::Bool(true)), ("structured", E::Bool(self.u.paths.contains(name) || key.is_some())), ("derived", E::Bool(true)), ("record", E::Bool(record))]);
                 let x = self.expr(e, env, &Ctx { tail: true, self_: Some(name.clone()), ..Ctx::default() })?;
                 let mut args = vec![str(name.clone()), arrow(&["__prev"], x), lv, mode];
                 if let Some(k) = key {
@@ -1886,25 +1856,6 @@ impl<'p> Gen<'p> {
     }
     /// A region's body as a child: its declarations, then its view (a function body, so it is owned where it is called).
     /// An equation a guess sits over (AC-3): not deferred, not a draft, not a wrapped server fn.
-    /// ST-5: a structured question source's store starts as a list when it is keyed, its type says so, or the program
-    /// uses it as one; a record initializer is a record (ref/compile/emit.ts listSeed).
-    fn list_seed(&self, name: &str, init: &Expr, key: Option<&str>, ty: Option<&str>) -> bool {
-        if matches!(init.k, ExprKind::Rec(_)) {
-            return false;
-        }
-        if let Some(t) = ty {
-            let mut t = t.trim().to_string();
-            loop {
-                let before = t.clone();
-                for tail in ["| null", "| undefined", "|null", "|undefined"] {
-                    if let Some(x) = t.strip_suffix(tail) { t = x.trim_end().to_string(); }
-                }
-                if t == before { break; }
-            }
-            return t.ends_with("[]") || t.starts_with("Array<") || t.starts_with("Array <");
-        }
-        key.is_some() || matches!(init.k, ExprKind::Arr(_)) || self.u.lists.contains(name)
-    }
     fn guessed_eq(&self, name: &str, e: &Expr, deferred: bool) -> bool {
         self.u.optimistic.contains(name) && !deferred && !matches!(&e.k, ExprKind::Draft { .. }) && unwrap_server(e).is_none()
     }

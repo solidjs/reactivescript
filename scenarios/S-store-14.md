@@ -1,12 +1,13 @@
 # S-store-14 — a source with a question that is written by path keeps a loaded list a list
 
-Rules exercised: ST-5, ST-2a, AC-3, H-9.
+Rules exercised: ST-5a, ST-4a, AC-3, H-9.
 
-A source with a question compiles to a store when something writes, guesses or probes it by path (S-store-13). Solid
-fixes a store's root as a list or a record when it is made, before the answer lands, so the compiler picks it from the
-program: a key, a list type, a number index, `.length`, an array method or `for … in` make it a list (`[]`); anything
-else a record (`{}`). Before this, the store always started as a record, so a loaded list became an object with
-keys `0`, `1`, … and `rows.map` failed. A refresh to a shorter list drops the rest.
+A source with a question compiles to a store when something writes, guesses or probes it by path. Solid fixes a
+store's root as a list or a record when it is made, before the answer lands, and the compiler can't know which the
+answer will be (a child may be the only reader, the type may be an alias, the answer may be null first). So the store
+holds the answer one level down, `{ v }`, and the source reads `v`. Before this, the store always started as a record,
+so a loaded list became an object with keys `0`, `1`, … and `rows.map` failed, and null read as empty. A refresh to a
+shorter list drops the rest.
 
 ## Program
 
@@ -131,3 +132,108 @@ export default component App() {
 | 0 | mount | `w` |
 | 1 | resolve "u" {"name":"A"} | `A` |
 | 2 | handler `edit()` | `B` |
+
+## Variant: read only in a child component
+
+```rx
+component List(props: { rows: { n: number }[] }) {
+  <p>{props.rows.map(r => r.n).join(",")}</p>
+}
+export default component App() {
+  source rows = await fetch("l")
+  action edit(i: number) { rows[i].n := 9 }
+  errored fallback(e) { <p>err {e.message}</p> } { loading fallback { <p>w</p> } { <List rows={rows} /> } }
+}
+```
+
+| instant | action | frame |
+| ------- | ------ | ----- |
+| 0 | mount | `w` |
+| 1 | resolve "l" [{"n":1},{"n":2}] | `1,2` |
+| 2 | handler `edit(1)` | `1,9` |
+
+## Variant: a type alias
+
+```rx
+type Row = { n: number }
+type Rows = Row[]
+export default component App() {
+  source rows: Rows = await fetch("l")
+  action edit() { rows[0].n := 9 }
+  errored fallback(e) { <p>err {e.message}</p> } { loading fallback { <p>w</p> } { <p>{rows.map(r => r.n).join(",")}</p> } }
+}
+```
+
+| instant | action | frame |
+| ------- | ------ | ----- |
+| 0 | mount | `w` |
+| 1 | resolve "l" [{"n":1},{"n":2}] | `1,2` |
+| 2 | handler `edit()` | `9,2` |
+
+## Variant: null, then a list
+
+```rx
+export default component App() {
+  source rows: { n: number }[] | null = await fetch("l")
+  action edit() { try { if (rows != null) { rows[0].n := 9 } } catch (e) {} }
+  action again() { refresh rows }
+  errored fallback(e) { <p>err {e.message}</p> } { loading fallback { <p>w</p> } { <p>{rows == null ? "none" : rows.map(r => r.n).join(",")}</p> } }
+}
+```
+
+| instant | action | frame |
+| ------- | ------ | ----- |
+| 0 | mount | `w` |
+| 1 | resolve "l" null | `none` |
+| 2 | handler `again()` | `none` |
+| 3 | resolve "l" [{"n":1},{"n":2}] | `1,2` |
+| 4 | handler `edit()` | `9,2` |
+
+## Variant: a saved history is the same with or without a path write
+
+An unused path write makes `rows` a store, and a history saved before a refresh keeps what it saved either way (today's
+behaviour for an unkeyed source, ST-2a: not a promise).
+
+```rx
+export default component App() {
+  source rows = await fetch("l")
+  source history := []
+  action keep(r: { n: number }[]) { history := [...history, r] }
+  action again() { refresh rows }
+  action edit() { rows[0] := { n: 0 } }
+  shown = history.map(h => h.map(x => x.n).join(",")).join(";")
+  errored fallback(e) { <p>err {e.message}</p> } { loading fallback { <p>…</p> } { <p>{shown}/{rows.map(x => x.n).join(",")}</p> } }
+}
+```
+
+| instant | action | frame |
+| ------- | ------ | ----- |
+| 0 | mount | `…` |
+| 1 | resolve "l" [{"n":1}] | `/1` |
+| 2 | handler `keep(rows)` | `1/1` |
+| 3 | handler `again()` | `1/1` |
+| 4 | resolve "l" [{"n":2},{"n":3}] | `1/2,3` |
+| 5 | handler `keep(rows)` | `1;2,3/2,3` |
+
+## Variant: the same history without the write
+
+```rx
+export default component App() {
+  source rows = await fetch("l")
+  source history := []
+  action keep(r: { n: number }[]) { history := [...history, r] }
+  action again() { refresh rows }
+  shown = history.map(h => h.map(x => x.n).join(",")).join(";")
+  errored fallback(e) { <p>err {e.message}</p> } { loading fallback { <p>…</p> } { <p>{shown}/{rows.map(x => x.n).join(",")}</p> } }
+}
+```
+
+| instant | action | frame |
+| ------- | ------ | ----- |
+| 0 | mount | `…` |
+| 1 | resolve "l" [{"n":1}] | `/1` |
+| 2 | handler `keep(rows)` | `1/1` |
+| 3 | handler `again()` | `1/1` |
+| 4 | resolve "l" [{"n":2},{"n":3}] | `1/2,3` |
+| 5 | handler `keep(rows)` | `1;2,3/2,3` |
+

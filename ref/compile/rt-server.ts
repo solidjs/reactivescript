@@ -139,17 +139,17 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
       if (typeof init === "object" && init !== null) { const [store] = createStore(init as any); const [get] = createSignal<unknown>(store); if (guessed) { const [view] = (createOptimisticStore as any)(() => get(), Array.isArray(init) ? [] : {}); return ro(() => view); } return ro(get as Acc); }
       const [get] = createSignal(init); if (guessed) { const [view] = createOptimistic(() => (get as Acc)()); return ro(view as Acc); } return ro(get as Acc);
     },
-    question(name: string, compute: (prev: unknown) => unknown, o: { loadingValue?: unknown } | undefined, mode: { optimistic: boolean; structured: boolean; derived?: boolean; record?: boolean; plain?: boolean; list?: boolean }, key?: string): [Acc, Writer] {
+    question(name: string, compute: (prev: unknown) => unknown, o: { loadingValue?: unknown } | undefined, mode: { optimistic: boolean; structured: boolean; derived?: boolean; record?: boolean; plain?: boolean }, key?: string): [Acc, Writer] {
       const fn = named(name, compute);
-      const derive = (draft: any) => { const r = fn(draft); if (r instanceof Flight || r instanceof Promise) return (async () => landDraft(draft, r instanceof Flight ? await r.first : await r, key))(); return landDraft(draft, r, key); };
-      const seed = () => mode.list || (key && !mode.record) ? [] : {};   // ST-5: as the client's, so the store hydrates as the same shape
-      if (mode.optimistic && mode.structured && mode.plain && !mode.derived) { const [truth] = (createStore as any)(derive, seed(), key ? { key } : undefined); const [view] = (createOptimisticStore as any)(() => truth, seed(), key ? { key } : undefined); return ro(() => view); }   // AC-3 over a plain-written question: the client's layer over the truth, so the owner trees (and hydration keys) match
-      if (mode.optimistic && mode.structured) { const [store] = (createOptimisticStore as any)(derive, seed(), key ? { key } : undefined); return ro(() => store); }
+      const derive = (draft: any) => { const r = fn(draft.v); if (r instanceof Flight || r instanceof Promise) return (async () => landBox(draft, r instanceof Flight ? await r.first : await r, key))(); return landBox(draft, r, key); };
+      const seed = () => ({ v: undefined });   // ST-5: boxed as the client's, so the store hydrates as the same shape
+      if (mode.optimistic && mode.structured && mode.plain && !mode.derived) { const [truth] = (createStore as any)(derive, seed(), key ? { key } : undefined); const [view] = (createOptimisticStore as any)(() => truth, seed(), key ? { key } : undefined); return ro(() => view.v); }   // AC-3 over a plain-written question: the client's layer over the truth, so the owner trees (and hydration keys) match
+      if (mode.optimistic && mode.structured) { const [store] = (createOptimisticStore as any)(derive, seed(), key ? { key } : undefined); return ro(() => store.v); }
       if (mode.optimistic && mode.derived) { const [get] = createOptimistic(fn as any, o as any); return ro(get as Acc); }   // AC-3 over an equation: the client's createOptimistic(fn), so the owner trees (and hydration keys) match
       if (mode.optimistic) { const [truth] = createSignal(fn as any, o as any); const [get] = createOptimistic(() => (truth as Acc)()); return ro(get as Acc); }
       if (mode.structured) {
         const [store] = (createStore as any)(derive, seed(), key ? { key } : undefined);
-        return ro(() => store);
+        return ro(() => store.v);
       }
       const [get] = createSignal(fn as any, o as any); return ro(get as Acc);
     },
@@ -263,18 +263,12 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
 }
 export type ServerApp = ReturnType<typeof createApp>;
 
-/** A keyed answer is returned from the derive, and Solid reconciles it by key at any depth (ST-4a): a row whose key is
- *  still there keeps its object and takes the new leaves, so an equal answer changes nothing (#51, #64). Any other
- *  answer is assigned to the draft. */
-function landDraft(draft: any, v: unknown, key: string | undefined): unknown {
-  if (key && v && typeof v === "object") return v;
-  assignDraft(draft, v);
+/** ST-5: an answer lands in a boxed store (`{ v }`). A keyed answer over a value of the same shape is returned as `{ v }`, and
+ *  Solid reconciles it by key at any depth (ST-4a): a row whose key is still there keeps its object and takes the new leaves,
+ *  so an equal answer changes nothing (#51, #64). Any other answer replaces `v`, so a list can follow null or a record. */
+function landBox(draft: any, v: unknown, key: string | undefined): unknown {
+  const cur = draft.v;
+  if (key && v && typeof v === "object" && cur && typeof cur === "object" && Array.isArray(cur) === Array.isArray(v)) return { v };
+  draft.v = v;
   return undefined;
-}
-/** A store draft becomes `v`: keys `v` lacks are removed, the rest assigned (an array's length follows). */
-function assignDraft(draft: any, v: unknown) {
-  if (!v || typeof v !== "object") return;
-  if (Array.isArray(draft) && Array.isArray(v)) { draft.length = v.length; v.forEach((x, i) => { draft[i] = x; }); return; }
-  for (const k of Object.keys(draft)) if (!(k in (v as object))) delete draft[k];
-  Object.assign(draft, v);
 }
