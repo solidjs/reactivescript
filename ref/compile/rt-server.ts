@@ -139,15 +139,16 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
       if (typeof init === "object" && init !== null) { const [store] = createStore(init as any); const [get] = createSignal<unknown>(store); if (guessed) { const [view] = (createOptimisticStore as any)(() => get(), Array.isArray(init) ? [] : {}); return ro(() => view); } return ro(get as Acc); }
       const [get] = createSignal(init); if (guessed) { const [view] = createOptimistic(() => (get as Acc)()); return ro(view as Acc); } return ro(get as Acc);
     },
-    question(name: string, compute: (prev: unknown) => unknown, o: { loadingValue?: unknown } | undefined, mode: { optimistic: boolean; structured: boolean; derived?: boolean; record?: boolean; plain?: boolean }, key?: string): [Acc, Writer] {
+    question(name: string, compute: (prev: unknown) => unknown, o: { loadingValue?: unknown } | undefined, mode: { optimistic: boolean; structured: boolean; derived?: boolean; record?: boolean; plain?: boolean; list?: boolean }, key?: string): [Acc, Writer] {
       const fn = named(name, compute);
       const derive = (draft: any) => { const r = fn(draft); if (r instanceof Flight || r instanceof Promise) return (async () => landDraft(draft, r instanceof Flight ? await r.first : await r, key))(); return landDraft(draft, r, key); };
-      if (mode.optimistic && mode.structured && mode.plain && !mode.derived) { const seed = () => (key && !mode.record ? [] : {}); const [truth] = (createStore as any)(derive, seed(), key ? { key } : undefined); const [view] = (createOptimisticStore as any)(() => truth, seed(), key ? { key } : undefined); return ro(() => view); }   // AC-3 over a plain-written question: the client's layer over the truth, so the owner trees (and hydration keys) match
-      if (mode.optimistic && mode.structured) { const [store] = (createOptimisticStore as any)(derive, key && !mode.record ? [] : {}, key ? { key } : undefined); return ro(() => store); }
+      const seed = () => mode.list || (key && !mode.record) ? [] : {};   // ST-5: as the client's, so the store hydrates as the same shape
+      if (mode.optimistic && mode.structured && mode.plain && !mode.derived) { const [truth] = (createStore as any)(derive, seed(), key ? { key } : undefined); const [view] = (createOptimisticStore as any)(() => truth, seed(), key ? { key } : undefined); return ro(() => view); }   // AC-3 over a plain-written question: the client's layer over the truth, so the owner trees (and hydration keys) match
+      if (mode.optimistic && mode.structured) { const [store] = (createOptimisticStore as any)(derive, seed(), key ? { key } : undefined); return ro(() => store); }
       if (mode.optimistic && mode.derived) { const [get] = createOptimistic(fn as any, o as any); return ro(get as Acc); }   // AC-3 over an equation: the client's createOptimistic(fn), so the owner trees (and hydration keys) match
       if (mode.optimistic) { const [truth] = createSignal(fn as any, o as any); const [get] = createOptimistic(() => (truth as Acc)()); return ro(get as Acc); }
       if (mode.structured) {
-        const [store] = (createStore as any)(async (draft: Record<string, unknown>) => { const r = fn(draft); const v = r instanceof Flight ? await r.first : await r; if (v && typeof v === "object") { for (const k of Object.keys(draft)) if (!(k in (v as object))) delete draft[k]; Object.assign(draft, v); } }, {});
+        const [store] = (createStore as any)(derive, seed(), key ? { key } : undefined);
         return ro(() => store);
       }
       const [get] = createSignal(fn as any, o as any); return ro(get as Acc);

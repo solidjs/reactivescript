@@ -5,6 +5,7 @@
 import { classMap } from "../src/style.ts";
 import { inferredAction } from "../src/infer.ts";
 import type { Decl, Expr, Markup, Program, Stmt } from "../src/ast.ts";
+import { LIST_METHODS } from "../src/ast.ts";
 import { createRenderer } from "@solidjs/universal";
 import { Show, For, Loading, Errored, dynamicComponent } from "solid-js";
 import { getObserver } from "@solidjs/signals";
@@ -186,6 +187,13 @@ export class Oracle {
       if (o.k === "write" && !o.target.ctx) this.plainTargets.add(o.target.name);
       if ((o.k === "write" || o.k === "optimistic") && o.target.path.length) this.pathTargets.add(o.target.name);
       if (o.k === "pending" && (o.e.k === "member" || o.e.k === "index")) { let y = o.e; while (y.k === "member" || y.k === "index") y = y.o; if (y.k === "id") this.pathTargets.add(y.name); }
+      // ST-5: used as a list (the compiler's usage `lists`): a number index, `.length`, an array method, `for … in`
+      const num = (i: any) => i && i.k === "lit" && typeof i.v === "number";
+      if ((o.k === "write" || o.k === "optimistic") && o.target.path.length && typeof o.target.path[0] === "object" && num(o.target.path[0])) this.listTargets.add(o.target.name);
+      if (o.k === "index" && o.o.k === "id" && num(o.i)) this.listTargets.add(o.o.name);
+      if (o.k === "member" && o.o.k === "id" && o.p === "length") this.listTargets.add(o.o.name);
+      if (o.k === "call" && o.f.k === "member" && o.f.o.k === "id" && LIST_METHODS.has(o.f.p)) this.listTargets.add(o.f.o.name);
+      if (o.k === "mfor" && o.xs.k === "id") this.listTargets.add(o.xs.name);
       for (const v of Object.values(o)) walk(v);
     };
     for (const p of set.programs.values()) walk(p);
@@ -271,14 +279,14 @@ export class Oracle {
             const compute = this.computeOf(d.name, d.init, scope);
             if (this.optimisticTargets.has(d.name) && this.pathTargets.has(d.name) && this.plainTargets.has(d.name)) {   // AC-3 with plain writes too: createOptimisticStore(() => truth) over createStore(fn) — writes go to the truth, guesses to the layer
               const derive = async (draft: any) => { const r = compute(draft); const v = r instanceof Flight ? await r.first : await r; return landDraft(draft, v, d.key); };
-              const seed = () => d.key && (d.init ?? d.e)?.k !== "rec" ? [] : {};
+              const seed = () => this.seedOf(d as any);
               const [truth, setTruth] = (createStore as any)(derive, seed(), d.key ? { key: d.key } : undefined);
               const [view, setView] = (createOptimisticStore as any)(() => truth, seed(), d.key ? { key: d.key } : undefined);
               scope.vars.set(d.name, { k: "store", get: () => view, set: (v: unknown) => setTruth((x: any) => typeof v === "function" ? (v as (y: unknown) => unknown)(x) : v), setPath: setTruth, question: true, setGuess: setView, truth: () => truth });   // AC-4: `refresh` re-asks the truth
             }
             else if (this.optimisticTargets.has(d.name) && this.pathTargets.has(d.name)) {   // AC-3 path targets over ST-5 structured: createOptimisticStore(fn, seed) — the derive writes its draft; the setter guesses per key
               const derive = async (draft: any) => { const r = compute(draft); const v = r instanceof Flight ? await r.first : await r; return landDraft(draft, v, d.key); };
-              const [store, setStore] = (createOptimisticStore as any)(derive, d.key && (d.init ?? d.e)?.k !== "rec" ? [] : {}, d.key ? { key: d.key } : undefined);
+              const [store, setStore] = (createOptimisticStore as any)(derive, this.seedOf(d as any), d.key ? { key: d.key } : undefined);
               const plain = () => { throw new Unsupported("a plain write to an optimistic store"); };
               scope.vars.set(d.name, { k: "store", get: () => store, set: plain, setPath: plain, question: true, setGuess: setStore });
             }
@@ -287,7 +295,7 @@ export class Oracle {
               const [get, setGuess] = createOptimistic(() => truth());
               scope.vars.set(d.name, { k: "sig", get, set: setTruth as any, setGuess: setGuess as any, question: true, optimistic: true, truth });   // AC-4: `refresh` re-asks `truth`, not the guess layer
             }
-            else if (this.isStructuredAwait(d.init, d.name)) { const [store, setStore] = (createStore as any)(async (draft: Record<string, unknown>) => { const r = compute(draft); const v = r instanceof Flight ? await r.first : await r; if (v && typeof v === "object") { for (const k of Object.keys(draft)) if (!(k in (v as object))) delete draft[k]; Object.assign(draft, v); } }, {}); /* ST-5 structured: the derive writes its draft (Solid's createStore(fn, seed) idiom) */ scope.vars.set(d.name, { k: "store", get: () => store, set: () => { throw new Unsupported("root write to a derived store"); }, setPath: setStore, question: true }); }
+            else if (this.isStructuredAwait(d.init, d.name)) { const [store, setStore] = (createStore as any)(async (draft: any) => { const r = compute(draft); const v = r instanceof Flight ? await r.first : await r; return landDraft(draft, v, d.key); }, this.seedOf(d as any), d.key ? { key: d.key } : undefined); /* ST-5 structured: the derive writes its draft (Solid's createStore(fn, seed) idiom) */ scope.vars.set(d.name, { k: "store", get: () => store, set: () => { throw new Unsupported("root write to a derived store"); }, setPath: setStore, question: true }); }
             else { const [get, set] = createSignal(compute as any, this.loadingValue(d.init, scope) as any); scope.vars.set(d.name, { k: "sig", get, set: set as any, question: true, optimistic: false }); }
           } else {
             const init = untrack(() => this.ev(d.init, scope));
@@ -323,7 +331,7 @@ export class Oracle {
             const plain = () => { throw new Unsupported("a plain write to an equation"); };
             if (this.pathTargets.has(d.name) || d.key) {
               const derive = async (draft: any) => { const r = compute(draft); const v = r instanceof Flight ? await r.first : await r; return landDraft(draft, v, d.key); };
-              const [store, setStore] = (createOptimisticStore as any)(derive, d.key && (d.init ?? d.e)?.k !== "rec" ? [] : {}, d.key ? { key: d.key } : undefined);
+              const [store, setStore] = (createOptimisticStore as any)(derive, this.seedOf(d as any), d.key ? { key: d.key } : undefined);
               scope.vars.set(d.name, { k: "store", get: () => store, set: plain, setPath: plain, question: true, setGuess: setStore });
             } else {
               const [get, setGuess] = createOptimistic(compute as any, this.loadingValue(d.e, scope) as any);
@@ -376,6 +384,14 @@ export class Oracle {
   /** ST-1 by usage: a question source written or probed by path is structured → createStore(fn, seed). */
   private isStructuredAwait(e: Expr, name?: string) { return name !== undefined && this.pathTargets.has(name); }
   pathTargets = new Set<string>();
+  listTargets = new Set<string>();
+  /** ST-5: a structured question source's seed, as the compiler picks it (emit.ts listSeed). */
+  private seedOf(d: { name: string; key?: string; type?: string; init?: Expr; e?: Expr }): unknown[] | Record<string, unknown> {
+    const init = (d.init ?? d.e)!;
+    if (init.k === "rec") return {};
+    if (d.type !== undefined) { const t = d.type.trim().replace(/(\s*\|\s*(null|undefined))+$/, ""); return /\[\]$|^Array\s*</.test(t) ? [] : {}; }
+    return d.key || init.k === "arr" || this.listTargets.has(d.name) ? [] : {};
+  }
   asyncError: unknown = null;
   private imperative = 0;
   /** A memo compute over an equation: `pre x` of itself is the previous value; `await e` as the whole body returns the promise. */

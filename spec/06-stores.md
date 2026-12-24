@@ -95,6 +95,13 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   examples/cart.rx). Solid: `createSignal(fn)`, `createStore(fn, seed)`;
   written both plainly and optimistically, a `createSignal(fn)` truth under
   a `createOptimistic(() => truth())` layer.
+  Written, guessed or probed by path, it is a store, and Solid fixes a
+  store's root as a list or a record when it is made, before the answer
+  lands. The seed is `[]` when `x` is keyed, its type is a list (`T[]`,
+  `Array<T>`, `| null` allowed), `e` is an array literal, or the program
+  uses `x` as a list (a number index, `.length`, an array method,
+  `for … in x`); otherwise `{}`, and a record initializer is always `{}`
+  (S-store-14, taken by default).
 - **ST-5b.** Its question (V-9) is `e`'s inputs. `refresh x` re-asks it
   quietly; `affects x` declares that in-flight work will change it (H-9).
 - **ST-5c.** Any source, and an equation (V-2), are the legal targets of

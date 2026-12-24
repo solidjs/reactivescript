@@ -71,3 +71,6 @@ export type Markup = (
 ) & { line?: number };                                                                   // the source line, for diagnostics
 
 export type Program = { decls: Decl[]; view: Markup[]; legacyView?: boolean };   // a reactive block: declarations, then its view. A module's view is `<App />` for its default component (MO-1c); legacyView: markup written at the top level (refused, TOP_LEVEL_MARKUP)
+
+/** Array methods a read can call on a list; `xs.map(…)` says `xs` holds a list. */
+export const LIST_METHODS = new Set(["map", "filter", "find", "findIndex", "findLast", "findLastIndex", "some", "every", "forEach", "reduce", "reduceRight", "slice", "join", "includes", "indexOf", "lastIndexOf", "flatMap", "flat", "at", "concat", "toSorted", "toReversed", "with", "entries", "keys", "values"]);
