@@ -24,7 +24,7 @@ class Env {
   /** The declaring frame of `n` (for companion `pre` memos). */
   frame(n: string): Env | undefined { return this.vars.has(n) ? this : this.parent?.frame(n); }
 }
-type Ctx = { imp: boolean; gen?: boolean; async?: boolean; tail?: boolean; self?: string; effect?: boolean; dyn?: boolean; held?: Set<Expr> };   // held: the answers the action body holds (AC-1i), once its body is entered
+type Ctx = { imp: boolean; gen?: boolean; async?: boolean; tail?: boolean; self?: string; writing?: string; effect?: boolean; dyn?: boolean; held?: Set<Expr> };   // held: the answers the action body holds (AC-1i), once its body is entered
 
 const BUILTINS = new Set(["len", "str", "map", "filter", "sum", "fail", "fetch", "every", "indexOf"]);
 const isHandler = (a: string) => /^on[A-Z:]/.test(a);
@@ -506,7 +506,7 @@ class Gen {
         const inner = this.params(env, e.params); const ps = e.params.map(mg).join(", ");
         if (e.stmts && inferredAction(e.stmts)) return `(${ps}) => __rt.action(function* () {\n${this.stmts(e.stmts, inner, { imp: true, gen: true, dyn: ctx.dyn, effect: ctx.effect }, 1)}\n})()`;   // AC-1b: an inferred action lowers as `action { … }` does, to Solid's action()
         if (e.stmts) { const async = this.hasAwait(e.stmts); return `${async ? "async " : ""}(${ps}) => {\n${this.stmts(e.stmts, inner, { imp: true, async, dyn: ctx.dyn, effect: ctx.effect }, 0)}\n}`; }
-        return `(${ps}) => ${this.expr(e.body, inner, { imp: ctx.imp, dyn: ctx.dyn, effect: ctx.effect })}`;
+        return `(${ps}) => ${this.expr(e.body, inner, { imp: ctx.imp, dyn: ctx.dyn, effect: ctx.effect, writing: ctx.writing })}`;
       }
       case "use": return `__rt.useGet(${this.ref(e.name, env, { imp: false, dyn: ctx.dyn })}, __o)`;
       case "bin": {
@@ -526,11 +526,14 @@ class Gen {
     const b = env.lookup(name);
     if (!b) {
       if (BUILTINS.has(name)) return `__B.${name}`;
-      if (ctx.dyn) return name === "log" ? "__B.log" : ctx.imp ? `__rt.dget(${J(name)})` : `__rt.dget(${J(name)}, true)`;
+      if (ctx.dyn) return name === "log" ? "__B.log" : ctx.imp ? `__rt.dget(${J(name)}${ctx.writing === name ? ", false, true" : ""})` : `__rt.dget(${J(name)}, true)`;
       if (name === "log" && ctx.imp) return "__B.log";
       throw new CompileError(`unbound ${name}`);
     }
-    if (b.kind === "acc" || b.kind === "src") return ctx.imp ? `__rt.snapshot(${b.js})` : `${b.js}()`;
+    if (b.kind === "acc" || b.kind === "src") {
+      const get = ctx.writing === name && b.w ? `${b.w}.truth ?? ${b.js}` : b.js;
+      return ctx.imp ? `__rt.snapshot(${get})` : `${b.js}()`;
+    }
     return b.js;                                                                                // a component value is the compiled component (MO-11c)
   }
   /** R-f-4: error class names → a JS array of their values; `undefined`: every failure. */
@@ -564,7 +567,8 @@ class Gen {
         case "throw": out.push(`${pad}throw ${e(s.e)};`); break;
         case "write": case "optimistic": {
           const keys = `[${s.target.path.map(p => typeof p === "string" ? J(p) : e(p)).join(", ")}]`;
-          const v = e(s.e);
+          const writing = s.k === "write" && !s.target.ctx ? s.target.name : undefined;
+          const v = this.expr(s.e, env, { ...ctx, tail: false, writing });
           if (ctx.dyn && !s.target.ctx && !env.lookup(s.target.name)) { out.push(`${pad}__rt.dset(${J(s.target.name)}, ${keys}, ${v}, ${s.k === "optimistic"});`); break; }
           let w: string;
           if (s.target.ctx) w = `__rt.use(${this.ref(s.target.name, env, { imp: false, dyn: ctx.dyn })}, __o).w`;

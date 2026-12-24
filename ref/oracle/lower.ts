@@ -296,12 +296,12 @@ export class Oracle {
               const w = { set: (v: unknown) => { if (typeof v === "function") { setStore(v as any); set(store); } else if (typeof v === "object" && v !== null) { setStore(() => v); set(store); } else set(v); }, setPath: setStore };   // ST-2a: a root write is reconciled per path; W-6: a function is the updater
               if (this.optimisticTargets.has(d.name)) {                     // AC-3 over a := store: createOptimisticStore(() => truth) over createStore(v); writes go to the truth, guesses to the layer
                 const [view, setView] = (createOptimisticStore as any)(() => get(), Array.isArray(init) ? [] : {});
-                scope.vars.set(d.name, { k: "store", get: () => view, ...w, question: false, setGuess: setView });
+                scope.vars.set(d.name, { k: "store", get: () => view, ...w, truth: get, question: false, setGuess: setView });
               } else scope.vars.set(d.name, { k: "store", get, ...w, question: false });
             }
             else if (this.optimisticTargets.has(d.name)) {                  // AC-3 over a := signal: createOptimistic(() => truth()) over createSignal(v)
               const [truth, set] = createSignal(init); const [get, setGuess] = createOptimistic(() => truth());
-              scope.vars.set(d.name, { k: "sig", get, set: set as any, setGuess: setGuess as any, question: false, optimistic: true });
+              scope.vars.set(d.name, { k: "sig", get, set: set as any, setGuess: setGuess as any, question: false, optimistic: true, truth });
             }
             else { const [get, set] = createSignal(init); scope.vars.set(d.name, { k: "sig", get, set: set as any, question: false, optimistic: false }); }
           }
@@ -459,7 +459,7 @@ export class Oracle {
           case "const": return b.value;
           case "sig": case "memo": case "store": {
             if (!this.imperative) return b.get();
-            try { return b.get(); } catch (e) { if (e instanceof NotReadyError) return PENDING_MARK; throw e; }   // H-10: an apply block or handler reads σ; R-f-7: a snapshot of an error throws it
+            try { return b.k !== "memo" && b.truth && env?.get("\0writing") === b ? b.truth() : b.get(); } catch (e) { if (e instanceof NotReadyError) return PENDING_MARK; throw e; }   // H-10: an apply block or handler reads σ; R-f-7: a snapshot of an error throws it
           }
           case "fn": { const f = b.decl, home = b.home; return (...args: unknown[]) => { const en = new Map<string, unknown>(); f.params.forEach((p, i) => en.set(p.name, args[i])); return this.ev(f.tail, home, en); }; }
           case "action": return b.run;
@@ -547,7 +547,8 @@ export class Oracle {
       case "affects": { const b = scope.lookup(s.name); if (!b || !("get" in b)) throw new Error("INVALID_AFFECTS_TARGET"); affects((b.k === "store" ? b.get() : b.get) as any); return; }   // a store binding's get wraps the store: Solid takes the store (#50)
       case "optimistic": case "write": {
         const b = s.target.ctx ? this.provision(s.target.name, scope) : scope.lookup(s.target.name);
-        const v = untrack(() => this.ev(s.e, scope, env));          // W-6: a function value is Solid's updater form — the setters take it as is
+        const rhs = s.k === "write" && !s.target.ctx && b && "truth" in b && b.truth ? new Map(env).set("\0writing", b) : env;
+        const v = untrack(() => this.ev(s.e, scope, rhs));          // W-6: a function value is Solid's updater form — the setters take it as is
         if (!b) throw new Error(`unbound ${s.target.name}`);
         if (b.k === "sig") { if (s.target.path.length) throw new Unsupported("path write to a signal"); (s.k === "optimistic" ? (b.setGuess ?? b.set) : b.set)(v); return; }
         if (b.k === "store") {

@@ -85,6 +85,8 @@ struct Ctx {
     is_async: bool,
     tail: bool,
     self_: Option<String>,
+    /// Plain RHS self-reads use the writable source's committed snapshot (ST-2a).
+    writing: Option<String>,
     effect: bool,
     dynamic: bool,
     /// AC-1i (#126): the answers the action body holds, once its body is entered
@@ -1614,7 +1616,7 @@ impl<'p> Gen<'p> {
                         arrow_block(ps, b, is_async)
                     }
                     None => {
-                        let b = self.expr(body, inner, &Ctx { imp: ctx.imp, dynamic: ctx.dynamic, effect: ctx.effect, ..Ctx::default() })?;
+                        let b = self.expr(body, inner, &Ctx { imp: ctx.imp, dynamic: ctx.dynamic, effect: ctx.effect, writing: ctx.writing.clone(), ..Ctx::default() })?;
                         E::Arrow { params: ps, body: Body::Expr(Box::new(b)), is_async: false }
                     }
                 }
@@ -1653,7 +1655,7 @@ impl<'p> Gen<'p> {
                 return Ok(if name == "log" {
                     dot(id("__B"), "log")
                 } else if ctx.imp {
-                    rtc("dget", vec![str(name)])
+                    rtc("dget", if ctx.writing.as_deref() == Some(name) { vec![str(name), E::Bool(false), E::Bool(true)] } else { vec![str(name)] })
                 } else {
                     rtc("dget", vec![str(name), E::Bool(true)])
                 });
@@ -1664,7 +1666,17 @@ impl<'p> Gen<'p> {
             return fail(format!("unbound {name}"));
         };
         match b.kind {
-            Kind::Acc | Kind::Src => Ok(if ctx.imp { rtc("snapshot", vec![id(b.js)]) } else { call(id(b.js), vec![]) }),
+            Kind::Acc | Kind::Src if ctx.imp => {
+                // Never store a row from the optimistic view back into its own truth.
+                let mut get = id(b.js);
+                if ctx.writing.as_deref() == Some(name) {
+                    if let Some(w) = b.w {
+                        get = bin("??", dot(id(w), "truth"), get);
+                    }
+                }
+                Ok(rtc("snapshot", vec![get]))
+            }
+            Kind::Acc | Kind::Src => Ok(call(id(b.js), vec![])),
             // a component value is the compiled component (MO-11c)
             _ => Ok(id(b.js)),
         }
@@ -1764,7 +1776,8 @@ impl<'p> Gen<'p> {
                     }
                     let has_path = !keys.is_empty();
                     let keys = E::Arr(keys);
-                    let v = self.expr(e, env, &sub)?;
+                    let writing = (!optimistic && !target.is_ctx()).then(|| target.name.clone());
+                    let v = self.expr(e, env, &Ctx { writing, ..sub.clone() })?;
                     if ctx.dynamic && !target.is_ctx() && self.lookup(env, &target.name).is_none() {
                         out.push(sexpr(rtc("dset", vec![str(target.name.clone()), keys, v, E::Bool(optimistic)])));
                         continue;

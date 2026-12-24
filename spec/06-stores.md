@@ -33,6 +33,11 @@ AC-1…AC-5 (S-store-1…5, S-solid-8/9/15/20/26/32…35/37). Optimistic path wr
   `x.a.b := v` mutates in place and notifies `(x.a, b)`; readers of `x`
   alone are not notified. Several path writes in one imperative run are one
   change (W-3).
+  On the right of a plain write to `x`, an ordinary snapshot of `x`
+  reads its committed truth (W-4), even when a guess is showing. For
+  example, `rows := [...rows, row]` retains the writable rows under the
+  guess (S-guess-self-write). This does not change reads of other sources,
+  explicit `latest` reads (R-9), or the draft passed to an updater (W-6).
 - **ST-2b (Equation results).** A structured equation result is compared per
   path with its previous value (E-6): equal → cut, keep old identity;
   otherwise the root changed. With a key (ST-4) the result is reconciled

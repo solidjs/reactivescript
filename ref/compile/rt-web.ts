@@ -36,7 +36,7 @@ const sameInput = (a: unknown, b: unknown): boolean => {
 };
 export { flush };
 export type Acc = () => unknown;
-export type Writer = { set: (v: unknown) => void; path: (keys: (string | number)[], v: unknown) => void; guess: (v: unknown, keys?: (string | number)[]) => void };
+export type Writer = { truth?: Acc; set: (v: unknown) => void; path: (keys: (string | number)[], v: unknown) => void; guess: (v: unknown, keys?: (string | number)[]) => void };
 export type Entry = { get?: Acc; w?: Writer; value?: unknown };
 
 // ---------------------------------------------------------------- values
@@ -164,7 +164,7 @@ export function createApp(opts: { root: any; api?: Record<string, (...a: any[]) 
     // ---- the scenario harness's view of names (handler rows reach any live binding by name) ----
     reg(name: string, e: Entry) { let l = registry.get(name); if (!l) registry.set(name, (l = [])); l.push(e); const h = hoistedBy.get(name); if (h && e.get) { hoistedOf.set(e.get, h); hoistedBy.delete(name); } },
     lookup(name: string): Entry { const l = registry.get(name); if (!l?.length) throw new Error(`unbound ${name}`); for (let i = l.length - 1; i >= 0; i--) if (l[i].w) return l[i]; return l[l.length - 1]; },
-    dget(name: string, live = false) { const e = app.lookup(name); return e.get ? (live ? e.get() : app.snapshot(e.get)) : e.value; },   // live: inside a probe (R-12), the read itself
+    dget(name: string, live = false, writing = false) { const e = app.lookup(name); return e.get ? (live ? e.get() : app.snapshot(writing ? e.w?.truth ?? e.get : e.get)) : e.value; },   // live: inside a probe (R-12), the read itself
     dset(name: string, keys: (string | number)[], v: unknown, guess = false) { const w = app.lookup(name).w; if (!w) throw new Error(`W-1: write to non-source ${name}`); if (guess) w.guess(v, keys); else if (keys.length) w.path(keys, v); else w.set(v); },
 
     // ---- declarations ----
@@ -183,14 +183,14 @@ export function createApp(opts: { root: any; api?: Record<string, (...a: any[]) 
         if (guessed) {                                                    // createOptimisticStore(() => truth) over createStore(v)
           const [view, setView] = (createOptimisticStore as any)(() => get(), Array.isArray(init) ? [] : {});
           const acc = () => view; storeAccs.add(acc);
-          return [acc, { ...w, guess: guessInto(setView) }];
+          return [acc, { ...w, truth: get, guess: guessInto(setView) }];
         }
         return [get, w];
       }
       const [get, set] = createSignal(init);
       if (guessed) {                                                      // createOptimistic(() => truth()) over createSignal(v)
         const [view, setGuess] = createOptimistic(() => get());
-        return [view as Acc, { set: set as (v: unknown) => void, path: () => { throw new Error("a path write to an atomic source"); }, guess: setGuess as any }];
+        return [view as Acc, { truth: get as Acc, set: set as (v: unknown) => void, path: () => { throw new Error("a path write to an atomic source"); }, guess: setGuess as any }];
       }
       return [get, { set: set as (v: unknown) => void, path: () => { throw new Error("a path write to an atomic source"); }, guess: () => { throw new Error("a guess on a := source that the compiler did not mark as guessed"); } }];
     },
@@ -205,7 +205,7 @@ export function createApp(opts: { root: any; api?: Record<string, (...a: any[]) 
         const tacc = () => truth; storeAccs.add(tacc);
         const [view, setView] = (createOptimisticStore as any)(() => truth, seed(), key ? { key } : undefined);
         const get = () => view; storeAccs.add(get); truthOf.set(get, tacc);   // AC-4: `refresh x` re-asks the truth
-        return [get, { set: v => setTruth((d: any) => typeof v === "function" ? (v as (x: unknown) => unknown)(d) : v), path: pathWrite(setTruth), guess: guessInto(setView) }];
+        return [get, { truth: tacc, set: v => setTruth((d: any) => typeof v === "function" ? (v as (x: unknown) => unknown)(d) : v), path: pathWrite(setTruth), guess: guessInto(setView) }];
       }
       if (mode.optimistic && mode.structured) {                        // AC-3 path targets: createOptimisticStore(fn, seed) — the derive writes its draft; the setter guesses per key
         const [store, setStore] = (createOptimisticStore as any)(derive, seed(), key ? { key } : undefined);
@@ -222,7 +222,7 @@ export function createApp(opts: { root: any; api?: Record<string, (...a: any[]) 
         const [truth, setTruth] = createSignal(fn as any, opts as any);
         const [get, setGuess] = createOptimistic(() => truth());
         truthOf.set(get as Acc, truth as Acc);                            // AC-4: `refresh x` re-asks the truth, not the guess layer over it
-        return [get, { set: setTruth as any, path: () => { throw new Error("optimistic path writes are not lowered yet"); }, guess: setGuess as any }];
+        return [get, { truth: truth as Acc, set: setTruth as any, path: () => { throw new Error("optimistic path writes are not lowered yet"); }, guess: setGuess as any }];
       }
       if (mode.structured) {
         const [store, setStore] = (createStore as any)(async (draft: Record<string, unknown>) => { const r = fn(draft); const v = r instanceof Flight ? await r.first : await r; if (v && typeof v === "object") { for (const k of Object.keys(draft)) if (!(k in (v as object))) delete draft[k]; Object.assign(draft, v); } }, {});
