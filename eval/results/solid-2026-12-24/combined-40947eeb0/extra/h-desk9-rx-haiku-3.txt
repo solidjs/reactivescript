@@ -1,0 +1,5 @@
+h-desk9-rx-haiku-3: 2/20 seeds found a hole
+  seed 13 step 36: detail title: "retry#1 Login failson Safari onlyassign to guestrenamecloseg", server "Bravo"
+    filter closed ; fail fetchIssues:open ; land fetchIssues:closed ; row-assign 0 ; filter open ; land assign:2,guest ; land fetchIssues:open ; select #3 ; row-close 1 ; land fetchLabels:3 ; fail fetchIssue:3 ; land fetchComments:3 ; fail closeIssue:3 ; land fetchIssues:open ; select #3 ; select #1 ; select #1 ; land fetchLabels:1 ; land fetchComments:1 ; land fetchIssue:1 ; add-label bug ; land 
+  seed 15 step 31: detail title: "retry#2 Old buglong goneassign to annrenameclosepostold remo", server "Delta"
+    land fetchIssues:open ; row-assign 0 ; focus ; land assign:1,guest ; fail fetchIssues:open ; tab help ; tab issues ; land fetchIssues:open ; focus ; filter closed ; land fetchIssues:closed ; select #2 ; land fetchLabels:2 ; row-assign 0 ; select #2 ; select #2 ; land assign:2,guest ; user guest ; land fetchIssues:closed ; land fetchComments:2 ; land fetchIssue:2 ; land search:Old bug ; user an

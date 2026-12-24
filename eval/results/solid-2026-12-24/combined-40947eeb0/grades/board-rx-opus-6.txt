@@ -1,0 +1,12 @@
+== hidden
+✗ the new-card input starts empty when the board opens again
+44/45 passed
+== overlap
+26/26 passed
+== fuzz
+board-rx-opus-6: 0/20 seeds found a hole
+== limit
+3/3 passed
+== fuzz limit
+board-rx-opus-6: 0/20 seeds found a hole
+  (the server's Doing limit declined 6 move(s))

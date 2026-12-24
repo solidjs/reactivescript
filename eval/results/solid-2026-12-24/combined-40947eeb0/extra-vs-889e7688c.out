@@ -1,0 +1,58 @@
+g-board-rx-haiku-1 before 2 now 1
+    same ('fuzz', 15) 17 heading: head-doing counts 0, the column shows 1 cards
+g-board-rx-haiku-2 before 1 now 1
+    same ('limit', 12) 24 detail column: #3 shows in Done, the detail says "#3 Review PRReview PRin Doingrenamearchiveloading checklist"
+g-board-rx-haiku-3 before 0 now 0
+g-board-rx-haiku-4 before 0 now 0
+g-board-rx-haiku-5 before 40 now 40
+g-board-rx-haiku-6 before 0 now 0
+g-board-rx-opus-1 before 2 now 1
+    same ('fuzz', 10) 35 count: card "#2 Alpha · 1/3", progress "1/2 done"
+g-board-rx-opus-2 before 0 now 0
+g-board-rx-opus-3 before 0 now 1
+    NEW  ('limit', 15) 44 page error: Cannot read properties of undefined (reading 'T')
+g-board-rx-opus-4 before 4 now 4
+    same ('fuzz', 11) 22 count: card "#5 Kickoff · 3/3", progress "0/0 done"
+    same ('fuzz', 13) 18 two views: card "#4 Deploy · 0/1", detail "#4 can't be shown until every column has loaded"
+    same ('limit', 5) 43 two views: card "#4 Bravo · 0/1", detail "#4 can't be shown until every column has loaded"
+    same ('limit', 8) 34 count: card "#2 Fix login · 1/3", progress "1/1 done"
+g-board-rx-opus-5 before 0 now 0
+g-board-rx-opus-6 before 3 now 5
+    NEW  ('fuzz', 7) 10 detail column: #1 shows in To do, the detail says "#1 Write specin To dorename archiveloading checklist#1 undefinedin Donerename a
+    same ('fuzz', 12) 18 two views: card "#2 Fix login · 1/3", detail "#2 in renamearchiveloading checklist"
+    NEW  ('fuzz', 15) 21 detail column: #4 shows in Doing, the detail says "#4 Bravoin Doingrename archiveloading checklist#4 undefinedin Donerename archiv
+    same ('limit', 4) 25 detail column: #1 shows in To do, the detail says "#1 Write specin To dorename archiveloading checklist#1 undefinedin Donerename a
+    NEW  ('limit', 17) 14 two views: card "#1 Write spec · 0/2", detail "#1 in renamearchiveloading checklist"
+g-desk9-rx-haiku-1 before 0 now 0
+g-desk9-rx-haiku-2 before 0 now 0
+g-desk9-rx-haiku-3 before 0 now 0
+g-desk9-rx-haiku-4 before 0 now 0
+g-desk9-rx-haiku-5 before 0 now 0
+g-desk9-rx-haiku-6 before 0 now 0
+g-desk9-rx-opus-1 before 0 now 1
+    NEW  ('fuzz', 8) 39 row title: #1 shows "Login fails", server "Delta"
+g-desk9-rx-opus-2 before 3 now 0
+g-desk9-rx-opus-3 before 0 now 0
+g-desk9-rx-opus-4 before 2 now 2
+    same ('fuzz', 3) 40 at rest: labels: #4 shows [docs], server [docs,ui]
+    same ('fuzz', 18) 40 at rest: detail: "#4 Alphafooter says 2019saving filescrash reportsretry assig", server "#4 Delta"
+g-desk9-rx-opus-5 before 4 now 1
+    NEW  ('fuzz', 7) 11 count: tab Issues (1), 0 open rows shown
+g-desk9-rx-opus-6 before 0 now 0
+h-board-rx-haiku-1 before 0 now 0
+h-board-rx-haiku-2 before 1 now 0
+h-board-rx-haiku-3 before 0 now 0
+h-board-rx-haiku-4 before 0 now 0
+h-board-rx-haiku-5 before 27 now 28
+h-board-rx-haiku-6 before 4 now 3
+    same ('fuzz', 15) 9 count: card "#3 Review PR · 2/2", progress "0/1 done"
+    same ('limit', 5) 40 detail column: #5 shows in Done, the detail says "#5 Review PRin Doingrenamearchiveloading checklistadd item"
+    same ('limit', 15) 30 count: card "#5 Kickoff · 3/3", progress "3/4 done"
+h-desk9-rx-haiku-1 before 0 now 0
+h-desk9-rx-haiku-2 before 0 now 0
+h-desk9-rx-haiku-3 before 2 now 2
+    same ('fuzz', 13) 36 detail title: "retry#1 Login failson Safari onlyassign to guestrenamecloseg", server "Bravo"
+    same ('fuzz', 15) 31 detail title: "retry#2 Old buglong goneassign to annrenameclosepostold remo", server "Delta"
+h-desk9-rx-haiku-4 before 1 now 0
+h-desk9-rx-haiku-5 before 0 now 0
+h-desk9-rx-haiku-6 before 0 now 0

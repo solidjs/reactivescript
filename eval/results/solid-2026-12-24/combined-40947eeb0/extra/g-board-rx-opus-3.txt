@@ -1,0 +1,6 @@
+g-board-rx-opus-3: 0/20 seeds found a hole
+== limit
+g-board-rx-opus-3: 1/20 seeds found a hole
+  (the server's Doing limit declined 3 move(s))
+  seed 15 step 44: page error: Cannot read properties of undefined (reading 'T')
+    add Bravo 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; tab archive ; land fetchCards:doing ; land fetchArchived: ; land fetchCards:done ; land fetchCards:todo ; other: #2 into Doing ; tab board ; add Bravo 2 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; land fetchCards:done ; land fetchCards:todo ; land fetchCards:doing ; left #2 ; left #5 ; left #3 ; select #2 ; r

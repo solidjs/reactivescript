@@ -1,0 +1,6 @@
+g-board-rx-haiku-1: 1/20 seeds found a hole
+  seed 15 step 17: heading: head-doing counts 0, the column shows 1 cards
+    land fetchCards:doing ; select #4 ; left #3 ; land fetchCards:done ; fail moveCard:3,todo,0 ; land fetchCards:todo ; rename Bravo ; fail fetchCards:doing ; select #5 ; land renameCard:4,Bravo ; add Alpha 1 ; add Alpha 2 ; land fetchChecklist:4 ; add Bravo 3 ; select #5 ; land fetchCards:done ; right #4
+== limit
+g-board-rx-haiku-1: 0/20 seeds found a hole
+  (the server's Doing limit declined 8 move(s))
