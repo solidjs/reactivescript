@@ -4794,7 +4794,8 @@ impl<'a> Checker<'a> {
         }
         false
     }
-    /// R-8: some region around `r` that is `kind` has a reader of `s` in it.
+    /// R-8: some region around `r` that is `kind` has a reader of `s` in it. A reader inside a nested region of the
+    /// same kind doesn't count: that one takes the wait (or the failure), so the outer content stays on screen.
     fn region_reads(&self, r: RId, s: SId, kind: impl Fn(&Region) -> bool) -> bool {
         self.region_reads_in(r, s, kind, true)
     }
@@ -4805,7 +4806,7 @@ impl<'a> Checker<'a> {
         while let Some(c) = cur {
             if kind(&self.regions[c]) {
                 for rd in &self.readers {
-                    if self.inside(rd.region, c) && self.depends_in(rd.e, rd.env, s, &mut HashSet::new(), probes) {
+                    if self.nearest(rd.region, &kind) == Some(c) && self.depends_in(rd.e, rd.env, s, &mut HashSet::new(), probes) {
                         return true;
                     }
                 }
@@ -4816,6 +4817,17 @@ impl<'a> Checker<'a> {
             cur = self.regions[c].parent;
         }
         false
+    }
+    /// The innermost region around `r` (itself included) that is `kind`.
+    fn nearest(&self, r: RId, kind: impl Fn(&Region) -> bool) -> Option<RId> {
+        let mut cur = Some(r);
+        while let Some(c) = cur {
+            if kind(&self.regions[c]) {
+                return Some(c);
+            }
+            cur = self.regions[c].parent;
+        }
+        None
     }
     fn inside(&self, r: RId, anc: RId) -> bool {
         let mut cur = Some(r);
@@ -5829,6 +5841,38 @@ export default component App() {
         // which the click never reads (and has a first paint); `in` sits in detail's region, `off` and the first form
         // are disabled on it
         assert_eq!(got, vec![27, 32], "{:?}", codes(src, false));
+    }
+
+    /// 06 AC-3a, 04 R-8: a `loading` nested in the one around the element takes the wait, so the outer one doesn't cover.
+    #[test]
+    fn guess_while_loading_nested_region() {
+        let src = r#"export default component App() {
+  source sel := 1
+  source items = await fetch("items:" + sel)
+  source note := ""
+  action add(t: string) {
+    try {
+      guess items := xs => [...xs, t]
+      await fetch("add:" + sel + "," + t)
+      refresh items
+    } catch (e) {
+      note := e.message
+    }
+  }
+  <button onClick={() => { sel := sel + 1 }}>next</button>
+  errored fallback(e) { <p>failed</p> } {
+    loading fallback { <p>loading</p> } {
+      loading on(sel) fallback { <p>loading items</p> } {
+        <p>{items.length}</p>
+        <button onClick={() => { add("in") }}>in</button>
+      }
+      <button onClick={() => { add("between") }}>between</button>
+    }
+  }
+}
+"#;
+        let got: Vec<i64> = codes(src, false).iter().filter(|(_, c)| c == "GUESS_WHILE_LOADING").map(|(l, _)| *l).collect();
+        assert_eq!(got, vec![21], "{:?}", codes(src, false));
     }
 
     /// 06 AC-3a, first load: a guess on a value whose own `await` has no first paint, from an element not covered,

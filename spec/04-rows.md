@@ -114,7 +114,10 @@ and where they may not go.
     element is not there, or not enabled, while `x` has no value, a new
     question out, or an error, so the handler never runs then: the element's
     attributes are the handler's compute half, with the same separated
-    inputs an effect has (EF-1). For the failure half, "reads `x`" means
+    inputs an effect has (EF-1). A region covers only what it takes itself: a
+    reader in a `loading` nested in it is that inner region's, and so for
+    `errored`, so an element between the two stays on screen while `x`
+    waits and is not covered (the inner region takes the wait, H-5). For the failure half, "reads `x`" means
     its value (ruled 2026-11-13): `pending? x` of a failed `x` is `false`
     and takes no failure, so an `errored` region whose content reads `x`
     only under `pending?` never shows its fallback, and a

@@ -391,9 +391,11 @@ class Checker {
     };
     const asksAbout = (t: Sym, inputs: Sym[]) => !!t.expr && !!t.env && inputs.some(i => i !== t && !(i.expr && i.env && depends(i.expr, i.env, t, new Set())) && depends(t.expr!, t.env!, i, new Set()));
     const inside = (r: Region | null, anc: Region) => { for (let c = r; c; c = c.parent) if (c === anc) return true; return false; };
+    // the innermost `loading` region around `r`: it takes the wait, so one further out keeps its content on screen
+    const loadingOf = (r: Region | null) => { for (let c = r; c; c = c.parent) if (c.provides.has(HOLD)) return c; return null; };
     const heldBy = (r: Region, t: Sym) => {
       for (let c: Region | null = r; c; c = c.parent) {
-        if (c.provides.has(HOLD) && this.readers.some(rd => inside(rd.region, c!) && depends(rd.e, rd.env, t, new Set()))) return true;
+        if (c.provides.has(HOLD) && this.readers.some(rd => loadingOf(rd.region) === c && depends(rd.e, rd.env, t, new Set()))) return true;
         if (c.isComponentRoot) break;
       }
       return false;
