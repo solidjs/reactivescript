@@ -9,9 +9,9 @@ a value inside the store: a write of that field, or of the whole store, puts a n
 what it had. To record what was selected at that moment, save a copy: `[...selected]`.
 
 The cases with a source loaded by a question (ST-5) record what happens today and are not a promise: how such a
-source is stored is an implementation detail (ST-2a). Today the compiled app keeps it in a store when something writes,
-guesses or probes it by path, and then a saved answer follows a refresh; otherwise in a signal, and a saved answer
-keeps what it was when read.
+source is stored is an implementation detail (ST-2a). Today a saved answer keeps what it was when read, whether or not
+something writes the source by path (#157), except a keyed source written by path: its answer is reconciled by key
+into the same list (ST-4a), so a saved one follows it.
 
 ## Program
 
@@ -154,7 +154,7 @@ export default component App() {
 | 2 | handler `put()` | `1,2/1,2` |
 | 3 | resolve "h" 1 | `5/5` |
 
-## Variant: a source with a question is a signal: a saved answer stays
+## Variant: a source with a question: a saved answer stays
 
 ```rx
 export default component App() {
@@ -177,9 +177,9 @@ export default component App() {
 | 3 | handler `again()` | `a/a` |
 | 4 | resolve "l" ["c"] | `a/c` |
 
-## Variant: a source with a question written by path is a store: a saved answer follows it
+## Variant: written by path, a saved answer still stays (#157)
 
-No handler calls `edit`; its path write alone makes `rows` a store in the compiled app (`createStore(fn)`).
+No handler calls `edit`; its path write makes `rows` a store in the compiled app, which holds the answer one level down, so a refresh replaces it as it does without the write.
 
 ```rx
 export default component App() {
@@ -201,9 +201,9 @@ export default component App() {
 | 1 | resolve "l" ["a"] | `-/a` |
 | 2 | handler `keep(rows)` | `a/a` |
 | 3 | handler `again()` | `a/a` |
-| 4 | resolve "l" ["c"] | `c/c` |
+| 4 | resolve "l" ["c"] | `a/c` |
 
-## Variant: guessed by path, also a store
+## Variant: guessed by path, also stays
 
 ```rx
 export default component App() {
@@ -225,9 +225,9 @@ export default component App() {
 | 1 | resolve "l" ["a"] | `-/a` |
 | 2 | handler `keep(rows)` | `a/a` |
 | 3 | handler `again()` | `a/a` |
-| 4 | resolve "l" ["c"] | `c/c` |
+| 4 | resolve "l" ["c"] | `a/c` |
 
-## Variant: guessed whole, still a signal
+## Variant: guessed whole, stays
 
 ```rx
 export default component App() {
@@ -250,3 +250,27 @@ export default component App() {
 | 2 | handler `keep(rows)` | `a/a` |
 | 3 | handler `again()` | `a/a` |
 | 4 | resolve "l" ["c"] | `a/c` |
+
+## Variant: keyed and written by path, a saved answer follows (today)
+
+```rx
+export default component App() {
+  source rows key id = await fetch("l")
+  source saved := []
+  action keep(r: { id: number }[]) { saved := [{ r: r }] }
+  action again() { refresh rows }
+  action edit() { rows[0].id := 9 }
+  shown = saved.length > 0 ? saved[0].r.map(x => x.id).join(",") : "-"
+  errored fallback(e) { <p>err</p> } {
+    loading fallback { <p>…</p> } { <p>{shown}/{rows.map(x => x.id).join(",")}</p> }
+  }
+}
+```
+
+| instant | action | frame |
+| ------- | ------ | ----- |
+| 0 | mount | `…` |
+| 1 | resolve "l" [{"id":1}] | `-/1` |
+| 2 | handler `keep(rows)` | `1/1` |
+| 3 | handler `again()` | `1/1` |
+| 4 | resolve "l" [{"id":2},{"id":3}] | `2,3/2,3` |
