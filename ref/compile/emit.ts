@@ -15,12 +15,13 @@ import type { Shape } from "../src/parse.ts";
 export class CompileError extends Error { name = "CompileError"; }
 type FnDecl = Extract<Decl, { k: "fn" }>;
 type Kind = "acc" | "src" | "val" | "fn" | "ifn" | "jfn" | "act" | "comp";
-type Bind = { kind: Kind; js: string; w?: string; fn?: FnDecl; prev?: string; client?: boolean; refs?: boolean[]; shape?: Shape; inst?: string };   // MO-10: jfn, a declared JS primitive (refs, shape); inst: an instance's raw result   // client: `client` JS (12 SF-5b)
+type Bind = { kind: Kind; js: string; w?: string; fn?: FnDecl; prev?: string; client?: boolean; refs?: boolean[]; shape?: Shape; inst?: string; used?: boolean };   // used: the code written so far names it   // MO-10: jfn, a declared JS primitive (refs, shape); inst: an instance's raw result   // client: `client` JS (12 SF-5b)
 
 class Env {
   vars = new Map<string, Bind>(); parent: Env | null;
   constructor(parent: Env | null) { this.parent = parent; }
-  lookup(n: string): Bind | undefined { return this.vars.get(n) ?? this.parent?.lookup(n); }
+  /** What a name written in this scope is bound to: every reference is written from it, so it is what the code uses. */
+  lookup(n: string): Bind | undefined { const b = this.vars.get(n) ?? this.parent?.lookup(n); if (b) b.used = true; return b; }
   /** The declaring frame of `n` (for companion `pre` memos). */
   frame(n: string): Env | undefined { return this.vars.has(n) ? this : this.parent?.frame(n); }
 }
@@ -105,16 +106,12 @@ class Gen {
   top: string[] = [];                                   // module-level code: hoisted server functions and the module's error classes
   serverNames = new Map<string, string>();              // a module-level server fn → its hoisted function
   private modDecls: Decl[] = [];
+  private serverUses = new Set<string>();               // the JS imports the module's server functions name
   private sfSeq = 0;
   /** Begin a module: what a hoisted server function may name at module level (SF-3: imports, error classes, server fns). */
   beginModule(path: string, decls: Decl[]) {
-    this.file = path; this.top = []; this.modDecls = decls; this.serverNames = new Map();
+    this.file = path; this.top = []; this.modDecls = decls; this.serverNames = new Map(); this.serverUses = new Set();
     for (const d of decls) if (d.k === "server" || (d.k === "eq" && unwrapServer(d.e))) this.serverNames.set(d.name, `sf$${d.name}`);
-    // a package's JS (\`@solidjs/web/server-functions\`): a real import at module level, where a hoisted server fn's wrappers are
-    for (const d of decls) if (d.k === "import" && !d.resolved && !d.from.startsWith(".")) {
-      const names = d.names.filter(n => this.realImport(d.from, n.name) && !this.jsType(d, n.name));
-      if (names.length) this.top.push(`import { ${names.map(n => `${n.name} as w$${n.alias}`).join(", ")} } from ${J(d.from)};`);
-    }
   }
   /** A name a JS import binds to the module's own export (MO-8): every name a package's import names, whatever it is
    *  called (#74). Only the scenario prelude's (`./prelude`) built-ins and `log` are the language's (`__B`, CP-4b); here
@@ -122,6 +119,28 @@ class Gen {
   private realImport(from: string, name: string): boolean { return !from.startsWith(".") && !(from.endsWith("/prelude") && (BUILTINS.has(name) || name === "log")); }
   /** MO-8d: a name the import's `.d.rx` declares `export type` binds no value (#78). */
   private jsType(d: Extract<Decl, { k: "import" }>, name: string): boolean { return !!d.declared && !!this.mods?.set.declarations?.get(d.declared)?.some(y => y.kind === "type" && y.name === name); }
+  /** The module's JS imports, once its code is written and what it names is known (\`env\`: its own frame). A package's JS
+   *  (\`@solidjs/web/server-functions\`) is a real import at module level, where a hoisted server fn's wrappers are. */
+  private jsImports(decls: Decl[], env: Env) {
+    const out: string[] = [];
+    for (const d of decls) if (d.k === "import" && !d.resolved && !d.from.startsWith(".")) {
+      const names = d.names.filter(n => this.realImport(d.from, n.name) && !this.jsType(d, n.name) && (this.serverUses.has(n.alias) || !this.offPage(d, n, env)));
+      if (names.length) out.push(`import { ${names.map(n => `${n.name} as w$${n.alias}`).join(", ")} } from ${J(d.from)};`);
+    }
+    this.top.unshift(...out);
+  }
+  /** SF-5a: an import the page's code names nowhere, and that is \`server\` JS, named by a server function, or a declared error
+   *  class. The page's setup does not bind it, so Solid's directive pass, which drops an import once only the server
+   *  functions it took out used it, can drop it; one they do not name either is not imported, as that pass would keep it. An
+   *  error class goes only where the module is the server's: another module may be imported for what it does as it loads. */
+  private offPage(d: Extract<Decl, { k: "import" }>, { name, alias }: { name: string; alias: string }, env: Env): boolean {
+    return !env.vars.get(alias)?.used && (d.side === "server" || d.declaredSide?.[name] === "server" || this.serverUses.has(alias) || !!d.declaredErrors?.includes(name) && this.serverModule(d.from));
+  }
+  /** Whether the module `from` is imported for the server: marked, by an import or its `.d.rx`, or named by a server function. */
+  private serverModule(from: string): boolean {
+    return this.modDecls.some(d => d.k === "import" && !d.resolved && d.from === from
+      && (d.side === "server" || Object.values(d.declaredSide ?? {}).includes("server") || d.names.some(n => this.serverUses.has(n.alias))));
+  }
   /** 12 SF-7a: a server fn as Solid's \`"use server"\` function at module level — it may name only its parameters, its locals
    *  and module-level bindings, which SF-3 makes always possible: every name a body may use is a module-level import, error
    *  class or server fn, bound here from the calling app. Solid's \`transformDirectives\` then extracts it (server build) or
@@ -134,6 +153,7 @@ class Gen {
       if (x.k === "call" && x.f.k === "id") {
         const imp = this.modDecls.find(d => d.k === "import" && !d.resolved && d.names.some(n => n.alias === (x.f as { name: string }).name && this.realImport(d.from, n.name)));
         if (!imp) throw new CompileError(`${name}: a server fn's wrapper is a package's function (here, ${x.f.name})`);
+        this.serverUses.add(x.f.name);
         return `w$${x.f.name}(${x.args.map(a => unwrapServer(a) ? chain(a) : a.k === "lit" ? J(a.v) : (() => { throw new CompileError(`${name}: a wrapper's other arguments are literals`); })()).join(", ")})`;
       }
       throw new CompileError(`${name}: not a wrapped server fn`);
@@ -158,6 +178,7 @@ class Gen {
     }
     for (const x of this.modDecls) if (x.k === "fn" && env.vars.get(x.name)?.fn === x) pre.push(this.fn(x, env, 0));   // declared again inside: the body is extracted with it (found by S-app-notes)
     const body = this.stmts(d.body, this.params(env, d.params), { imp: true, gen: true, held: new Set() }, 2);   // a server function is no action: it holds no answers (AC-1i)
+    for (const x of this.modDecls) if (x.k === "import" && !x.resolved) for (const { alias } of x.names) if (env.vars.get(alias)?.used) this.serverUses.add(alias);
     const fn = `async function ${f}(...__a) {\n  "use server";\n  const __rt = globalThis.__rx_app; const __B = __rt.B;\n  ${pre.join("\n  ")}\n  return __rt.serverCall(${J(d.name)}, function* (${d.params.map(mg).join(", ")}) {\n${body}\n  }, __a);\n}`;
     if (expression) return fn;
     this.top.push(fn);
@@ -263,12 +284,14 @@ class Gen {
       if (d.k === "eq" && unwrapServer(d.e)) { env.vars.set(d.name, { kind: "val", js: mg(d.name) }); continue; }   // SF-1d: a server fn, not an accessor
       if (d.k === "eq") { const jf = d.e.k === "call" && d.e.f.k === "id" ? env.lookup(d.e.f.name) : undefined; if (jf?.kind === "jfn" && jf.shape === "comp") { env.vars.set(d.name, { kind: "comp", js: cm(d.name), inst: cm(d.name), shape: "comp" }); continue; } env.vars.set(d.name, { kind: "acc", js: mg(d.name), w: this.guessedEq(d) ? `w$${d.name}` : undefined, prev: this.u.prevOf.has(d.name) ? `p$${d.name}` : undefined, ...(jf?.kind === "jfn" ? { inst: `r$${d.name}`, shape: jf.shape } : {}) }); }
     }
+    const bound = new Map<string, () => boolean>();   // a real import's binding here → whether the page has no use for it, asked once its code is written
     for (const d of decls) if (d.k === "import" && !d.resolved) for (const { name, alias } of d.names) {
       if (this.jsType(d, name)) continue;
       const v = this.realImport(d.from, name) ? `w$${alias}` : name === "log" ? "__B.log" : d.declaredErrors?.includes(name) ? `__rt.jsError(${J(name)})` : BUILTINS.has(name) ? `__B.${name}` : d.from.endsWith("/api") ? `__rt.api(${J(name)})` : isPrims(d.from) ? `__rt.prim(${J(name)})` : null;   // MO-10: the prelude's Solid primitives
       if (!v) throw new CompileError(`${name} from "${d.from}" is not in the scenario prelude`);
-      const js = env.lookup(alias)?.kind === "comp" ? cm(alias) : mg(alias);
-      out.push(`${pad}const ${js} = ${v};\n${pad}__rt.reg(${J(alias)}, { value: ${js} });`);
+      const js = env.vars.get(alias)?.kind === "comp" ? cm(alias) : mg(alias);
+      const line = `${pad}const ${js} = ${v};\n${pad}__rt.reg(${J(alias)}, { value: ${js} });`; out.push(line);
+      if (this.realImport(d.from, name)) bound.set(line, () => this.offPage(d, { name, alias }, env));
     }
     for (const d of decls) if (d.k === "error") {
       const inner = this.params(env, d.params); const make = `__rt.errorClass(${J(d.name)}, ${J(d.params)}, (${d.params.map(mg).join(", ")}) => ${d.msg ? this.expr(d.msg, inner, { imp: false }) : J(d.name)})`;
@@ -304,7 +327,8 @@ class Gen {
     }
     if (!exportsTail) out.push(...this.hoistAll(viewReaders(view), env, pad));
     out.push(exportsTail ? `${pad}return ${exportsTail};` : `${pad}return ${this.markup(view, env, ind)};`);
-    return out.join("\n");
+    if (bound.size) this.jsImports(decls, env);
+    return out.filter(l => !bound.get(l)?.()).join("\n");
   }
   private params(env: Env, ps: string[]) { const e = new Env(env); for (const p of ps) e.vars.set(p, { kind: "val", js: mg(p) }); return e; }
 

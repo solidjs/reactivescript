@@ -4,7 +4,7 @@
 //! `const`. Names are mangled (`v$x` the value or accessor, `w$x` a source's writer, `p$x` a companion `pre` memo). The
 //! module is a tree (`js.rs`), never text (CP-3).
 
-use crate::ast::{Decl, Expr, ExprKind, Lit, Markup, MarkupKind, PathSeg, Program, Stmt, StmtKind};
+use crate::ast::{Decl, Expr, ExprKind, ImportName, Lit, Markup, MarkupKind, PathSeg, Program, Side, Stmt, StmtKind};
 use crate::awaits::{inner_catches, is_handler, non_tail_awaits, view_readers};
 use crate::check::{children, unwrap_server, Node};
 use crate::js::*;
@@ -64,9 +64,11 @@ struct Bind {
     /// MO-10: a primitive's result (Jfn), or an instance's (with `inst`, the name of its raw result)
     shape: Option<FShape>,
     inst: Option<String>,
+    /// the code written so far names it
+    used: std::cell::Cell<bool>,
 }
 fn bind(kind: Kind, js: impl Into<String>) -> Bind {
-    Bind { kind, js: js.into(), w: None, f: None, prev: None, client: false, shape: None, inst: None }
+    Bind { kind, js: js.into(), w: None, f: None, prev: None, client: false, shape: None, inst: None, used: Default::default() }
 }
 fn val(js: impl Into<String>) -> Bind {
     bind(Kind::Val, js)
@@ -314,6 +316,8 @@ struct Gen<'p> {
     /// a module-level server fn → its hoisted function
     server_names: IndexMap<String, String>,
     mod_decls: &'p [Decl],
+    /// the JS imports the module's server functions name
+    server_uses: HashSet<String>,
     sf_seq: usize,
     /// CSS-2: the scope class of the view being emitted
     style_hash: Option<String>,
@@ -359,6 +363,7 @@ impl<'p> Gen<'p> {
             top_fns: HashSet::new(),
             server_names: IndexMap::new(),
             mod_decls: &[],
+            server_uses: HashSet::new(),
             sf_seq: 0,
             style_hash: None,
             hoisted: HashMap::new(),
@@ -376,15 +381,21 @@ impl<'p> Gen<'p> {
     fn set(&mut self, env: Env, n: &str, b: Bind) {
         self.frames[env].vars.insert(n.to_string(), b);
     }
+    /// What a name written in this scope is bound to: every reference is written from it, so it is what the code uses.
     fn lookup(&self, env: Env, n: &str) -> Option<Bind> {
         let mut e = Some(env);
         while let Some(i) = e {
             if let Some(b) = self.frames[i].vars.get(n) {
+                b.used.set(true);
                 return Some(b.clone());
             }
             e = self.frames[i].parent;
         }
         None
+    }
+    /// Whether the code written so far names a binding of this frame.
+    fn used(&self, env: Env, n: &str) -> bool {
+        self.frames[env].vars.get(n).is_some_and(|b| b.used.get())
     }
     fn params(&mut self, env: Env, ps: &[String]) -> Env {
         let e = self.new_env(Some(env));
@@ -417,6 +428,7 @@ impl<'p> Gen<'p> {
         self.top = vec![];
         self.top_fns = HashSet::new();
         self.mod_decls = decls;
+        self.server_uses = HashSet::new();
         self.server_names = IndexMap::new();
         for d in decls {
             match d {
@@ -429,15 +441,43 @@ impl<'p> Gen<'p> {
                 _ => {}
             }
         }
-        // a package's JS (`@solidjs/web/server-functions`): a real import at module level, where a hoisted server fn's wrappers are
+    }
+    /// The module's JS imports, once its code is written and what it names is known (`env`: its own frame). A package's JS
+    /// (`@solidjs/web/server-functions`) is a real import at module level, where a hoisted server fn's wrappers are.
+    fn js_imports(&mut self, decls: &[Decl], env: Env) {
+        let mut out = vec![];
         for d in decls {
             if let Decl::Import { resolved: None, from, names, declared, .. } = d {
-                let ns: Vec<(String, String)> = names.iter().filter(|n| self.real_import(from, &n.name) && !self.js_type(declared, &n.name)).map(|n| (n.name.clone(), format!("w${}", n.alias))).collect();
+                let imported = |n: &&ImportName| self.real_import(from, &n.name) && !self.js_type(declared, &n.name) && (self.server_uses.contains(&n.alias) || !self.off_page(d, n, env));
+                let ns: Vec<(String, String)> = names.iter().filter(imported).map(|n| (n.name.clone(), format!("w${}", n.alias))).collect();
                 if !ns.is_empty() {
-                    self.top.push(S::ImportNamed(ns, from.clone()));
+                    out.push(S::ImportNamed(ns, from.clone()));
                 }
             }
         }
+        self.top.splice(0..0, out);
+    }
+    /// SF-5a: an import the page's code names nowhere, and that is `server` JS, named by a server function, or a declared error
+    /// class. The page's setup does not bind it, so Solid's directive pass, which drops an import once only the server
+    /// functions it took out used it, can drop it; one they do not name either is not imported, as that pass would keep it.
+    /// An error class goes only where the module is the server's: another module may be imported for what it does as it loads.
+    fn off_page(&self, d: &Decl, n: &ImportName, env: Env) -> bool {
+        let Decl::Import { side, declared_side, declared_errors, from, .. } = d else { return false };
+        !self.used(env, &n.alias)
+            && (*side == Some(Side::Server)
+                || declared_side.as_ref().is_some_and(|ds| ds.iter().any(|(k, s)| *k == n.name && *s == Side::Server))
+                || self.server_uses.contains(&n.alias)
+                || declared_errors.as_ref().is_some_and(|e| e.contains(&n.name)) && self.server_module(from))
+    }
+    /// Whether the module `from` is imported for the server: marked, by an import or its `.d.rx`, or named by a server function.
+    fn server_module(&self, from: &str) -> bool {
+        self.mod_decls.iter().any(|d| {
+            let Decl::Import { resolved: None, from: f, side, declared_side, names, .. } = d else { return false };
+            f == from
+                && (*side == Some(Side::Server)
+                    || declared_side.as_ref().is_some_and(|ds| ds.iter().any(|(_, s)| *s == Side::Server))
+                    || names.iter().any(|n| self.server_uses.contains(&n.alias)))
+        })
     }
     /// SF-1d: a wrapped server fn — the wrapper calls kept around it at module level, where Solid's directive pass finds it.
     fn server_wrapped(&mut self, name: &str, e: &Expr) -> R<String> {
@@ -466,6 +506,7 @@ impl<'p> Gen<'p> {
                         return fail(format!("{name}: a wrapper's other arguments are literals"));
                     });
                 }
+                self.server_uses.insert(fname.clone());
                 Ok(call(id(format!("w${fname}")), out))
             }
             _ => fail(format!("{name}: not a wrapped server fn")),
@@ -537,6 +578,12 @@ impl<'p> Gen<'p> {
         let penv = self.params(env, params);
         // a server function is no action: it holds no answers (AC-1i)
         let body = self.stmts(body, penv, &Ctx { imp: true, gen: true, held: Some(Default::default()), ..Ctx::default() }, false)?;
+        for x in decls {
+            if let Decl::Import { resolved: None, names, .. } = x {
+                let used: Vec<String> = names.iter().filter(|n| self.used(env, &n.alias)).map(|n| n.alias.clone()).collect();
+                self.server_uses.extend(used);
+            }
+        }
         let mut fbody = vec![konst("__rt", dot(id("globalThis"), "__rx_app")), konst("__B", dot(id("__rt"), "B"))];
         fbody.extend(pre);
         fbody.push(S::Return(Some(rtc(
@@ -772,6 +819,7 @@ impl<'p> Gen<'p> {
                 _ => {}
             }
         }
+        let mut bound = vec![]; // each real import's binding: its statements here
         for d in decls {
             let Decl::Import { resolved: None, names, from, declared, declared_errors, .. } = d else { continue };
             let n0 = out.len();
@@ -796,10 +844,14 @@ impl<'p> Gen<'p> {
                 } else {
                     return fail(format!("{name} from \"{from}\" is not in the scenario prelude"));
                 };
-                let js = if self.lookup(env, alias).is_some_and(|b| b.kind == Kind::Comp) { cm(alias) } else { mg(alias) };
+                let js = if self.frames[env].vars.get(alias).is_some_and(|b| b.kind == Kind::Comp) { cm(alias) } else { mg(alias) };
+                let n1 = out.len();
                 out.push(konst(js.clone(), v));
                 if !self.by_source {
                     out.push(sexpr(rtc("reg", vec![str(alias.clone()), obj(vec![("value", id(js))])])));
+                }
+                if self.real_import(from, name) {
+                    bound.push((n1..out.len(), d, n));
                 }
             }
             at(&mut out, n0, d.line());
@@ -963,6 +1015,15 @@ impl<'p> Gen<'p> {
                 out.append(&mut h);
                 let m = self.markup(view, env)?;
                 out.push(S::Return(Some(m)));
+            }
+        }
+        // the page's code is written: what it has no use for goes
+        if !bound.is_empty() {
+            self.js_imports(decls, env);
+        }
+        for (at, d, n) in bound.into_iter().rev() {
+            if self.off_page(d, n, env) {
+                out.drain(at);
             }
         }
         Ok(out)
