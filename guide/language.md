@@ -106,9 +106,10 @@ effect (count) { log($0) }   // runs after `count` changes; `$0` is its value (a
   JS comes in through an import from a `.js` module.
 - Reading a source gives its value at the start of the run: after `x := v`, `x` still reads the old value. Keep the
   new value in a local (`let n = count + 1; count := n`).
-- A list or record source is a store, and passing it hands over the live store: `submit(selected)` that saves
+- A list or record `:=` source is a store, and passing it hands over the live store: `submit(selected)` that saves
   `ids` sees every later `selected := …`. To record what was selected at that moment, pass a copy:
-  `submit([...selected])`.
+  `submit([...selected])`. For a source loaded with `await`, what a saved reference sees after a refresh isn't
+  settled yet, so pass a copy there too when you need to keep what was there.
 - `await` is a statement: `await save(x)` or `let r = await load(x)`. A handler that writes and awaits is an action,
   with the rules in `async.md`.
 

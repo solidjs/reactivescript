@@ -8,9 +8,10 @@ the new contents, as do guesses over it and a write held with an answer (#154). 
 a value inside the store: a write of that field, or of the whole store, puts a new value there and the saved one keeps
 what it had. To record what was selected at that moment, save a copy: `[...selected]`.
 
-A source with a question (ST-5) is a store only when something writes, guesses or probes it by path; otherwise the
-compiled app keeps it in a signal, and a saved answer keeps what it was when read. That is the compiler's choice of
-primitive, not Solid's rule, and is open for Ryan (#154).
+The cases with a source loaded by a question (ST-5) record what happens today and are not a promise: how such a
+source is stored is an implementation detail (ST-2a). Today the compiled app keeps it in a store when something writes,
+guesses or probes it by path, and then a saved answer follows a refresh; otherwise in a signal, and a saved answer
+keeps what it was when read.
 
 ## Program
 
