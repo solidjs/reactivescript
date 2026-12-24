@@ -330,6 +330,19 @@ export class Runtime {
         if (w.node.keyBy && Array.isArray(w.value) && Array.isArray(w.node.value)) w = { ...w, value: this.reconcile(w.node.value, w.value, w.node.keyBy) };   // ST-4a on a source: a root write reconciles by key
         const d = new Set<Path>(); diffPaths(w.node.value, w.value, "", d);
         if (d.size === 0) continue;
+        const cur = w.node.value, nu = w.value;
+        if (isObj(cur) && isObj(nu) && Array.isArray(cur) === Array.isArray(nu)) {
+          // ST-2a: a whole write updates the store in place, a level deep (as Solid's root setter): whoever
+          // saved the source holds the same store and sees the new contents; a field's old value, saved
+          // separately, keeps what it had. σ and `pre` keep a copy of the contents before the write.
+          const before = Array.isArray(cur) ? [...cur] : { ...cur };
+          if (w.node.hasCommitted && w.node.committed === cur) w.node.committed = before;
+          this.storeOf.set(before, w.node);
+          w.node.prev = before; w.node.hasPrev = true;
+          this.replaceTop(cur, nu);
+          w.node.changed = true; w.node.changedSinceCommit = true; w.node.evaluated = true; w.node.heldBy = this.instant; w.node.heldKeys.set("", this.instant); this.notify(w.node, "");
+          continue;
+        }
         w.node.prev = w.node.value; w.node.hasPrev = true;
         w.node.value = w.value; w.node.changed = true; w.node.changedSinceCommit = true; w.node.evaluated = true; w.node.heldBy = this.instant; w.node.heldKeys.set("", this.instant); this.notify(w.node, "");
       } else {
@@ -682,7 +695,7 @@ export class Runtime {
   }
 
   // ---- invalidation / pull (E-3, E-6, E-8) ----
-  private notify(t: Target, key: string) { for (const s of this.subs.get(t)?.get(key) ?? []) this.markDirty(s); }
+  private notify(t: Target, key: string) { for (const s of this.subs.get(t)?.get(key) ?? []) this.markDirty(s); if (Array.isArray(t) && key !== "*") for (const s of this.subs.get(t)?.get("*") ?? []) this.markDirty(s); }
   unsubscribe(n: Node, clear = true) { for (const [t, ks] of n.deps) for (const k of ks) this.subs.get(t)?.get(k)?.delete(n); if (clear) n.deps.clear(); }
   private subscribe(n: Node) { for (const [t, ks] of n.deps) for (const k of ks) { let m = this.subs.get(t); if (!m) this.subs.set(t, (m = new Map())); let st = m.get(k); if (!st) m.set(k, (st = new Set())); st.add(n); } }
   private markDirty(m: Node, st: "dirty" | "check" = "dirty") {
@@ -757,6 +770,14 @@ export class Runtime {
     for (const o of old) if (isObj(o)) byKey.set(o[key], o);
     return nu.map(e => { if (!isObj(e)) return e; const o = byKey.get(e[key]); if (!o) return e; this.applyDiff(o, e); return o; });
   }
+  private replaceTop(o: Record<string, unknown>, e: Record<string, unknown>) {
+    for (const k of new Set([...Object.keys(o), ...Object.keys(e)])) {
+      if (Object.is(o[k], e[k])) continue;
+      if (!(k in e)) delete o[k]; else o[k] = e[k];
+      this.notify(o, k);
+    }
+    if (Array.isArray(o) && Array.isArray(e) && o.length !== e.length) { o.length = e.length; this.notify(o, "length"); }
+  }
   private applyDiff(o: Record<string, unknown>, e: Record<string, unknown>) {
     for (const k of new Set([...Object.keys(o), ...Object.keys(e)])) {
       const a = o[k], b = e[k];
@@ -794,7 +815,12 @@ export class Runtime {
   /** H-7: a reader keeps what it showed while one of the lanes it is in is held or frozen. */
   private laneHeld(n: Node) { return [...n.inLanes].some(l => this.heldLanes.has(l) || this.frozen(l)); }
   /** A tracked read of a reactive node from reactive scope: guesses (H-11), lanes (R-10), serving (D-3), taint. */
-  private readNode(b: Node): unknown {
+  /** ST-2a: a structured source's value is its store. Whoever saved it holds the store, not a copy: a read that
+   *  reaches it again (`batches[0].ids`) reads the source, so it sees a whole write, a guess and a hold as the name does. */
+  private storeOf = new WeakMap<object, Node>();
+  private live(v: unknown): unknown { if (!isObj(v)) return v; const b = this.storeOf.get(v); return b ? this.readNode(b) : v; }
+  private readNode(b: Node): unknown { const v = this.readNode0(b); if (b.kind === "source" && isObj(v)) this.storeOf.set(v, b); return v; }
+  private readNode0(b: Node): unknown {
       this.track(b, ""); const v = this.pull(b); this.probeReads?.add(b);
       if (this.authoritative && [...b.lanes].some(l => l.hasGuess)) throw NOT_YET;                   // AC-6: a derivation of a guess has no authoritative value until the guess is confirmed (D-31)
       if (b.hasGuess && this.demandMode && !this.committedView && !this.authoritative) {                                     // AC-3 / H-11: the guess is the graph's and the screen's value, display-ahead (a lane with identity b)
@@ -840,8 +866,8 @@ export class Runtime {
         if ("action" in b) { const a = b.action, home = b.home; return Object.assign((...args: unknown[]) => { const en = new Map<string, unknown>(); if (env?.has("log")) en.set("log", env.get("log")); a.params.forEach((p, i) => en.set(p, args[i])); this.startRun(a.body, home, en, true); }, { io: true }); }   // AC-1: an action is io; its body is lexical (its declaration's names)
         { const v = this.readNode(b); if (!this.demandMode && this.currentRun && v instanceof ErrVal) throw v.err; return v; }   // R-f-7: a snapshot of an error throws it
       }
-      case "member": { const v = this.ev(e.o, region, env); if (isAbsent(v)) return v; if (!isObj(v)) { if (e.opt || v == null) return undefined; return (v as any)?.[e.p]; } this.track(v, e.p); return v[e.p]; }
-      case "index": { const i = this.ev(e.i, region, env); if (isAbsent(i)) return i; const v = this.ev(e.o, region, env); if (isAbsent(v)) return v; if (!isObj(v)) { if (e.opt || v == null) return undefined; return (v as any)?.[String(i)]; } this.track(v, String(i)); return v[String(i)]; }
+      case "member": { const v = this.ev(e.o, region, env); if (isAbsent(v)) return v; if (!isObj(v)) { if (e.opt || v == null) return undefined; return (v as any)?.[e.p]; } this.track(v, e.p); return this.live(v[e.p]); }
+      case "index": { const i = this.ev(e.i, region, env); if (isAbsent(i)) return i; const v = this.ev(e.o, region, env); if (isAbsent(v)) return v; if (!isObj(v)) { if (e.opt || v == null) return undefined; return (v as any)?.[String(i)]; } this.track(v, String(i)); return this.live(v[String(i)]); }
       case "tpl": { let out = ""; for (const part of e.parts) { if (typeof part === "string") { out += part; continue; } const v = this.ev(part, region, env); if (isAbsent(v)) return v; out += fmt(v); } return out; }
       case "pre": {                                                    // C-2 (DV-5, Solid's): the value before the most recent change
         const b = region.lookup(e.name);
@@ -961,7 +987,7 @@ export class Runtime {
         let f: unknown, self: unknown;
         if (e.f.k === "id" && e.f.name === "until" && !env?.has("until") && !region.lookup("until")) return this.until(e.args[0], region, env);   // AC-6
         if (e.f.k === "id" && (e.f.name === "onSettled" || e.f.name === "onFlush") && !env?.has(e.f.name) && !region.lookup(e.f.name)) return this.hook(e.f.name, e.args[0], region, env);   // EF-7, EF-8
-        if (e.f.k === "member") { self = this.ev(e.f.o, region, env); if (isAbsent(self)) return self; f = self == null ? undefined : (self as any)[e.f.p]; if (isObj(self)) this.track(self, e.f.p); }   // a method call: `xs.map(f)`, TS verbatim
+        if (e.f.k === "member") { self = this.ev(e.f.o, region, env); if (isAbsent(self)) return self; f = self == null ? undefined : (self as any)[e.f.p]; if (isObj(self)) { this.track(self, e.f.p); if (Array.isArray(self)) this.track(self, "*"); } }   /* `*`: an array method reads every element */   // a method call: `xs.map(f)`, TS verbatim
         else f = this.ev(e.f, region, env);
         const args = e.args.map(a => this.ev(a, region, env)); const bad = args.find(isAbsent); if (isAbsent(f)) return f;
         if (bad && this.demandMode) return bad;                        // absence propagates in reactive scope; in imperative scope an error is a value (E-12)

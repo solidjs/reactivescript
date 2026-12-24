@@ -28,11 +28,21 @@ AC-1…AC-5 (S-store-1…5, S-solid-8/9/15/20/26/32…35/37). Optimistic path wr
   key (`filter(rows, x => x.id != r.id)`, S-region-7, S-region-7b), or keep
   the row as read from the store. This is Solid's: a store proxy is stable
   and compared as itself; `snapshot()` is a value, not an identity.
-- **ST-2a (Writes).** `x := v` replaces the root; E-6 per-path equality
-  applies (an equal-by-paths value is a no-op and keeps the old identity).
-  `x.a.b := v` mutates in place and notifies `(x.a, b)`; readers of `x`
-  alone are not notified. Several path writes in one imperative run are one
-  change (W-3).
+- **ST-2a (Writes).** [Solid's root setter] `x := v` updates the store `x`
+  in place, one level deep: each top-level field (each element of a list)
+  takes `v`'s value. E-6 per-path equality applies (an equal-by-paths value
+  is a no-op). `x.a.b := v` mutates in place and notifies `(x.a, b)`;
+  readers of `x` alone are not notified. Several path writes in one
+  imperative run are one change (W-3).
+  A structured source's value is its store, so whoever saved it (an action
+  argument, a field of another source) holds the store, not a copy: after
+  `x := v` or `x.a := v` a saved `x` reads what `x` reads, guesses and holds
+  included. A field saved on its own (`x.a`) is the value that was there: a
+  later `x.a := w` or `x := v` puts a new value in the store, and the saved
+  one keeps its contents. To record the contents at one moment, save a copy
+  (`[...x]`, `{ ...x }`). A source with a question (`source x = await …`,
+  ST-5) hands out its answer as it stood when read: a saved `x` keeps it
+  through a refresh or a write, as Solid does (S-store-13, #154).
 - **ST-2b (Equation results).** A structured equation result is compared per
   path with its previous value (E-6): equal → cut, keep old identity;
   otherwise the root changed. With a key (ST-4) the result is reconciled
