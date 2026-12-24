@@ -1,0 +1,145 @@
+From 92f854c67e0ea962aaba89a49558706fa0f980b2 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 10:26:24 +0000
+Subject: [PATCH] A nested loading region takes the wait, so the outer one
+ doesn't cover a guess
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_0117BoWLtkg281f1NkGEDjCt
+---
+ .changeset/nested-loading-cover.md |  7 +++++
+ compiler/src/check.rs              | 48 ++++++++++++++++++++++++++++--
+ ref/src/check.ts                   |  4 ++-
+ spec/04-rows.md                    |  5 +++-
+ 4 files changed, 60 insertions(+), 4 deletions(-)
+ create mode 100644 .changeset/nested-loading-cover.md
+
+diff --git a/.changeset/nested-loading-cover.md b/.changeset/nested-loading-cover.md
+new file mode 100644
+index 0000000..4841058
+--- /dev/null
++++ b/.changeset/nested-loading-cover.md
+@@ -0,0 +1,7 @@
++---
++"@reactivescript/compiler": patch
++---
++
++Fixed: `GUESS_WHILE_LOADING` and `UNGUARDED_SNAPSHOT` now catch a button that sits between two `loading` regions: a value read
++only in the inner region is still loading while the button is on screen, so the outer region doesn't cover it. Same for
++nested `errored` regions (R-8, AC-3a).
+diff --git a/compiler/src/check.rs b/compiler/src/check.rs
+index 4e7af17..66192ae 100644
+--- a/compiler/src/check.rs
++++ b/compiler/src/check.rs
+@@ -4794,7 +4794,8 @@ impl<'a> Checker<'a> {
+         }
+         false
+     }
+-    /// R-8: some region around `r` that is `kind` has a reader of `s` in it.
++    /// R-8: some region around `r` that is `kind` has a reader of `s` in it. A reader inside a nested region of the
++    /// same kind doesn't count: that one takes the wait (or the failure), so the outer content stays on screen.
+     fn region_reads(&self, r: RId, s: SId, kind: impl Fn(&Region) -> bool) -> bool {
+         self.region_reads_in(r, s, kind, true)
+     }
+@@ -4805,7 +4806,7 @@ impl<'a> Checker<'a> {
+         while let Some(c) = cur {
+             if kind(&self.regions[c]) {
+                 for rd in &self.readers {
+-                    if self.inside(rd.region, c) && self.depends_in(rd.e, rd.env, s, &mut HashSet::new(), probes) {
++                    if self.nearest(rd.region, &kind) == Some(c) && self.depends_in(rd.e, rd.env, s, &mut HashSet::new(), probes) {
+                         return true;
+                     }
+                 }
+@@ -4817,6 +4818,17 @@ impl<'a> Checker<'a> {
+         }
+         false
+     }
++    /// The innermost region around `r` (itself included) that is `kind`.
++    fn nearest(&self, r: RId, kind: impl Fn(&Region) -> bool) -> Option<RId> {
++        let mut cur = Some(r);
++        while let Some(c) = cur {
++            if kind(&self.regions[c]) {
++                return Some(c);
++            }
++            cur = self.regions[c].parent;
++        }
++        None
++    }
+     fn inside(&self, r: RId, anc: RId) -> bool {
+         let mut cur = Some(r);
+         while let Some(c) = cur {
+@@ -5831,6 +5843,38 @@ export default component App() {
+         assert_eq!(got, vec![27, 32], "{:?}", codes(src, false));
+     }
+ 
++    /// 06 AC-3a, 04 R-8: a `loading` nested in the one around the element takes the wait, so the outer one doesn't cover.
++    #[test]
++    fn guess_while_loading_nested_region() {
++        let src = r#"export default component App() {
++  source sel := 1
++  source items = await fetch("items:" + sel)
++  source note := ""
++  action add(t: string) {
++    try {
++      guess items := xs => [...xs, t]
++      await fetch("add:" + sel + "," + t)
++      refresh items
++    } catch (e) {
++      note := e.message
++    }
++  }
++  <button onClick={() => { sel := sel + 1 }}>next</button>
++  errored fallback(e) { <p>failed</p> } {
++    loading fallback { <p>loading</p> } {
++      loading on(sel) fallback { <p>loading items</p> } {
++        <p>{items.length}</p>
++        <button onClick={() => { add("in") }}>in</button>
++      }
++      <button onClick={() => { add("between") }}>between</button>
++    }
++  }
++}
++"#;
++        let got: Vec<i64> = codes(src, false).iter().filter(|(_, c)| c == "GUESS_WHILE_LOADING").map(|(l, _)| *l).collect();
++        assert_eq!(got, vec![21], "{:?}", codes(src, false));
++    }
++
+     /// 06 AC-3a, first load: a guess on a value whose own `await` has no first paint, from an element not covered,
+     /// whatever the click reads (Solid's dev build throws OPTIMISTIC_WRITE_BEFORE_LOAD); through a callback prop too.
+     #[test]
+diff --git a/ref/src/check.ts b/ref/src/check.ts
+index ff69e3a..f41d920 100644
+--- a/ref/src/check.ts
++++ b/ref/src/check.ts
+@@ -391,9 +391,11 @@ class Checker {
+     };
+     const asksAbout = (t: Sym, inputs: Sym[]) => !!t.expr && !!t.env && inputs.some(i => i !== t && !(i.expr && i.env && depends(i.expr, i.env, t, new Set())) && depends(t.expr!, t.env!, i, new Set()));
+     const inside = (r: Region | null, anc: Region) => { for (let c = r; c; c = c.parent) if (c === anc) return true; return false; };
++    // the innermost `loading` region around `r`: it takes the wait, so one further out keeps its content on screen
++    const loadingOf = (r: Region | null) => { for (let c = r; c; c = c.parent) if (c.provides.has(HOLD)) return c; return null; };
+     const heldBy = (r: Region, t: Sym) => {
+       for (let c: Region | null = r; c; c = c.parent) {
+-        if (c.provides.has(HOLD) && this.readers.some(rd => inside(rd.region, c!) && depends(rd.e, rd.env, t, new Set()))) return true;
++        if (c.provides.has(HOLD) && this.readers.some(rd => loadingOf(rd.region) === c && depends(rd.e, rd.env, t, new Set()))) return true;
+         if (c.isComponentRoot) break;
+       }
+       return false;
+diff --git a/spec/04-rows.md b/spec/04-rows.md
+index 0fe221d..4b4e65d 100644
+--- a/spec/04-rows.md
++++ b/spec/04-rows.md
+@@ -114,7 +114,10 @@ and where they may not go.
+     element is not there, or not enabled, while `x` has no value, a new
+     question out, or an error, so the handler never runs then: the element's
+     attributes are the handler's compute half, with the same separated
+-    inputs an effect has (EF-1). For the failure half, "reads `x`" means
++    inputs an effect has (EF-1). A region covers only what it takes itself: a
++    reader in a `loading` nested in it is that inner region's, and so for
++    `errored`, so an element between the two stays on screen while `x`
++    waits and is not covered (the inner region takes the wait, H-5). For the failure half, "reads `x`" means
+     its value (ruled 2026-11-13): `pending? x` of a failed `x` is `false`
+     and takes no failure, so an `errored` region whose content reads `x`
+     only under `pending?` never shows its fallback, and a
+-- 
+2.43.0
+
