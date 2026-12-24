@@ -127,3 +127,17 @@ the rest on with a spread, `<button {...rest}>` or `<Inner {...rest} />`: later 
 
 A prop that takes a handler is named `on…` and typed as a function: `props: { onPick: (id: number) => void }`, passed
 as `<Row onPick={id => { selected := id }} />` and called from the component's own handlers (`props.onPick(id)`).
+
+A prop that takes a component is typed `Component` and applied as markup (RG-4e):
+
+```rx
+component Button(props: { icon: Component; label: string }) {
+  <button><props.icon /> {props.label}</button>
+}
+// <Button icon={Star} label="Save" />, or icon={starred ? Star : Dot}
+```
+
+`component Card({ icon: Icon }: { icon: Component })` applies it as `<Icon />`. Pass it on with `icon={props.icon}`.
+An optional one, `icon?: Component`, renders nothing when it is not passed, and a condition may test whether it was:
+`{if props.icon { <span class="icon"><props.icon /></span> }}`. Any other read of it is `COMPONENT_AS_VALUE`. What the component you pass needs (an `errored` for its failures, a
+`provide` for its contexts, a `loading` for its first load) is checked where `Button` applies it.

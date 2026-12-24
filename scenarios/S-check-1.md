@@ -294,6 +294,17 @@ export default component App() {
 ```
 
 ```rx
+-- reject: INVALID_REFRESH_TARGET
+export default component App() {
+  source id := 1
+  fetched = await fetch(`/issues/${id}`) catch (e) => null
+  detail = fetched
+
+  <button onClick={() => { refresh detail }}>{detail}</button>
+}
+```
+
+```rx
 -- reject: INVALID_AFFECTS_TARGET
 export default component App() {
   action go(n) { affects n }

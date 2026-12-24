@@ -195,8 +195,9 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   ephemeral state that shows while the work runs ("saving", a spinner, a
   pending row) is a guess, `guess x := v` (ST-5c; on any source, `source
   saving := false`); a reset that lands
-  now and stays (clear an error, clear an input, close a menu) is
-  `onFlush(() => { x := v })` (02 EF-8). A write meant to be held — a
+  now and stays (clear an input, close a menu) is
+  `onFlush(() => { x := v })` (02 EF-8). Hiding the action's own old
+  error at once is a guess (07 decision 18). A write meant to be held — a
   transition: `action go() { id := 2; await prefetch() }` (S-solid-20) — is
   written in a declared action, which this check does not cover: `action`
   is the author saying "hold it". Guesses and `affects` are not plain writes
@@ -336,9 +337,11 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   no reference, no example and no declared action (S-infer-8, S-infer-9).
 - **AC-1i (An action owns the answers it holds).** [taken by default
   2026-12-21, #126] In an action body (declared, inferred, or inline), a
-  binding `let b = e` that is not itself awaited, declared once, and used
+  binding `let b = e` that is not itself awaited and is used
   only by statement-level `await b` (with or without `catch`) of the same
-  body is an answer the action holds. JavaScript marks a promise's
+  body is an answer the action holds. Each binding is checked in its lexical
+  scope. Two branches may both declare `b`, and passing one of those
+  answers to a function does not affect the other. JavaScript marks a promise's
   rejection unhandled when no handler is attached by the time it rejects,
   so two questions asked together and awaited one after the other (`let a =
   ask("A"); let b = ask("B"); let x = await a catch …; let y = await b
@@ -525,6 +528,8 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
 - `S-store-3`: keyed reconcile; rows keep identity across a new result (ST-4). ✓
 - `S-store-4`: `source x = e` derived until written; refresh is quiet (ST-5, AC-4). ✓
 - `S-store-5`: stream of answers, restart on input change (ST-6). ✓
+- `S-store-11`: `x == null` on a store reads it, so it waits for the answer (ST-5). ✓
+- `S-store-12`: testing a store whole (`!x`, `x ? … : …`, `x && …`, `x || …`, `x ?? …`, `if x`) reads it too (ST-5). ✓
 - Solid ports: S-8 (+ rejection variant), S-9 (inverted: no escape), S-15,
   S-20 (+ the race the fallback won), S-26 rows 4–7 (+ verdict-inert guess),
   S-32 (+ two rejected variants), S-33, S-34, S-35 (+ derived flight), S-37

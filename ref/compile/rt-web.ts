@@ -8,10 +8,10 @@ import { Portal as WebPortal } from "@solidjs/web";
 import { getObserver } from "solid-js";
 import {
   createSignal, createMemo, createEffect, createOptimistic, createOptimisticStore, createStore, createProjection, createDeferred, createErrorBoundary, createContext,
-  Show, For, Loading, Errored, createComponent,
+  Show, For, Loading, Errored, createComponent, dynamicComponent,
   flush, untrack, latest, isPending, action, refresh, affects, until, onSettled, onFlush, NotReadyError, getOwner, runWithOwner, sharedConfig, omit,
 } from "solid-js";
-import { getContext, setContext, $PROXY } from "@solidjs/signals";
+import { getContext, setContext, $PROXY, $RECORD } from "@solidjs/signals";
 import { hydrate, render } from "@solidjs/web";
 
 // 05 H-9 / Solid D-23: `isPending(fn)` judges the reads fn makes, never its return value, so `pending? x` over a structured
@@ -22,7 +22,9 @@ const readWhole = (v: unknown) => { if (v !== null && typeof v === "object") Ref
 /** A store's whole value, copied by reading through the store (so a guess still in flight shows, as R-12 asks of
  *  `latest`); Solid's `deep(v)` serves the landed frame and would drop the guess (found by desk9-rx-7). */
 const readCopy = (v: unknown): unknown => v === null || typeof v !== "object" ? v : Array.isArray(v) ? v.map(readCopy) : Object.fromEntries(Object.keys(v).map(k => [k, readCopy((v as any)[k])]));
-const latestWhole = (v: unknown) => v !== null && typeof v === "object" && (v as any)[$PROXY] === v ? readCopy(v) : v;
+/** A store or one of its rows; `merge`/`omit` views, such as props, answer `$PROXY` too, and carry a `$RECORD`. */
+const isStore = (v: unknown): boolean => v !== null && typeof v === "object" && (v as any)[$PROXY] === v && (v as any)[$RECORD] === undefined;
+const latestWhole = (v: unknown) => isStore(v) ? readCopy(v) : v;
 /** EF-2: effect inputs compare as values: arrays and plain objects (a store's snapshot) by their contents. */
 const sameInput = (a: unknown, b: unknown): boolean => {
   if (Object.is(a, b)) return true;
@@ -122,6 +124,7 @@ export function createApp(opts: { root: any; api?: Record<string, (...a: any[]) 
   // by its accessor when it registers, so a refresh reaches only its own instance's (never a disposed mount's).
   const hoistedBy = new Map<string, Acc[]>();
   const hoistedOf = new WeakMap<Acc, Acc[]>();
+  const caughtOf = new WeakMap<Acc, Acc>();                            // an equation ending in `await … catch`: its boundary -> its memo (#133)
   const log: string[] = [];
   let currentEq: string | null = null; let serverSeq = 0; let classSeq = 0;
   const jsErrors = new Map<string, unknown>();   // MO-8: one class per declared JS error, per app
@@ -256,6 +259,8 @@ export function createApp(opts: { root: any; api?: Record<string, (...a: any[]) 
     settle: (p: unknown, match: (err: unknown) => boolean, alt: (err: unknown) => unknown) => p && typeof (p as Promise<unknown>).then === "function" ? (p as Promise<unknown>).then(v => v, err => { if (match(err)) return alt(err); throw err; }) : p,
     /** RG-8: Solid's Portal — client-only: the server renders nothing for it, the browser renders it once it has the page. */
     Portal: WebPortal,
+    /** RG-4e: \`<props.icon />\`, a component the caller passed, applied here (Solid's \`dynamicComponent\`). */
+    Dyn: (p: { $c: () => unknown }) => createComponent(dynamicComponent(() => p.$c() as never) as never, omit(p as never, "$c" as never) as never),
     /** CSS-2: a dynamic class with the view's scope class after it. */
     scopedClass: (v: unknown, hash: string) => v == null || v === false || v === "" ? hash : `${v} ${hash}`,
     /** SV-7b: a client question — not asked on the server; the browser asks it once hydrated (Solid's \`ssrSource: "client"\`). */
@@ -298,8 +303,8 @@ export function createApp(opts: { root: any; api?: Record<string, (...a: any[]) 
     until: (p: () => unknown) => until(p),                                   // AC-6
     onSettled: (f: () => void) => onSettled(f),                             // EF-7
     onFlush: (f: () => void) => onFlush(f),                                 // EF-8
-    refresh(name: string, get: Acc) { const key = lastKey.get(name); if (key) flights.delete(key); for (const h of hoistedOf.get(get) ?? []) refresh(h as any); const t = truthOf.get(get) ?? get; refresh((storeAccs.has(t) ? t() : t) as any); },
-    affects: (get: Acc) => affects((storeAccs.has(get) ? get() : get) as any),   // a structured source's accessor wraps its store: Solid takes the store (#50), as `refresh` above
+    refresh(name: string, get: Acc) { const key = lastKey.get(name); if (key) flights.delete(key); for (const h of hoistedOf.get(get) ?? []) refresh(h as any); const t = truthOf.get(get) ?? caughtOf.get(get) ?? get; refresh((storeAccs.has(t) ? t() : t) as any); },
+    affects: (get0: Acc) => { const get = caughtOf.get(get0) ?? get0; affects((storeAccs.has(get) ? get() : get) as any); },   // a structured source's accessor wraps its store: Solid takes the store (#50), as `refresh` above
     preOr: (v: unknown, init: () => unknown) => v === undefined ? init() : v,
 
     // ---- modules (09 MO-1): a dependency's factory runs once per app; its exports are shared by every importer ----
@@ -310,6 +315,7 @@ export function createApp(opts: { root: any; api?: Record<string, (...a: any[]) 
     /** `context x: T = d` (RG-7): the declaration is the identity (a sentinel default: absence is ours to decide); `d` is
      *  evaluated once, owned where it is declared — created now, so it takes its id there on both sides (SV-3). */
     context(name: string, dflt: (() => unknown) | null): Ctx { return { name, ctx: createContext<Entry | undefined>(NO_PROVISION, name), dflt, owner: getOwner(), dv: dflt ? { get: createMemo(dflt as any) as Acc } : null }; },
+    own: <T>(f: () => T): T => f(),                                        // RG-7b: the server's (rt-server.ts); a component's insert owns it here
     provide(c: Ctx, e: Entry) { setContext(c.ctx, e); },
     use(c: Ctx, owner: ReturnType<typeof getOwner>): Entry {
       const e = getContext(c.ctx, owner ?? undefined); if (e && e !== NO_PROVISION) return e;
@@ -324,9 +330,16 @@ export function createApp(opts: { root: any; api?: Record<string, (...a: any[]) 
     snapshot(get: Acc) { try { return untrack(get); } catch (e) { if (e instanceof NotReadyError) return PENDING_MARK; throw e; } },
     // ---- failures (R-f) ----
     errorClass: (name: string, params: string[], message: (...args: unknown[]) => unknown) => errorClass(name, params, message, `${name}#${classSeq++}`),   // a declaration's identity: the same on both sides (SV-5a)
-    isA, PANIC, catchMemo: catchAcc, tryCatch, catchRead,
+    isA, PANIC, tryCatch, catchRead,
+    /** R-f-4 over a tail await: the boundary over the equation's memo. `truth`, the memo, is what `refresh x` re-asks and
+     *  `affects x` marks (AC-4, AC-5): the boundary's accessor is a plain closure, which Solid's `refresh` refuses (#133). */
+    catchMemo(f: () => unknown, match: (err: unknown) => boolean, alt: (err: unknown) => unknown, truth?: Acc): Acc { const acc = catchAcc(f, match, alt) as Acc; if (truth) caughtOf.set(acc, truth); return acc; },
     throw: (e: unknown): never => { throw e; },
-    eq: (a: unknown, b: unknown) => same(a, b),
+    /** `x == null` reads x: a store is the same object before its answer, so it is read here to wait for it (S-store-11). */
+    eq: (a: unknown, b: unknown) => { if (getObserver()) { if (a == null) readWhole(b); else if (b == null) readWhole(a); } return same(a, b); },
+    /** ST-5: a store tested whole (`!rows`, `rows ? … : …`, `rows && …`, `if rows`) is the same object before and after its
+     *  answer, so the test reads it, to wait for the answer and fail with its question (S-store-12). Not in a handler. */
+    cond: <T>(v: T): T => { if (getObserver() && isStore(v)) readWhole(v); return v; },
     untrack, omit, latest: (f: () => unknown) => latest(() => latestWhole(f())), isPending: (f: () => unknown) => isPending(() => readWhole(f())),
     fmt,
 

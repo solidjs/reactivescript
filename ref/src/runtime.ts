@@ -46,6 +46,7 @@ const NOT_YET = Symbol("until: not yet");                 // AC-6: thrown out of
 /** A flight lands any number of times: `await*` reads its latest landing (a stream, ST-6b); a plain `await` its first (R-1). */
 export class Flight { key: string; state: "pending" | "resolved" | "rejected" = "pending"; value: unknown; first: { state: "resolved" | "rejected"; value: unknown } | null = null; onReject: (() => void)[] = []; constructor(key: string) { this.key = key; } }   // onReject: an action ended without consuming it (AC-1i)
 export class ViewValue { region: Region; items: VItem[]; constructor(region: Region, items: VItem[]) { this.region = region; this.items = items; } }
+export class CompValue { comp: Extract<Decl, { k: "component" }>; home: Region; constructor(comp: Extract<Decl, { k: "component" }>, home: Region) { this.comp = comp; this.home = home; } }   // RG-4e: a component as a value
 
 type Path = string;
 const join = (p: Path, k: string | number) => (p === "" ? String(k) : `${p}.${k}`);
@@ -117,7 +118,7 @@ type Binding = Node | { constant: unknown } | CtxBinding | { fn: FnDecl; home: R
 /** An imperative run that may suspend at a statement-level `await` (AC-1). An action run holds its change until it returns. */
 /** A block being executed: a plain block, a `try` body (with its handlers), a catch handler, or a finally. */
 type Frame = { stmts: Stmt[]; i: number; kind: "block" | "try" | "catch" | "finally"; catchName?: string; catchClasses?: unknown[]; handler?: Stmt[]; fin?: Stmt[] };
-type Run = { frames: Frame[]; region: Region; env: Map<string, unknown>; change: number | null; flight: Flight | null; action: boolean; bind: string | null; caught?: Extract<Expr, { k: "catch" }> | null; result?: unknown; returned?: boolean; closure?: boolean; settle?: { flight: Flight; name: string }; holds?: { names: Set<string>; own: Set<Flight>; taken: Set<Flight> } };   // holds: the answers an action body holds (AC-1i, #126)   // settle: a server function's body — its end settles the call (12 SF-7b)
+type Run = { frames: Frame[]; region: Region; env: Map<string, unknown>; change: number | null; flight: Flight | null; action: boolean; bind: string | null; caught?: Extract<Expr, { k: "catch" }> | null; result?: unknown; returned?: boolean; closure?: boolean; settle?: { flight: Flight; name: string }; holds?: { sites: Set<Expr>; own: Set<Flight>; taken: Set<Flight> } };   // holds: the answers an action body holds (AC-1i, #126)   // settle: a server function's body — its end settles the call (12 SF-7b)
 export class Region {
   nodes = new Set<Node>(); effects: EffectRec[] = []; children = new Set<Region>();
   scope = new Map<string, Binding>();
@@ -658,7 +659,7 @@ export class Runtime {
       case "el": { for (const c of i.children) this.patchItem(c); return; }
       case "comp": return this.patchLanes(i.inst);
       case "mif": {
-        if (i.cond.lane && i.inflight !== i.committed && i.inflight && ![...i.cond.lanes].some(l => this.heldLanes.has(l)) && !this.bornHeld(i.inflight.inst)) {   // D-25: a verdict-opened branch is a mainline mount: attaches now — unless its content is born held (D-1, decision 4 of #4695; S-solid-46): then the old arm stays until the landing
+        if (i.cond.lane && i.inflight !== i.committed && i.inflight && ![...i.cond.lanes].some(l => this.heldLanes.has(l) || this.frozen(l)) && !this.bornHeld(i.inflight.inst)) {   // D-25: a verdict-opened branch is a mainline mount: attaches now — unless its content is born held (D-1, decision 4 of #4695; S-solid-46): then the old arm stays until the landing
           i.committed?.inst.region.dispose(); i.committed = i.inflight; this.commit(i.committed.inst, null);
         }
         if (i.committed) this.patchLanes(i.committed.inst); return;
@@ -777,6 +778,7 @@ export class Runtime {
    *  change's answers — without making them inputs of the reading equation. */
   private unsubscribed<T>(f: () => T): T { const tr = this.tracking; this.tracking = null; try { return f(); } finally { this.tracking = tr; } }
   private snapshot(e: Expr, region: Region) { const dm = this.demandMode, tr = this.tracking; this.demandMode = false; this.tracking = null; try { return this.evalExpr(e, region); } finally { this.demandMode = dm; this.tracking = tr; } }
+  private compValues = new WeakMap<object, CompValue>();   // RG-4e: one value per component, so a row keyed by it stays
   private untracked<T>(f: () => T): T { const dm = this.demandMode, tr = this.tracking; this.demandMode = false; this.tracking = null; try { return f(); } finally { this.demandMode = dm; this.tracking = tr; } }
 
   // ---- expressions ----
@@ -834,7 +836,7 @@ export class Runtime {
           const home = b.home;
           return (...args: unknown[]) => { const en = new Map<string, unknown>(); f.params.forEach((p, i) => en.set(p.name, args[i])); return this.evalExpr(f.tail, home, en); };   // lexical: the declaration's names, not the caller's locals
         }
-        if ("comp" in b) throw new RuleError("RG-4a", `component ${b.comp.name} applied outside a view`);
+        if ("comp" in b) { let v = this.compValues.get(b); if (!v) this.compValues.set(b, v = new CompValue(b.comp, b.home)); return v; }                            // RG-4e, MO-11c: a component as a value, for JS or a \`Component\` prop
         if ("action" in b) { const a = b.action, home = b.home; return Object.assign((...args: unknown[]) => { const en = new Map<string, unknown>(); if (env?.has("log")) en.set("log", env.get("log")); a.params.forEach((p, i) => en.set(p, args[i])); this.startRun(a.body, home, en, true); }, { io: true }); }   // AC-1: an action is io; its body is lexical (its declaration's names)
         { const v = this.readNode(b); if (!this.demandMode && this.currentRun && v instanceof ErrVal) throw v.err; return v; }   // R-f-7: a snapshot of an error throws it
       }
@@ -1070,7 +1072,7 @@ export class Runtime {
   /** Start an imperative run (a handler, an apply block, or an action body — AC-1); it may suspend at `await`. */
   private startRun(stmts: Stmt[], region: Region, env: Map<string, unknown>, action: boolean, closure = false): unknown {
     const run: Run = { frames: [{ stmts, i: 0, kind: "block" }], region, env, change: null, flight: null, action, bind: null, closure };
-    if (action) { const names = heldAnswers(stmts); if (names.size) run.holds = { names, own: new Set(), taken: new Set() }; }
+    if (action) { const sites = heldAnswers(stmts); if (sites.size) run.holds = { sites, own: new Set(), taken: new Set() }; }
     if (action) { this.openActions.add(run); this.started.push(run); }
     return this.resume(run);
   }
@@ -1115,12 +1117,12 @@ export class Runtime {
             if (awaited) {                                                 // statement-level await (AC-1), with its catch: suspend the run on a pending flight
               const bind = s.k === "let" ? s.name : null;
               let v: unknown;
-              try { v = this.ev(awaited.e, region, env); if (v instanceof Flight && awaited.e.k === "id" && run.holds?.names.has(awaited.e.name)) run.holds.taken.add(v); } catch (err) { if (err instanceof RuleError) throw err; if (!land(bind, caught, false, err)) return undefined; continue; }
+              try { v = this.ev(awaited.e, region, env); if (v instanceof Flight && awaited.e.k === "id" && run.holds?.sites.has(awaited.e)) run.holds.taken.add(v); } catch (err) { if (err instanceof RuleError) throw err; if (!land(bind, caught, false, err)) return undefined; continue; }
               if (v instanceof Flight && v.state === "pending") { run.flight = v; run.bind = bind; run.caught = caught; this.suspended.push(run); return undefined; }
               if (!land(bind, caught, !(v instanceof Flight && v.state === "rejected"), v instanceof Flight ? v.value : v)) return undefined;
               continue;
             }
-            if (s.k === "let") { const v = this.ev(s.e, region, env); env.set(s.name, v); if (v instanceof Flight && run.holds?.names.has(s.name)) run.holds.own.add(v); }
+            if (s.k === "let") { const v = this.ev(s.e, region, env); env.set(s.name, v); if (v instanceof Flight && run.holds?.sites.has(s.e)) run.holds.own.add(v); }
             else if (s.k === "expr") run.result = this.ev(s.e, region, env);
             else if (s.k === "return") { run.result = s.e ? this.ev(s.e, region, env) : undefined; run.returned = true; run.frames.length = 0; break; }
             else if (s.k === "sif") run.frames.push({ stmts: this.ev(s.c, region, env) ? s.t : s.f, i: 0, kind: "block" });
@@ -1226,6 +1228,30 @@ export class Runtime {
 
   // ---- view instantiation (V, RG-1, RG-2, RG-4, H-5) ----
   instantiate(m: Markup[], region: Region): ViewInst { return { region, items: m.map(x => this.inst1(x, region)) }; }
+  /** RG-4: a component applied: owned at the application, names from the declaration (RG-7a, MO-6). */
+  private apply(comp: Extract<Decl, { k: "component" }>, home: Region, m: Extract<Markup, { k: "el" }>, region: Region): VItem {
+    const r = new Region(region, this, region.boundary, home);
+    const parts = m.attrs.map(a => ({ name: a.name, node: this.mkNode("eq", `${m.tag}.${a.name}`, region, rt => rt.evalExpr(a.e, region)) }));
+    let props: Record<string, unknown> = {};
+    if (!parts.some(p => p.name === "...")) for (const p of parts) Object.defineProperty(props, p.name, { enumerable: true, get: () => this.readNode(p.node) });   // a prop read is a read of the argument's node: taint, lanes, serving (found by S-fail-2)
+    else {                                                                                  // 07 §4: a spread gives every field of its value; the last part that has a field wins, as Solid's merge
+      const obj = (v: unknown) => v != null && typeof v === "object" ? v as Record<string, unknown> : {};
+      const find = (k: string) => { for (let i = parts.length - 1; i >= 0; i--) { const p = parts[i]; if (p.name === k) return { p, spread: false }; if (p.name === "..." && k in obj(this.readNode(p.node))) return { p, spread: true }; } return null; };
+      const read = (k: string) => { const f = find(k); return !f ? undefined : f.spread ? obj(this.readNode(f.p.node))[k] : this.readNode(f.p.node); };
+      const keys = () => [...new Set(parts.flatMap(p => p.name === "..." ? Object.keys(obj(this.readNode(p.node))) : [p.name]))].filter(k => k !== "children");
+      props = new Proxy(props, {
+        get: (t, k) => typeof k !== "string" || k === "children" ? Reflect.get(t, k) : read(k),
+        has: (t, k) => typeof k !== "string" || k === "children" ? Reflect.has(t, k) : !!find(k),
+        ownKeys: t => [...keys(), ...Reflect.ownKeys(t)],
+        getOwnPropertyDescriptor: (t, k) => typeof k === "string" && k !== "children" ? (find(k) ? { enumerable: true, configurable: true, value: read(k) } : undefined) : Reflect.getOwnPropertyDescriptor(t, k),
+      });
+    }
+    let children: ViewValue | null = null;                   // RG-4c: instantiated where first read — owned by the reader's region, named by the caller's
+    Object.defineProperty(props, "children", { enumerable: true, get: () => { if (!children) { const owner = this.tracking?.region ?? region; const cr = new Region(owner, this, owner.boundary, region); children = new ViewValue(cr, m.children.map(c => this.inst1(c, cr))); } return children; } });
+    r.scope.set(comp.props, { constant: props });
+    this.declare(comp.decls, r);
+    return { k: "comp", inst: { region: r, items: comp.view.map(c => this.inst1(c, r)) } };
+  }
   private inst1(m: Markup, region: Region): VItem {
     switch (m.k) {
       case "text": return { k: "text", s: m.s };
@@ -1233,33 +1259,19 @@ export class Runtime {
       case "portal": { const r = new Region(region, this, region.boundary); this.declare(m.decls, r); return { k: "comp", portal: true, inst: this.instantiate(m.body, r) }; }   // RG-8: owned here (its boundary, its provisions), shown elsewhere
       case "read": return { k: "read", node: this.mkNode("reader", "reader", region, rt => rt.evalExpr(m.e, region)), shown: null };
       case "el": {
+        const dyn = m.tag.includes(".") ? { k: "member" as const, o: { k: "id" as const, name: m.tag.slice(0, m.tag.indexOf(".")) }, p: m.tag.slice(m.tag.indexOf(".") + 1) } : /^[A-Z]/.test(m.tag) && (() => { const b = region.lookup(m.tag); return !!b && !("comp" in b); })() ? { k: "id" as const, name: m.tag } : null;
+        if (dyn) {                                                                          // RG-4e: a component the caller passed, applied here — a row per component it is, so a new one replaces the old
+          if (m.tag === "Dyn$") { const v = this.evalExpr(dyn, region); if (!(v instanceof CompValue)) throw new RuleError("RG-4e", `<${m.tag}> is not a component`); return this.apply(v.comp, v.home, m, region); }
+          return this.inst1({ k: "mfor", name: "Dyn$", xs: { k: "if", c: dyn, t: { k: "arr", items: [dyn] }, f: { k: "arr", items: [] } }, decls: [], body: [{ ...m, tag: "Dyn$" }], line: m.line }, region);
+        }
         if (/^[A-Z]/.test(m.tag)) {
           const b = region.lookup(m.tag);
           if (!b || !("comp" in b)) throw new RuleError("SCOPE", `unknown component ${m.tag}`);
-          const comp = b.comp; const r = new Region(region, this, region.boundary, b.home);   // owned at the application, names from the declaration (RG-7a, MO-6)
-          const parts = m.attrs.map(a => ({ name: a.name, node: this.mkNode("eq", `${m.tag}.${a.name}`, region, rt => rt.evalExpr(a.e, region)) }));
-          let props: Record<string, unknown> = {};
-          if (!parts.some(p => p.name === "...")) for (const p of parts) Object.defineProperty(props, p.name, { enumerable: true, get: () => this.readNode(p.node) });   // a prop read is a read of the argument's node: taint, lanes, serving (found by S-fail-2)
-          else {                                                                                  // 07 §4: a spread gives every field of its value; the last part that has a field wins, as Solid's merge
-            const obj = (v: unknown) => v != null && typeof v === "object" ? v as Record<string, unknown> : {};
-            const find = (k: string) => { for (let i = parts.length - 1; i >= 0; i--) { const p = parts[i]; if (p.name === k) return { p, spread: false }; if (p.name === "..." && k in obj(this.readNode(p.node))) return { p, spread: true }; } return null; };
-            const read = (k: string) => { const f = find(k); return !f ? undefined : f.spread ? obj(this.readNode(f.p.node))[k] : this.readNode(f.p.node); };
-            const keys = () => [...new Set(parts.flatMap(p => p.name === "..." ? Object.keys(obj(this.readNode(p.node))) : [p.name]))].filter(k => k !== "children");
-            props = new Proxy(props, {
-              get: (t, k) => typeof k !== "string" || k === "children" ? Reflect.get(t, k) : read(k),
-              has: (t, k) => typeof k !== "string" || k === "children" ? Reflect.has(t, k) : !!find(k),
-              ownKeys: t => [...keys(), ...Reflect.ownKeys(t)],
-              getOwnPropertyDescriptor: (t, k) => typeof k === "string" && k !== "children" ? (find(k) ? { enumerable: true, configurable: true, value: read(k) } : undefined) : Reflect.getOwnPropertyDescriptor(t, k),
-            });
-          }
-          let children: ViewValue | null = null;                   // RG-4c: instantiated where first read — owned by the reader's region, named by the caller's
-          Object.defineProperty(props, "children", { enumerable: true, get: () => { if (!children) { const owner = this.tracking?.region ?? region; const cr = new Region(owner, this, owner.boundary, region); children = new ViewValue(cr, m.children.map(c => this.inst1(c, cr))); } return children; } });
-          r.scope.set(comp.props, { constant: props });
-          this.declare(comp.decls, r);
-          return { k: "comp", inst: { region: r, items: comp.view.map(c => this.inst1(c, r)) } };
+          return this.apply(b.comp, b.home, m, region);
         }
         return { k: "el", tag: m.tag, attrs: m.attrs.map(a => ({ name: a.name, node: this.mkNode("reader", a.name, region, /^on[A-Z:]/.test(a.name) ? rt => rt.untracked(() => rt.evalExpr(a.e, region)) : rt => rt.evalExpr(a.e, region)) })), children: m.children.map(c => this.inst1(c, region)) };   // 07 §5: an event handler is an imperative closure
       }
+      case "mif":
       case "mif": return { k: "mif", m, cond: this.mkNode("reader", "if", region, rt => { const c = rt.evalExpr(m.c, region); return isAbsent(c) ? c : Boolean(c); }), region, committed: null, inflight: null };
       case "mfor": return { k: "mfor", m, xs: this.mkNode("reader", "for", region, rt => rt.evalExpr(m.xs, region)), region, committedRows: [], inflightRows: [], rowsOpenedBy: 0 };
       case "loading": case "errored": {

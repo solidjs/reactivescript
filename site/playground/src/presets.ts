@@ -84,7 +84,8 @@ export default component App() {
   action save(next: string) {
     guess name := next
     affects name
-    onFlush(() => { saveError := "" })
+    saveError := ""
+    guess saveError := ""
     try {
       let saved = await saveName(next)
       name := saved
@@ -97,10 +98,10 @@ export default component App() {
     {errored fallback(e) { <p class="error">{e.message}</p> } {
       {loading fallback { <p>Loading…</p> } {
         <h2 class={pending? name ? "saving" : ""}>Hello, {name}</h2>
+        <input value={draft} onInput={(e) => { draft := e.currentTarget.value }} />
+        <button type="button" onClick={() => save(draft)}>Save</button>
       }}
     }}
-    <input value={draft} onInput={(e) => { draft := e.currentTarget.value }} />
-    <button type="button" onClick={() => save(draft)}>Save</button>
     {if saveError != "" { <p class="error">{saveError}</p> }}
   </section>
 

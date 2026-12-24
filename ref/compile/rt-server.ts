@@ -10,7 +10,7 @@ import { holds, reportLine } from "./holds.ts";
 import { Portal as WebPortal } from "@solidjs/web";
 import { getObserver } from "solid-js";
 import { provideRequestEvent } from "@solidjs/web/storage";
-import { Show, For, Loading, Errored, createComponent, createSignal, createMemo, createEffect, createOptimistic, createOptimisticStore, createStore, createProjection, createDeferred, untrack, latest, isPending, deep, NotReadyError, getOwner, runWithOwner, getNextChildId, runInServerComponentScope, omit } from "solid-js";
+import { Show, For, Loading, Errored, createComponent, dynamicComponent, createSignal, createMemo, createEffect, createOptimistic, createOptimisticStore, createStore, createProjection, createDeferred, untrack, latest, isPending, deep, NotReadyError, getOwner, createOwner, runWithOwner, getNextChildId, runInServerComponentScope, omit } from "solid-js";
 import { escape, renderToStream, markSafeError, generateHydrationScript } from "@solidjs/web";
 import { $PROXY } from "@solidjs/signals";
 
@@ -171,6 +171,8 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
     settle: (p: unknown, match: (err: unknown) => boolean, alt: (err: unknown) => unknown) => p && typeof (p as Promise<unknown>).then === "function" ? (p as Promise<unknown>).then(v => v, err => { if (match(err)) return alt(err); throw err; }) : p,
     /** RG-8: Solid's Portal — client-only: the server renders nothing for it, the browser renders it once it has the page. */
     Portal: WebPortal,
+    /** RG-4e: \`<props.icon />\`, a component the caller passed, applied here (Solid's \`dynamicComponent\`). */
+    Dyn: (p: { $c: () => unknown }) => createComponent(dynamicComponent(() => p.$c() as never) as never, omit(p as never, "$c" as never) as never),
     /** CSS-2: a dynamic class with the view's scope class after it. */
     scopedClass: (v: unknown, hash: string) => v == null || v === false || v === "" ? hash : `${v} ${hash}`,
     /** SV-7b: a client question — not asked on the server; the browser asks it once hydrated (Solid's \`ssrSource: "client"\`). */
@@ -219,6 +221,9 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
     // ---- context (RG-7): the server build's owner context, keyed by the declaration ----
     owner: () => getOwner(),
     context(name: string, dflt: (() => unknown) | null): Ctx { return { name, id: Symbol(name), dflt, owner: getOwner(), dv: dflt ? { get: createMemo(dflt as any) as Acc } : null }; },
+    /** RG-7b: a component that provides runs in an owner of its own (transparent: hydration keys are its parent's), so its
+     *  provision is not its siblings' — the server build calls a component as a plain function, in its parent's owner. */
+    own: <T>(f: () => T): T => runWithOwner(createOwner({ transparent: true }), f),
     provide(c: Ctx, e: Entry) { const o = getOwner() as any; o._context = { ...o._context, [c.id]: e }; },
     use(c: Ctx, owner: Owner): Entry {
       const e = ((owner ?? getOwner()) as any)?._context?.[c.id]; if (e) return e;
@@ -232,7 +237,11 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
     errorClass: (name: string, params: string[], message: (...args: unknown[]) => unknown) => errorClass(name, params, message, `${name}#${classSeq++}`),   // a declaration's identity, sent with its failures (SV-5a)
     isA, PANIC, catchMemo: catchAcc, tryCatch, catchRead,
     throw: (e: unknown): never => { throw e; },
-    eq: (a: unknown, b: unknown) => a === b,
+    /** `x == null` reads x: a store is the same object before its answer, so it is read here to wait for it (S-store-11);
+     *  a hole has no observer here, and no handler runs here, so there is nothing to ask first. */
+    eq: (a: unknown, b: unknown) => { if (a == null) readWhole(b); else if (b == null) readWhole(a); return a === b; },
+    /** ST-5: a store tested whole (`!rows`, `rows ? … : …`, `rows && …`, `if rows`) reads it (S-store-12). */
+    cond: <T>(v: T): T => { if (v !== null && typeof v === "object" && (v as any)[$PROXY] === v) readWhole(v); return v; },
     untrack, omit, latest: (f: () => unknown) => latest(() => latestWhole(f())), isPending: (f: () => unknown) => isPending(() => readWhole(f())),
     fmt,
 

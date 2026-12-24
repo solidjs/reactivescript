@@ -6,11 +6,11 @@ import { classMap } from "../src/style.ts";
 import { inferredAction } from "../src/infer.ts";
 import type { Decl, Expr, Markup, Program, Stmt } from "../src/ast.ts";
 import { createRenderer } from "@solidjs/universal";
-import { Show, For, Loading, Errored } from "solid-js";
+import { Show, For, Loading, Errored, dynamicComponent } from "solid-js";
 import { getObserver } from "@solidjs/signals";
 import {
   createSignal, createMemo, createEffect, createOptimistic, createOptimisticStore, createStore, createProjection, createDeferred,
-  createRoot, createRenderEffect, flush, untrack, latest, isPending, action, refresh, affects, until, onSettled, onFlush, NotReadyError, resetErrorHalt, createContext, getContext, setContext, getOwner, runWithOwner, $PROXY, createErrorBoundary, omit, merge
+  createRoot, createRenderEffect, flush, untrack, latest, isPending, action, refresh, affects, until, onSettled, onFlush, NotReadyError, resetErrorHalt, createContext, getContext, setContext, getOwner, runWithOwner, $PROXY, $RECORD, createErrorBoundary, omit, merge
 } from "@solidjs/signals";
 
 const noFlight = (v: unknown) => { if (v instanceof Flight || v instanceof Promise) throw new Unsupported("`await` not in tail position (the oracle lowers a tail `await` to the memo's result)"); };
@@ -54,6 +54,8 @@ function assignDraft(draft: any, v: unknown) {
   Object.assign(draft, v);
 }
 
+/** A store or one of its rows; `merge`/`omit` views, such as props, answer `$PROXY` too, and carry a `$RECORD`. */
+const isStore = (v: unknown): boolean => v !== null && typeof v === "object" && (v as any)[$PROXY] === v && (v as any)[$RECORD] === undefined;
 /** EF-2: effect inputs compare as values: arrays and plain objects (a store's snapshot) by their contents. */
 const sameInput = (a: unknown, b: unknown): boolean => {
   if (Object.is(a, b)) return true;
@@ -362,7 +364,7 @@ export class Oracle {
           const inputs = d.inputs; for (const e of inputs) this.hoistAwaits(null, e, scope, false);
           const apply = (vals: unknown[]) => { const env = new Map<string, unknown>(); vals.forEach((v, i) => env.set(`$${i}`, v)); const r = this.runStmts(d.body, scope, env); return typeof r === "function" ? (r as () => void) : undefined; };
           let last: unknown[] | null = null;
-          createEffect(() => inputs.map(e => { const v = this.ev(e, scope); return v !== null && typeof v === "object" && (v as any)[$PROXY] === v ? readCopy(v) : v; }), {   // a store enters whole, as a snapshot
+          createEffect(() => inputs.map(e => { const v = this.ev(e, scope); return isStore(v) ? readCopy(v) : v; }), {   // a store enters whole, as a snapshot
             effect: (vals: unknown[]) => { if (last && last.length === vals.length && vals.every((v, i) => sameInput(v, last![i]))) return; last = vals; return apply(vals); },   // EF-3: fires when an input changed (an error in between is a change)
             error: () => { last = null; },   // EF-2a: a failed input doesn't fire the apply; the next answer does
           } as any);
@@ -461,7 +463,7 @@ export class Oracle {
           }
           case "fn": { const f = b.decl, home = b.home; return (...args: unknown[]) => { const en = new Map<string, unknown>(); f.params.forEach((p, i) => en.set(p.name, args[i])); return this.ev(f.tail, home, en); }; }
           case "action": return b.run;
-          case "comp": throw new Error("component applied outside a view");
+          case "comp": { const comp = b.decl, home = b.home; return (p: any) => { const s2 = new Scope(home); s2.vars.set(comp.props, { k: "const", value: p }); return this.region(comp.decls, comp.view, s2); }; }   // RG-4e, MO-11c: a component as a value
         }
       }
       case "member": { const o = this.ev(e.o, scope, env) as any; noFlight(o); return o == null ? undefined : o[e.p]; }
@@ -479,9 +481,9 @@ export class Oracle {
         for (let s: Scope | null = scope; s; s = s.parent) { const h = hoistedOf.get(s)?.get(e); if (h) return h(); }   // a hoisted `await`: its own node, read here
         const v = this.ev(e.e, scope, env); return !e.stream && v instanceof Flight ? v.first : v;   // in tail position the memo returns the flight (R-1): a stream for `await*`, else its one answer
       }   // in tail position the memo returns the flight (R-1); elsewhere the operand checks below refuse it
-      case "latest": { const was = this.imperative; this.imperative = 0; try { return latest(() => { const v = this.ev(e.e, scope, env); return v !== null && typeof v === "object" && (v as any)[$PROXY] === v ? readCopy(v) : v; }); } finally { this.imperative = was; } }   // R-12: `latest` of a value that never had one throws, in a handler as anywhere (Solid S-28)
+      case "latest": { const was = this.imperative; this.imperative = 0; try { return latest(() => { const v = this.ev(e.e, scope, env); return isStore(v) ? readCopy(v) : v; }); } finally { this.imperative = was; } }   // R-12: `latest` of a value that never had one throws, in a handler as anywhere (Solid S-28)
       case "pending": return isPending(() => { const v = this.ev(e.e, scope, env); if (v !== null && typeof v === "object") Reflect.ownKeys(v); return v; });   // Solid D-23: the probe judges reads, so a structured value is read whole
-      case "if": return this.ev(e.c, scope, env) ? this.ev(e.t, scope, env) : this.ev(e.f, scope, env);
+      case "if": return cond(this.ev(e.c, scope, env)) ? this.ev(e.t, scope, env) : this.ev(e.f, scope, env);
       case "throw": throw this.ev(e.e, scope, env);                    // R-f-3
       case "serverfn": { let f = this.serverFns.get(e); if (!f) this.serverFns.set(e, (f = this.serverFn({ name: this.serverNames.get(e) ?? "server fn", params: e.params, body: e.body }, scope))); return f; }   // SF-1d
       case "catch": {                                                  // R-f-4: a matching failure becomes a value
@@ -491,9 +493,10 @@ export class Oracle {
         if (this.imperative) { try { return this.ev(e.e, scope, env); } catch (err) { if (err instanceof NotReadyError || !match(err)) throw err; return alt(err); } }
         return boundaryRead(() => { const v = this.ev(e.e, scope, env); noFlight(v); return v; }, match, alt)();   // Solid: an error read inside try still reaches the boundary — a catch is a boundary around the read
       }
-      case "un": { const v = this.ev(e.e, scope, env) as any; noFlight(v); return e.op === "!" ? !v : -v; }
+      case "un": { const v = this.ev(e.e, scope, env) as any; noFlight(v); return e.op === "!" ? !cond(v) : -v; }
       case "bin": {
         const l = this.ev(e.l, scope, env) as any; noFlight(l);
+        if (e.op === "&&" || e.op === "||" || e.op === "??") cond(l);
         if (e.op === "&&") return l ? this.ev(e.r, scope, env) : l;
         if (e.op === "||") return l ? l : this.ev(e.r, scope, env);
         if (e.op === "??") return l != null ? l : this.ev(e.r, scope, env);
@@ -580,9 +583,9 @@ export class Oracle {
     const run = action(function* (...args: unknown[]) {
       const env = new Map(outer); params.forEach((p, i) => env.set(p, args[i]));
       env.set("log", (...a: unknown[]) => { self.log.push(`log(${a.map(fmt).join(", ")})`); });
-      const names = heldAnswers(body);                                   // AC-1i (#126): the answers the body holds
-      if (!names.size) { const r = yield* self.block(body, scope, env); return r ? r.value : undefined; }
-      const h = Object.assign(holds(v => v instanceof Flight ? v.first : v, e => { self.log.push(reportLine(fmt, e)); }), { names });
+      const sites = heldAnswers(body);                                   // AC-1i (#126): the answers the body holds
+      if (!sites.size) { const r = yield* self.block(body, scope, env); return r ? r.value : undefined; }
+      const h = Object.assign(holds(v => v instanceof Flight ? v.first : v, e => { self.log.push(reportLine(fmt, e)); }), { sites });
       env.set("__h", h);
       try { const r = yield* self.block(body, scope, env); return r ? r.value : undefined; } finally { h.end(); }
     });
@@ -623,7 +626,7 @@ export class Oracle {
         const awaited = top?.k === "await" ? top : caught ? caught.e as Extract<Expr, { k: "await" }> : null;
         if (awaited) {                                                  // AC-1 / R-f-4: with its catch, a try around the yield
           let r: unknown;
-          try { const v = untrack(() => self.ev(awaited.e, scope, env)); const h = env.get("__h") as (ReturnType<typeof holds> & { names: Set<string> }) | undefined; if (h && awaited.e.k === "id" && h.names.has(awaited.e.name)) h.take(v); r = v instanceof Flight ? yield v.first : v instanceof Promise ? yield v : v; }
+          try { const v = untrack(() => self.ev(awaited.e, scope, env)); const h = env.get("__h") as (ReturnType<typeof holds> & { sites: Set<Expr> }) | undefined; if (h && awaited.e.k === "id" && h.sites.has(awaited.e)) h.take(v); r = v instanceof Flight ? yield v.first : v instanceof Promise ? yield v : v; }
           catch (e) { if (!caught || e instanceof NotReadyError || !isA(e, self.classValues(caught.classes, scope))) throw e; const en = new Map(env); if (caught.name) en.set(caught.name, e); self.imperative++; try { r = untrack(() => self.ev(caught.alt, scope, en)); } finally { self.imperative--; } }
           if (s.k === "let") env.set(s.name, r);
           continue;
@@ -637,7 +640,7 @@ export class Oracle {
         }
         if (s.k === "throw") throw untrack(() => self.ev(s.e, scope, env));
         let r: unknown; self.imperative++; try { r = self.stmt(s, scope, env); } finally { self.imperative--; }
-        if (s.k === "let") { const h = env.get("__h") as (ReturnType<typeof holds> & { names: Set<string> }) | undefined; if (h?.names.has(s.name)) h.own(env.get(s.name)); }
+        if (s.k === "let") { const h = env.get("__h") as (ReturnType<typeof holds> & { sites: Set<Expr> }) | undefined; if (h?.sites.has(s.e)) h.own(env.get(s.name)); }
         if (r instanceof Returned) return r;
       }
       return undefined;
@@ -655,9 +658,10 @@ export class Oracle {
       case "read": { const g = () => { const v = this.ev(m.e, scope); return isView(v) ? v : fmt(v); }; (g as { $read?: boolean }).$read = true; return g; }   // a view value (children) is inserted as structure
       case "el": {
         if (m.tag === "") return this.fragment(m.children, scope, inEl);     // `<>…</>`
-        if (/^[A-Z]/.test(m.tag)) {
-          const b = scope.lookup(m.tag); if (!b || b.k !== "comp") throw new Error(`unknown component ${m.tag}`);
-          const comp = b.decl, home = b.home;
+        const dyn = m.tag.includes(".") ? { k: "member" as const, o: { k: "id" as const, name: m.tag.slice(0, m.tag.indexOf(".")) }, p: m.tag.slice(m.tag.indexOf(".") + 1) } : /^[A-Z]/.test(m.tag) && scope.lookup(m.tag)?.k !== "comp" ? { k: "id" as const, name: m.tag } : null;
+        if (/^[A-Z]/.test(m.tag) || dyn) {
+          const b = dyn ? null : scope.lookup(m.tag); if (!dyn && (!b || b.k !== "comp")) throw new Error(`unknown component ${m.tag}`);
+          const comp = b?.k === "comp" ? b.decl : null, home = b?.k === "comp" ? b.home : null;
           const parts: unknown[] = []; let run: Record<string, unknown> | null = null;    // 07 §4: a spread is a function source of Solid's merge, between runs of named props
           for (const a of m.attrs) {
             if (a.name === "...") { run = null; parts.push(() => this.ev(a.e, scope)); continue; }
@@ -666,7 +670,8 @@ export class Oracle {
           }
           const kids = {}; Object.defineProperty(kids, "children", { enumerable: true, get: () => this.fragment(m.children, scope) }); parts.push(kids);
           const props = parts.length === 1 ? kids : (merge as (...xs: unknown[]) => Record<string, unknown>)(...parts);
-          return R.createComponent((p: any) => { const s2 = new Scope(home); s2.vars.set(comp.props, { k: "const", value: p }); return this.region(comp.decls, comp.view, s2); }, props);
+          if (dyn) return R.createComponent(dynamicComponent(() => this.ev(dyn, scope) as any) as any, props);   // RG-4e: the component the caller passed, applied here (Solid's dynamicComponent)
+          return R.createComponent((p: any) => { const s2 = new Scope(home!); s2.vars.set(comp!.props, { k: "const", value: p }); return this.region(comp!.decls, comp!.view, s2); }, props);
         }
         const el = R.createElement(m.tag);
         for (const a of m.attrs) { if (a.name === "...") { R.effect(() => this.ev(a.e, scope), (v: any) => { for (const k of v && typeof v === "object" ? Object.keys(v) : []) R.setProp(el, k, v[k]); }); continue; } if (/^on[A-Z:]/.test(a.name)) { const h = untrack(() => { this.imperative++; try { return this.ev(a.e, scope); } finally { this.imperative--; } }); R.setProp(el, a.name, h); } else R.effect(() => this.ev(a.e, scope), v => { R.setProp(el, a.name, v); }); }   // 07 §5: a handler is an imperative closure
@@ -676,7 +681,7 @@ export class Oracle {
       case "mif": {
         const narrowed = m.c.k === "id" ? m.c.name : null;
         return R.createComponent(Show as any, {
-          get when() { return self.ev(m.c, scope); },
+          get when() { return cond(self.ev(m.c, scope)); },
           get fallback() { const s2 = new Scope(scope); return self.region(m.fDecls, m.f, s2); },
           children: (item: () => unknown) => { const s2 = new Scope(scope); if (narrowed) s2.vars.set(narrowed, { k: "memo", get: item }); return self.region(m.tDecls, m.t, s2); },
         });
@@ -718,7 +723,11 @@ export class Oracle {
 }
 
 /** ST-2d / #129: `==` through a store compares proxies, which are stable across edits (solidjs/solid#5512). */
-const same = (a: unknown, b: unknown): boolean => a === b;
+/** `x == null` reads x: a store is the same object before its answer, so it is read here to wait for it (S-store-11). */
+/** ST-5: a store tested whole (`!rows`, `rows ? … : …`, `rows && …`, `if rows`) is the same object before and after its
+ *  answer, so the test reads it, to wait for the answer and fail with its question (S-store-12). */
+const cond = (v: unknown): unknown => { if (getObserver() && v !== null && typeof v === "object" && (v as any)[$PROXY] === v) Reflect.ownKeys(v); return v; };
+const same = (a: unknown, b: unknown): boolean => { if (getObserver()) { const v = a == null ? b : b == null ? a : null; if (v !== null && typeof v === "object") Reflect.ownKeys(v); } return a === b; };
 const BIN: Record<string, (a: any, b: any) => unknown> = {
   "+": (a, b) => a + b, "-": (a, b) => a - b, "*": (a, b) => a * b, "/": (a, b) => a / b, "%": (a, b) => a % b,
   "==": (a, b) => same(a, b), "!=": (a, b) => !same(a, b),   // identity through a store is the raw object's (ST-2 keeps identity; Solid wraps)

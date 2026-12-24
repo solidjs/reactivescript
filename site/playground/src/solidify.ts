@@ -319,6 +319,18 @@ function errorClasses(code: string): string {
     const test = cs[1].split(",").map((c) => `${p}() instanceof ${c.trim()}`).join(" || ");
     code = code.slice(0, i) + `<Errored fallback={(${p}) => {\nif (!(${test})) throw ${p}();\nreturn ${fb[2].replace(/\b__err\b/g, p)};\n}}` + code.slice(k);
   }
+  // RG-4e: a component prop applied (`<props.icon />`) is Solid's <Dynamic component={…}>, which swaps it when it changes
+  for (let i = code.indexOf("<__rt.Dyn $c={"); i >= 0; i = code.indexOf("<__rt.Dyn $c={", i + 1)) {
+    const o = i + "<__rt.Dyn $c=".length;
+    let k = close(code, o);
+    const c = code.slice(o + 1, k - 1).trim().replace(/^\(\)\s*=>\s*/, "");
+    const head = `<Dynamic component={${c}}`;
+    code = code.slice(0, i) + head + code.slice(k);
+    for (k = i + head.length; k < code.length && code[k] !== ">"; k++) if (code[k] === "{") k = close(code, k) - 1;
+    const empty = /^>\s*<\/__rt\.Dyn>/.exec(code.slice(k));
+    if (empty) code = code.slice(0, k).trimEnd() + " />" + code.slice(k + empty[0].length);
+  }
+  code = code.replace(/<\/__rt\.Dyn>/g, "</Dynamic>");
   return code.replace(/<\/__rt\.TypedErrored>/g, "</Errored>");
 }
 
@@ -331,6 +343,19 @@ export function solidify(code: string): string {
   for (const m of code.matchAll(/^import \{([^}]*)\}/gm)) for (const x of m[1].split(",")) taken.add(x.trim().split(/\s+as\s+/).pop()!.replace(/^[vw]\$/, ""));
   const setter = (n: string) => (taken.has(`set${cap(n)}`) ? `set${cap(n)}Value` : `set${cap(n)}`);
 
+  // RG-7b: `return __rt.own(() => { … })`, a component that provides run in an owner of its own on the server: in Solid the
+  // provider's own owner does that, so the body is the component's
+  for (let i = code.indexOf("return __rt.own("); i >= 0; i = code.indexOf("return __rt.own(", i + 1)) {
+    const open = i + "return __rt.own".length;
+    const { list, end } = args(code, open);
+    const f = /^\(\)\s*=>\s*([\s\S]*)$/.exec((list[0] ?? "").trim());
+    if (!f) continue;
+    const body = f[1].trim();
+    const semi = code[end] === ";" ? end + 1 : end;
+    code = code.slice(0, i) + (body.startsWith("{") ? body.slice(1, close(body, 0) - 1).trim() : `return ${body};`) + code.slice(semi);
+  }
+  // ST-5: `__rt.cond(x)` reads a store tested whole; Solid's own form tests it as it is
+  code = eachCall(code, "__rt.cond", (a) => (a.length === 1 ? a[0] : undefined));
   // import aliases: `import { f as w$f }` and `const v$f = w$f;` are one name
   code = code.replace(/(\w+) as w\$\1\b/g, "$1").replace(/^\s*const v\$(\w+) = w\$\1;\n/gm, "");
   // at the module's top level (a server fn's body) an import is still read by its alias
@@ -365,6 +390,8 @@ export function solidify(code: string): string {
     const seed = unseed(a[1] ?? "undefined");
     const prim = /^[[{]/.test(seed.trim()) ? "createStore" : "createSignal";
     if (prim === "createStore") stores.add(JSON.parse(a[0]));
+    // guessed (AC-3): a truth signal, and the optimistic layer a guess writes over it
+    else if (a[2] === "true") optimistic.add(JSON.parse(a[0])), used.add("createOptimistic");
     used.add(prim);
     return `${prim}(${seed})`;
   });
@@ -600,6 +627,7 @@ export function solidify(code: string): string {
     code = code.slice(0, wrap.index) + wrap[1].replace(/^\t\t/gm, "") + (one ? `export default ${one[1]};\n` : `export default function Root() {\nreturn ${wrap[2].trim()};\n}\n`);
   }
 
+  const web = /<Dynamic[\s>]/.test(code) ? `import { Dynamic } from "@solidjs/web";\n` : "";
   // a component used with no children is passed none, not an empty list
   code = inCode(code, (part) => part.replace(/\s+children=\{\[\]\}(?=\s*\/?>)/g, ""));
   // a provided value is an accessor, so `use c` alone is what useContext returns
@@ -608,5 +636,5 @@ export function solidify(code: string): string {
   if (/\binstanceof NotReadyError\b/.test(code)) used.add("NotReadyError");
   for (const c of ["Errored", "Loading", "For", "Show", "Repeat"]) if (new RegExp(`<${c}[\\s>]`).test(code)) used.add(c);
   const head = used.size ? `import { ${[...used].sort().join(", ")} } from "solid-js";\n` : "";
-  return head + code;
+  return head + web + code;
 }

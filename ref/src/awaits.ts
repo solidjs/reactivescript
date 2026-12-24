@@ -2,6 +2,7 @@
 // equation that are not its result, each with the conditions under which the equation reaches it (E-11: an arm not selected is
 // not demanded, so its flight is not asked). The oracle and the compiler hoist each into its own async node, asked only while
 // its guards hold; the equation reads that node where the `await` was.
+import { freeNames, freeNamesStmts } from "./check.ts";
 import type { Expr, Markup, Stmt } from "./ast.ts";
 
 export type Guard = { e: Expr; neg?: boolean; nullish?: boolean };
@@ -82,31 +83,54 @@ export function innerCatches(root: Expr): HoistedCatch[] {
   return out;
 }
 
-/** AC-1i (#126): the answers an action holds — each `let b = e` (not itself awaited) of its body whose every use is a
- *  statement-level `await b` (with or without `catch`) of the same body, declared once. The action observes `b` as it binds
- *  it, so a rejection before its `await` is not a global unhandled rejection, and reports one nobody consumed when it exits.
- *  A binding used any other way (passed on, stored, read in a closure) is plain JavaScript and is not held. An inline
- *  `action { … }` is its own run, with its own answers. */
-export function heldAnswers(body: Stmt[]): Set<string> {
-  const decls = new Map<string, number>(); const cands = new Set<string>(); const awaits = new Map<string, number>(); const ids = new Map<string, number>();
-  const awaitedId = (e: Expr): string | null => { const a = e.k === "catch" ? e.e : e; return a.k === "await" && a.e.k === "id" ? a.e.name : null; };
-  const stmts = (ss: Stmt[]): void => {
+/** AC-1i (#126). Match by binding, not spelling. Mark the initializer to own
+ *  and each await operand to consume. An ordinary read disqualifies only
+ *  the binding visible there, including a capture by another action. */
+export function heldAnswers(body: Stmt[]): Set<Expr> {
+  type Binding = { init: Expr; reads: Expr[]; escapes: boolean };
+  const bindings: Binding[] = [];
+  function block(ss: Stmt[], outer: Map<string, Binding>, shadow?: string) {
+    const env = new Map(outer);
+    if (shadow) env.delete(shadow);
     for (const s of ss) {
-      if (s.k === "let" || s.k === "expr") {
-        const n = awaitedId(s.e); if (n) awaits.set(n, (awaits.get(n) ?? 0) + 1);
-        if (s.k === "let") { decls.set(s.name, (decls.get(s.name) ?? 0) + 1); const top = s.e.k === "catch" ? s.e.e : s.e; if (top.k !== "await") cands.add(s.name); }
+      const uses = new Set<string>();
+      if (s.k === "sif") {
+        freeNames(s.c, new Set(), uses);
+        block(s.t, env);
+        block(s.f, env);
+      } else if (s.k === "try") {
+        block(s.body, env);
+        if (s.handler) block(s.handler, env, s.catchName);
+        if (s.fin) block(s.fin, env);
+      } else {
+        const top = s.k === "let" || s.k === "expr" ? s.e : null;
+        const a = top?.k === "catch" ? top.e : top;
+        if (a?.k === "await" && a.e.k === "id") {
+          env.get(a.e.name)?.reads.push(a.e);
+          if (a.init) freeNames(a.init, new Set(), uses);
+          if (top?.k === "catch") freeNames(top.alt, new Set(top.name ? [top.name] : []), uses);
+        } else freeNamesStmts([s], new Set(), uses);
       }
-      else if (s.k === "sif") { stmts(s.t); stmts(s.f); }
-      else if (s.k === "try") { stmts(s.body); if (s.handler) stmts(s.handler); if (s.fin) stmts(s.fin); }
+      for (const name of uses) {
+        const b = env.get(name);
+        if (b) b.escapes = true;
+      }
+      if (s.k === "let") {
+        const top = s.e.k === "catch" ? s.e.e : s.e;
+        if (top.k === "await") env.delete(s.name);
+        else {
+          const b: Binding = { init: s.e, reads: [], escapes: false };
+          bindings.push(b);
+          env.set(s.name, b);
+        }
+      }
     }
-  };
-  const count = (x: unknown): void => {
-    if (!x || typeof x !== "object") return;
-    if (Array.isArray(x)) { x.forEach(count); return; }
-    const o = x as Record<string, unknown>;
-    if (o.k === "id" && typeof o.name === "string") ids.set(o.name, (ids.get(o.name) ?? 0) + 1);
-    for (const v of Object.values(o)) count(v);
-  };
-  stmts(body); count(body);
-  return new Set([...cands].filter(n => decls.get(n) === 1 && (awaits.get(n) ?? 0) > 0 && awaits.get(n) === ids.get(n)));
+  }
+  block(body, new Map());
+  const sites = new Set<Expr>();
+  for (const b of bindings) if (!b.escapes && b.reads.length) {
+    sites.add(b.init);
+    for (const read of b.reads) sites.add(read);
+  }
+  return sites;
 }

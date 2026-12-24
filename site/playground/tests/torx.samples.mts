@@ -1,4 +1,23 @@
 export const extra: Record<string, string> = {
+  "component props": `component Star() { <i>*</i> }
+component Dot() { <i>o</i> }
+component Badge(props: { icon?: Component; label: string }) {
+  <p>
+    {if props.icon {
+      <span><props.icon /></span>
+    }}
+    {props.label}
+  </p>
+}
+
+export default component App() {
+  source starred := true
+  <main>
+    <Badge icon={starred ? Star : Dot} label="a" />
+    <Badge label="b" />
+  </main>
+}
+`,
   "a first paint": `export default component App() {
   source id := 1
   a = await fetch("a:" + id) -> "first"
@@ -8,6 +27,23 @@ export const extra: Record<string, string> = {
       <p>{a} {pending? a ? "busy" : "idle"}</p>
     }}
   </main>
+}
+`,
+  "a guess over a plain source": `export default component App() {
+  source name := "Ann"
+  source err := ""
+  action rename(to: string) {
+    err := ""
+    guess err := ""
+    guess name := to
+    try {
+      let r = await fetch("save:" + to)
+      name := r
+    } catch (e) {
+      err := e.message
+    }
+  }
+  <button onClick={() => rename("Bob")}>{name}{err}</button>
 }
 `,
   "catches on awaits": `export error Gone(n: number) => \`gone \${n}\`
@@ -142,6 +178,38 @@ export default component App() {
 
 // Solid written by hand, not taken from the view: what converts must compile, what does not must say why
 export const samples: Record<string, { solid: string; files?: Record<string, string>; problems?: number; diagnostics?: string[]; helpers?: string[]; has?: string[] }> = {
+  "component props": { solid: `import { createSignal, Show } from "solid-js";
+import { Dynamic } from "@solidjs/web";
+import type { Component } from "solid-js";
+
+function Star() {
+  return <i>*</i>;
+}
+function Dot() {
+  return <i>o</i>;
+}
+function Button(props: { icon?: Component; label: string }) {
+  return (
+    <button>
+      <Show when={props.icon}>
+        <Dynamic component={props.icon} />
+      </Show>
+      {props.label}
+    </button>
+  );
+}
+
+export default function App() {
+  const [starred, setStarred] = createSignal(true);
+  return (
+    <main>
+      <Button icon={starred() ? Star : Dot} label="star" />
+      <Button label="plain" />
+      <button onClick={() => setStarred(!starred())}>toggle</button>
+    </main>
+  );
+}
+`, has: ["<props.icon />", "icon?: Component"] },
   counter: { solid: `import { createSignal, createMemo } from "solid-js";
 
 export default function Counter() {

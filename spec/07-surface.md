@@ -553,7 +553,16 @@ Expr      ::= TSExpr with §3's removals and additions
     will answer reads wrong on its face (`guess saveError := …`: the eval's
     pilot runs wrote that nine times as `optimistic`, `GUESS_NO_QUESTION`).
     (A guess on a `:=` source became legal on 2026-11-20, decision 21, so
-    that misuse is now a "while it runs" value that reverts.) `optimistic` is not reserved: Solid's primitive keeps its name, and the
+    that misuse is now a "while it runs" value that reverts.)
+    An action that hides its old error at once does it that way (ruled
+    2026-12-22, replacing the `onFlush` clear of 2026-11-11): the action
+    guesses it will work, `guess err := ""`. Whether to is the author's
+    choice; without it the error stays up until the action ends. Either
+    way the plain writes show then: `err := ""` at the start, so that an
+    earlier action's success does not wipe a later one's error, and
+    `err := e.message` in the catch (S-guess-error-1). When two
+    tries both fail, the failure that arrived last shows; that is fine
+    (ruled 2026-12-22). `optimistic` is not reserved: Solid's primitive keeps its name, and the
     keyword need not. `source` was weighed against `state`
     and `signal` the same day and kept (decision 2): `signal` reads as atomic
     beside stores, and an equation is state too.

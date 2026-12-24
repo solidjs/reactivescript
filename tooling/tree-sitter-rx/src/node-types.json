@@ -1611,6 +1611,46 @@
     }
   },
   {
+    "type": "component_signature",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "parameters": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "formal_parameters",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "fails_row",
+          "named": true
+        },
+        {
+          "type": "shape_row",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "computed_property_name",
     "named": true,
     "fields": {},
@@ -2265,6 +2305,10 @@
             "named": true
           },
           {
+            "type": "component_signature",
+            "named": true
+          },
+          {
             "type": "context_declaration",
             "named": true
           },
@@ -2397,6 +2441,21 @@
     }
   },
   {
+    "type": "fails_row",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "type_identifier",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "finally_clause",
     "named": true,
     "fields": {
@@ -2452,6 +2511,10 @@
         },
         {
           "type": "component_declaration",
+          "named": true
+        },
+        {
+          "type": "component_signature",
           "named": true
         },
         {
@@ -2630,6 +2693,10 @@
       "multiple": true,
       "required": false,
       "types": [
+        {
+          "type": "fails_row",
+          "named": true
+        },
         {
           "type": "pure",
           "named": true
@@ -5232,6 +5299,10 @@
           "named": true
         },
         {
+          "type": "component_signature",
+          "named": true
+        },
+        {
           "type": "context_declaration",
           "named": true
         },
@@ -5334,6 +5405,16 @@
     "type": "property_signature",
     "named": true,
     "fields": {
+      "inside": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "property_identifier",
+            "named": true
+          }
+        ]
+      },
       "name": {
         "multiple": false,
         "required": true,
@@ -5855,6 +5936,21 @@
       "types": [
         {
           "type": "side",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "shape_row",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": false,
+      "types": [
+        {
+          "type": "shape_words",
           "named": true
         }
       ]
@@ -6746,6 +6842,10 @@
           "named": true
         },
         {
+          "type": "component_signature",
+          "named": true
+        },
+        {
           "type": "context_declaration",
           "named": true
         },
@@ -7352,6 +7452,10 @@
     "named": false
   },
   {
+    "type": "inside",
+    "named": false
+  },
+  {
     "type": "instanceof",
     "named": false
   },
@@ -7526,6 +7630,14 @@
   {
     "type": "set",
     "named": false
+  },
+  {
+    "type": "shape",
+    "named": false
+  },
+  {
+    "type": "shape_words",
+    "named": true
   },
   {
     "type": "shorthand_property_identifier",

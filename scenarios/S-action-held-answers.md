@@ -68,3 +68,40 @@ an abandoned failure stays diagnosable.
 
 B is still pending when the body ends; its later rejection is reported when
 it lands.
+
+## Variant: sibling branches reuse the same local name
+
+```rx
+export default component App() {
+  source answer := "-"
+  action run(left) {
+    if (left) {
+      let b = fetch("B")
+      let a = await fetch("A") catch (e) => ""
+      if (a == "") { return }
+      let r = await b catch (e) => "caught"
+      answer := r
+    } else {
+      let b = fetch("D")
+      let c = await fetch("C") catch (e) => ""
+      let r = await b catch (e) => "caught"
+      answer := r
+    }
+  }
+  <p>{answer}</p>
+}
+```
+
+| instant | action | frame | effect |
+| ------- | ------ | ----- | ------ |
+| 0 | mount | `-` | — |
+| 1 | handler `run(true)` | `-` | — |
+| 2 | reject "B" "declined" | `-` | — |
+| 3 | reject "A" "down" | `-` | reportError(declined) |
+| 4 | handler `run(false)` | `-` | — |
+| 5 | reject "D" "declined" | `-` | — |
+| 6 | resolve "C" "ok" | `caught` | — |
+
+The first branch leaves before awaiting its own `b`, so the action reports
+the abandoned rejection. The second branch consumes its own rejection.
+Renaming either local leaves both outcomes unchanged.

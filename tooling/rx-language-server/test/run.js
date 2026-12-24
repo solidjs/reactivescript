@@ -14,6 +14,10 @@ fs.mkdirSync(ws, { recursive: true });
 for (const f of fs.readdirSync(path.join(repo, "examples/shop"))) fs.copyFileSync(path.join(repo, "examples/shop", f), path.join(ws, f));
 fs.writeFileSync(path.join(ws, "api.d.ts"), "export declare function checkout(items: { id: number; qty: number }[], coupon: string): Promise<{ id: number }>;\n");
 fs.symlinkSync(path.join(repo, "ref/node_modules"), path.join(ws, "node_modules"), "dir");
+// TY-4b (#144): a JS module typed by its .d.rx, imported by an .rx module
+fs.writeFileSync(path.join(ws, "fmt.d.rx"), "export pure fn money(n: number): string\n");
+fs.writeFileSync(path.join(ws, "fmt.js"), "export const money = n => '$' + n.toFixed(2);\n");
+fs.writeFileSync(path.join(ws, "price.rx"), 'import pure { money } from "./fmt"\nexport component Price(props: { n: number }) {\n  <b>{money(props.n)}</b>\n}\n');
 fs.writeFileSync(path.join(ws, "tsconfig.json"), JSON.stringify({
   compilerOptions: { jsx: "preserve", jsxImportSource: "@solidjs/web", strict: true, noImplicitAny: false, target: "ES2022", module: "ESNext", moduleResolution: "Bundler", allowImportingTsExtensions: true, noEmit: true, skipLibCheck: true, lib: ["ES2022", "DOM"], types: [] },
   include: ["*.rx", "*.ts"],
@@ -107,6 +111,15 @@ const hoverText = h => !h ? "" : typeof h.contents === "string" ? h.contents : A
   check("in markup, after `props.product.`: Product's fields", l3.includes("name") && l3.includes("price"), l3.slice(0, 20));
   const h6 = await server.sendHoverRequest(ui.uri, at(uit, "onClick", 2));
   check("an attribute hovers as Solid's JSX type", /onClick/.test(hoverText(h6)), h6);
+
+  console.log("a JS module's .d.rx");
+  const price = await server.openTextDocument(path.join(ws, "price.rx"), "reactivescript");
+  const pt = price.getText();
+  const h7 = await server.sendHoverRequest(price.uri, at(pt, "money(props", 1));
+  check("an import typed by its .d.rx hovers as the .d.rx declares it (`function money(n: number): string`)", /function money\(n: number\): string/.test(hoverText(h7)), h7);
+  const d7 = await server.sendDefinitionRequest(price.uri, at(pt, "money(props", 1));
+  const r7 = d7?.[0]?.targetSelectionRange ?? d7?.[0]?.range;
+  check("and goes to its import", String(d7?.[0]?.targetUri ?? d7?.[0]?.uri).endsWith("price.rx") && r7?.start.line === 0, d7);
 
   await server.shutdown();
   console.log(`\n${pass} pass, ${fail} fail`);

@@ -595,8 +595,9 @@ export default component App() {
 
 ### INVALID_REFRESH_TARGET
 
-`refresh x` re-asks `x`'s question (AC-4), so `x` is an equation that awaits or a source declared with `=`. A source
-seeded with `:=` has nothing to re-ask: write it instead.
+`refresh x` re-asks `x`'s question (AC-4), so `x` is an equation whose own expression awaits or a source declared with
+`=`. A source seeded with `:=` has nothing to re-ask: write it instead. An equation that only reads another one
+(`detail = fetched`) has nothing to re-ask either: refresh the one that awaits (`refresh fetched`).
 
 ```rx before
 export default component App() {
@@ -1133,7 +1134,9 @@ export default component App() {
 
 ### UNKNOWN_COMPONENT
 
-A capitalised tag names a component declared or imported in this module (RG-4a).
+A capitalised tag names a component declared or imported in this module (RG-4a). A JS import is a component only
+when its `.d.rx` declares one: `export component X(props: { … })` (MO-11a). A prop applied as a tag, `<props.icon />`,
+must be declared `Component` in the props' type (RG-4e).
 
 ```rx before
 export default component App() {
@@ -1150,7 +1153,11 @@ export default component App() {
 
 ### COMPONENT_AS_VALUE
 
-A component is applied in markup, `<Greeting name="x" />`, not stored or called as a function (RG-4a).
+A component is applied in markup, `<Greeting name="x" />`, not stored or called as a function (RG-4a). The
+exceptions are a prop typed `Component`, of an `.rx` component or a JS one (`<Button icon={Star} />`, RG-4e, MO-11c),
+and a factory's arguments (`createRouter({ routes: [{ path: "/", component: Home }] })`, either side of a `? :` there
+included, MO-11f, MO-11g). A component prop is applied too (`<props.icon />`) or passed on (`icon={props.icon}`), not
+read.
 
 ```rx before
 component Greeting(props) { <p>{props.name}</p> }

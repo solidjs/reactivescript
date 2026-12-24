@@ -48,6 +48,8 @@ pub struct PropSig {
     pub p: Catch,
     pub rendered: bool,
     pub action: Option<(Catch, String)>,
+    /// MO-11c: a JS component's prop that takes a component value
+    pub component: bool,
 }
 #[derive(Debug, Clone)]
 pub struct Own {
@@ -253,6 +255,10 @@ fn line(file: &str, name: &str, x: &ExportSig) -> String {
                     if let Some((af, an)) = &v.action {
                         parts.push(format!("action {} catches({})", an, cls(af)));
                     }
+                    // RG-4e: a prop declared `Component`
+                    if v.component {
+                        parts.insert(0, "component".to_string());
+                    }
                     format!("{}{}", if f == "*" { "...props" } else { f }, if parts.is_empty() { String::new() } else { format!(": {}", parts.join(" ")) })
                 })
                 .collect();
@@ -360,7 +366,8 @@ fn row_words(s: &str) -> RowWords {
     }
     RowWords { rows, fails, rest: words[i..].join(" ") }
 }
-fn shape_of(s: Option<&str>) -> Result<Shape, String> {
+/// SV-7d's words (MO-9b; a JS component's, MO-11a).
+pub fn content_shape_of(s: Option<&str>) -> Result<Shape, String> {
     let mut sh = Shape::default();
     let Some(s) = s else { return Ok(sh) };
     for p in s.split(';').map(crate::parse::js_trim).filter(|x| !x.is_empty()) {
@@ -461,7 +468,7 @@ pub fn parse_signature(src: &str, file: &str) -> Result<ModSig, SignatureError> 
                     None => (crate::parse::js_trim(&f).to_string(), String::new()),
                 };
                 let fname = if fname0 == "...props" { "*".to_string() } else { fname0 };
-                let mut v = PropSig { f: Catch::Set(IndexSet::new()), p: Catch::Set(IndexSet::new()), rendered: true, action: None };
+                let mut v = PropSig { f: Catch::Set(IndexSet::new()), p: Catch::Set(IndexSet::new()), rendered: true, action: None, component: false };
                 let a = P_ACTION.captures(&spec);
                 let rest = match &a {
                     Some(a) => {
@@ -477,6 +484,10 @@ pub fn parse_signature(src: &str, file: &str) -> Result<ModSig, SignatureError> 
                     v.rendered = false;
                     v.f = Catch::All;
                     v.p = Catch::All;
+                }
+                // RG-4e
+                if crate::parse::js_trim(&rest).starts_with("component") && !crate::parse::js_trim(&rest)[9..].starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '$') {
+                    v.component = true;
                 }
                 if let Some(c) = P_CATCHES.captures(&rest) {
                     v.f = catch_of(&c[2]);
@@ -507,7 +518,7 @@ pub fn parse_signature(src: &str, file: &str) -> Result<ModSig, SignatureError> 
                     sig.stored.entry(f).or_default().push(if t == "module" { t } else { abs_key(file, &t) });
                 }
             }
-            sig.shape = Some(shape_of(C_SHAPE.captures(tail).map(|x| x.get(2).unwrap().as_str())).map_err(|e| fail(&e))?);
+            sig.shape = Some(content_shape_of(C_SHAPE.captures(tail).map(|x| x.get(2).unwrap().as_str())).map_err(|e| fail(&e))?);
             exports.insert(m[1].to_string(), ExportSig::Comp { sig });
             continue;
         }

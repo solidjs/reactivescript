@@ -196,6 +196,12 @@ struct Region {
     catches: Option<Catch>,
     /// children passed to a component: (the component's root, the site)
     kids: Option<(RId, RId)>,
+    /// RG-4e: a component value passed to that prop, read where the component applies it (else `children`)
+    kids_field: Option<String>,
+    /// RG-4e: an .rx component's props declared `Component`
+    comp_fields: Option<IndexSet<String>>,
+    /// MO-11: a JS component's root (or a factory's): its `Component` props take values among its children
+    js: bool,
     sig: Option<CompSig>,
 }
 
@@ -240,6 +246,34 @@ struct CtxInfo {
     contract: Option<(IndexSet<String>, IndexSet<String>)>,
 }
 
+/// MO-11f/g: what a declared JS fn's declaration says that a factory's call needs.
+#[derive(Debug)]
+struct JsInfo {
+    ptypes: Vec<Option<String>>,
+    aliases: IndexMap<String, String>,
+    fails: Option<Vec<String>>,
+}
+/// MO-11f/g: the components a factory was given, as they render: a component and what renders inside it, or a `? :`.
+#[derive(Debug, Clone)]
+enum VTree {
+    Comp(String, Vec<VTree>),
+    If(Vec<VTree>, Vec<VTree>),
+}
+fn wrap_tree(outer: Vec<VTree>, kids: &[VTree]) -> Vec<VTree> {
+    if outer.is_empty() {
+        return kids.to_vec();
+    }
+    outer
+        .into_iter()
+        .map(|o| match o {
+            VTree::Comp(n, mut k) => {
+                k.extend(kids.iter().cloned());
+                VTree::Comp(n, k)
+            }
+            VTree::If(a, b) => VTree::If(wrap_tree(a, kids), wrap_tree(b, kids)),
+        })
+        .collect()
+}
 struct Sym<'a> {
     kind: SymKind,
     name: String,
@@ -278,6 +312,10 @@ struct Sym<'a> {
     decl_env: Option<EId>,
     /// MO-10: a declared JS primitive (a fn) or an instance of one, or a part of it (an equation): what its result is
     foreign: Option<FShape>,
+    /// MO-11f: a component a JS factory made — the call's arguments, the scope they name from, and the factory (MO-11g)
+    factory: Option<(&'a [Expr], EId, Option<SId>)>,
+    /// MO-11f/g: a declared JS fn's parameter types, its file's type aliases, and what a component it makes fails with
+    js: Option<std::rc::Rc<JsInfo>>,
     /// MO-10d: bound from a foreign accessor — it may hold, as a question's reader does
     reader: bool,
     /// an action declared here: how many arguments a call passes (AC-1f)
@@ -321,6 +359,8 @@ impl<'a> Sym<'a> {
             action_decl: None,
             decl_env: None,
             foreign: None,
+            factory: None,
+            js: None,
             reader: false,
             arity: None,
             waits: None,
@@ -581,6 +621,22 @@ pub(crate) enum Node<'a> {
 }
 /// The children of a node in the order `Object.values` gives them; `paths`: also a write's target path (an object without
 /// `k`, which only a walk over every value reaches).
+/// AC-4: an equation's own expression awaits (a call it makes awaits, not a name it reads)
+fn own_await(e: &Expr) -> bool {
+    let mut stack = vec![Node::E(e)];
+    while let Some(n) = stack.pop() {
+        if let Node::E(x) = n {
+            match &x.k {
+                ExprKind::Fn { .. } | ExprKind::ServerFn { .. } | ExprKind::Peek(_) => continue,
+                ExprKind::Await { .. } => return true,
+                _ => {}
+            }
+        }
+        stack.extend(children(n, false));
+    }
+    false
+}
+
 pub(crate) fn children<'a>(n: Node<'a>, paths: bool) -> Vec<Node<'a>> {
     let mut out = vec![];
     let ss = |out: &mut Vec<Node<'a>>, ss: &'a [Stmt]| out.extend(ss.iter().map(Node::S));
@@ -743,7 +799,7 @@ pub(crate) fn free_names(e: &Expr, bound: &HashSet<String>, out: &mut IndexSet<S
         ExprKind::StyleMap { .. } | ExprKind::ServerFn { .. } => {}
     }
 }
-fn free_names_stmts(ss: &[Stmt], bound0: &HashSet<String>, out: &mut IndexSet<String>) {
+pub(crate) fn free_names_stmts(ss: &[Stmt], bound0: &HashSet<String>, out: &mut IndexSet<String>) {
     let mut bound = bound0.clone();
     for s in ss {
         match &s.k {
@@ -1055,6 +1111,17 @@ pub struct Opts<'a> {
 }
 
 pub struct Checker<'a> {
+    /// RG-4e: the expression each tag that may apply a component prop stands for (`props.icon`, `Icon`), made before the walk
+    tag_exprs: &'a HashMap<String, Expr>,
+    /// RG-4e: component props read where they may be — applied, passed on, bound by destructuring
+    allowed: HashSet<*const Expr>,
+    /// RG-4e: presence tests of a component prop: not where it is applied
+    tests: HashSet<*const Expr>,
+    /// MO-11f: the components in a factory call's arguments (values there, not reads), and each factory's, by its symbol
+    value_ids: HashSet<*const Expr>,
+    factory_trees: HashMap<SId, Vec<VTree>>,
+    /// MO-11f: the factories being expanded, per walk (markup, content, shape); a factory may be given itself (C-1 reports it)
+    expanding: [HashSet<SId>; 3],
     /// AC-1g: local type aliases of a plain value
     scalar_aliases: HashSet<String>,
     /// MO-10d: CN-3e asks what may hold, where a foreign reader counts (R-8 asks what may be absent, where it does not)
@@ -1110,9 +1177,58 @@ pub struct CheckResult {
     pub model: serde_json::Value,
 }
 
+/// RG-4e: an expression for each tag that may apply a component prop — `props.icon` (a dotted tag), `Icon` (a capitalised
+/// one) — so a reader of it lives as long as the program.
+fn tag_exprs(p: &Program) -> HashMap<String, Expr> {
+    fn decls(ds: &[Decl], out: &mut HashMap<String, Expr>) {
+        for d in ds {
+            if let Decl::Component { decls: inner, view, .. } = d {
+                decls(inner, out);
+                markup(view, out);
+            }
+        }
+    }
+    fn markup(ms: &[Markup], out: &mut HashMap<String, Expr>) {
+        for m in ms {
+            match &m.kind {
+                MarkupKind::El { tag, children, .. } => {
+                    if let Some(i) = tag.find('.') {
+                        let e = Expr::new(ExprKind::Member { o: Box::new(Expr::new(ExprKind::Id(tag[..i].to_string()), Span::NONE)), p: tag[i + 1..].to_string(), opt: false }, Span::NONE);
+                        out.entry(tag.clone()).or_insert(e);
+                    } else if is_upper_tag(tag) {
+                        out.entry(tag.clone()).or_insert_with(|| Expr::new(ExprKind::Id(tag.clone()), Span::NONE));
+                    }
+                    markup(children, out);
+                }
+                MarkupKind::Mif { t, t_decls, f, f_decls, .. } => {
+                    decls(t_decls, out);
+                    decls(f_decls, out);
+                    markup(t, out);
+                    markup(f, out);
+                }
+                MarkupKind::Mfor { decls: d, body, .. } | MarkupKind::Portal { decls: d, body, .. } => {
+                    decls(d, out);
+                    markup(body, out);
+                }
+                MarkupKind::Loading { fallback, decls: d, body, .. } | MarkupKind::Errored { fallback, decls: d, body, .. } => {
+                    decls(d, out);
+                    markup(fallback, out);
+                    markup(body, out);
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = HashMap::new();
+    decls(&p.decls, &mut out);
+    markup(&p.view, &mut out);
+    out
+}
+
 pub fn check_with_signature(p: &Program, opts: Opts) -> CheckResult {
     let file = opts.file.clone().unwrap_or_else(|| "main.rx".into());
-    let mut c = Checker::new(opts);
+    let tags = tag_exprs(p);
+    let mut c = Checker::new(opts, &tags);
     c.run(p);
     let sig = c.signature(p);
     let model = c.build_model(&file);
@@ -1139,9 +1255,15 @@ pub fn check_modules(set: &ModuleSet, spa: bool) -> Checked {
 }
 
 impl<'a> Checker<'a> {
-    pub fn new(opts: Opts<'a>) -> Self {
+    pub fn new(opts: Opts<'a>, tag_exprs: &'a HashMap<String, Expr>) -> Self {
         Checker {
+            tag_exprs,
+            allowed: HashSet::new(),
+            tests: HashSet::new(),
             holds_mode: Cell::new(false),
+            value_ids: HashSet::new(),
+            factory_trees: HashMap::new(),
+            expanding: Default::default(),
             diags: vec![],
             model: ModelBuilder::default(),
             opts,
@@ -1274,7 +1396,7 @@ impl<'a> Checker<'a> {
         let r = self.regions.len();
         let depth = parent.map(|p| self.regions[p].depth + 1).unwrap_or(0);
         let comp = if component { Some(r) } else { parent.and_then(|p| self.regions[p].component) };
-        self.regions.push(Region { id, depth, parent, component: comp, is_component_root: component, provides: IndexSet::new(), catches: None, kids: None, sig: None });
+        self.regions.push(Region { id, depth, parent, component: comp, is_component_root: component, provides: IndexSet::new(), catches: None, kids: None, kids_field: None, comp_fields: None, js: false, sig: None });
         self.model.region(id, kind, parent.map(|p| self.regions[p].id), name);
         r
     }
@@ -1511,10 +1633,14 @@ impl<'a> Checker<'a> {
                     sym.fn_decl = Some(d);
                     sym.decl_env = Some(env);
                 }
-                Decl::Component { name, .. } => {
+                Decl::Component { name, props_type, .. } => {
                     sym.comp = Some(d);
                     let r = self.region(Some(region), "component", true, Some(name.clone()));
                     sym.comp_region = Some(r);
+                    // RG-4e: the props declared `Component`
+                    if let Some(crate::parse::TypeNode::Rec(rec)) = crate::parse::read_type(props_type.as_deref(), &IndexMap::new(), &[]) {
+                        self.regions[r].comp_fields = Some(rec.iter().filter(|(_, t, _)| crate::parse::is_component_type(js_trim(t))).map(|(k, _, _)| k.clone()).collect());
+                    }
                 }
                 Decl::Eq { e, key, deferred, .. } => {
                     sym.eq_decl = Some(*deferred);
@@ -1527,6 +1653,27 @@ impl<'a> Checker<'a> {
                         }
                     }
                     self.foreign_part(&mut sym, e, env);
+                    if sym.foreign == Some(FShape::Comp) {
+                        if let ExprKind::Call { f, args, .. } = &e.k {
+                            // MO-11f: the bound name is a component
+                            let made = match &f.k {
+                                ExprKind::Id(n) => self.lookup(env, n).filter(|&t| self.syms[t].kind == SymKind::Fn && self.syms[t].foreign.is_some()),
+                                _ => None,
+                            };
+                            let fails = made.and_then(|t| self.syms[t].js.as_ref().and_then(|j| j.fails.clone())).unwrap_or_else(|| vec!["Error".to_string()]);
+                            let at = self.opts.file.as_ref().map(|f| f.split('/').last().unwrap_or("").to_string());
+                            // its own body is JS, which may throw (MO-11a)
+                            let own = fails.into_iter().map(|cls| Own { cls, what: format!("{}'s root", sym.name), at: at.clone() }).collect();
+                            let r = self.region(None, "imported", true, Some(sym.name.clone()));
+                            let mut props = IndexMap::new();
+                            props.insert("*".to_string(), PropSig { f: Catch::Set(IndexSet::new()), p: Catch::Set(IndexSet::new()), rendered: true, action: None, component: false });
+                            self.regions[r].sig = Some(CompSig { own, requires: vec![], props, shape: Some(crate::content::Shape { children_at: vec![vec![]], ..Default::default() }), stored: IndexMap::new() });
+                            self.regions[r].js = true;
+                            sym.kind = SymKind::Comp;
+                            sym.comp_region = Some(r);
+                            sym.factory = Some((args.as_slice(), env, made));
+                        }
+                    }
                     if let Some(sf) = unwrap_server(e) {
                         sym.kind = SymKind::Server;
                         if let ExprKind::ServerFn { params, .. } = &sf.k {
@@ -1537,7 +1684,7 @@ impl<'a> Checker<'a> {
                 }
                 _ => {}
             }
-            let comp_region = sym.comp_region;
+            let comp_region = if sym.factory.is_some() { None } else { sym.comp_region };
             let s = self.bind(env, name, sym);
             if let Some(r) = comp_region {
                 self.comp_syms.insert(r, s);
@@ -1748,7 +1895,28 @@ impl<'a> Checker<'a> {
                     self.bind(env, alias, Sym::new(SymKind::ErrClass, alias, region, line));
                     continue;
                 }
-                JsDecl::Fn { pure: xpure, side: xside, rejects, params: xparams, refs, shape, instantiates, .. } => {
+                JsDecl::Comp { props: xprops, fails: xfails, content, .. } => {
+                    // MO-11a: a Solid component — its declaration is its summary; MO-11b: an undeclared prop is read too
+                    let empty = || Catch::Set(IndexSet::new());
+                    let mut props = IndexMap::new();
+                    props.insert("*".to_string(), PropSig { f: empty(), p: empty(), rendered: true, action: None, component: false });
+                    for p in xprops {
+                        let f = match &p.catches {
+                            Some(c) => Catch::of(c),
+                            None => empty(),
+                        };
+                        props.insert(p.name.clone(), PropSig { f, p: empty(), rendered: true, action: None, component: p.component });
+                    }
+                    let own = xfails.iter().map(|c| Own { cls: c.clone(), what: format!("{}'s root", alias), at: Some(file.clone()) }).collect();
+                    let r = self.region(None, "imported", true, Some(alias.clone()));
+                    self.regions[r].sig = Some(CompSig { own, requires: vec![], props, shape: content.clone(), stored: IndexMap::new() });
+                    self.regions[r].js = true;
+                    let mut s = Sym::new(SymKind::Comp, alias, region, line);
+                    s.comp_region = Some(r);
+                    self.bind(env, alias, s);
+                    continue;
+                }
+                JsDecl::Fn { pure: xpure, side: xside, rejects, params: xparams, refs, shape, instantiates, ptypes, fails: xfails, .. } => {
                     if *instantiates {
                         // MO-10a: a primitive is an instantiation (RG-6)
                         if *pure && !xpure {
@@ -1758,6 +1926,7 @@ impl<'a> Checker<'a> {
                         s.params = Some(xparams.iter().enumerate().map(|(i, n)| SigParam { name: n.clone(), r#ref: refs.get(i).copied().unwrap_or(false), ty: None }).collect());
                         s.instantiating = true;
                         s.foreign = Some(shape.clone());
+                        s.js = Some(std::rc::Rc::new(JsInfo { ptypes: ptypes.clone(), aliases: crate::parse::type_aliases(decls), fails: xfails.clone() }));
                         s.rows = Some(RowsT::Fixed(IndexSet::new()));
                         s.fails_t = Some(FailsT::Fixed(IndexSet::new()));
                         s.rejects = Some(IndexSet::new());
@@ -2060,6 +2229,20 @@ impl<'a> Checker<'a> {
                 });
             }
             Decl::Eq { name, e, deferred, key, ty, .. } => {
+                // RG-4e: `{ icon: Icon }` binds the component prop, to apply as <Icon />
+                if self.comp_prop(e, env).is_some() {
+                    self.allowed.insert(e as *const Expr);
+                }
+                if let Some(&made) = self.envs[env].vars.get(name.as_str()) {
+                    if self.syms[made].factory.is_some() {
+                        self.factory_tree(made);
+                        // the call runs once, here: its failures and holds are a reader's
+                        self.readers.push(ReaderRec { region: self.reg(env), e, env, line: self.line });
+                        if d.exported() {
+                            self.err("COMPONENT_AS_VALUE", "MO-11f", format!("{} is a component made by a JS factory: apply it in this module (export the components it takes instead)", name));
+                        }
+                    }
+                }
                 let kind = if *deferred {
                     "deferred"
                 } else if key.is_some() {
@@ -2412,12 +2595,16 @@ impl<'a> Checker<'a> {
     fn expr(&mut self, e: &'a Expr, env: EId, ctx: Ctx, field: Option<&str>) {
         match &e.k {
             ExprKind::Lit(_) => {}
+            ExprKind::Id(_) if self.value_ids.contains(&(e as *const Expr)) => {}
             ExprKind::Id(name) => {
+                if !self.allowed.contains(&(e as *const Expr)) && self.comp_prop(e, env).is_some() {
+                    self.err("COMPONENT_AS_VALUE", "RG-4e", format!("{} is a component prop: apply it, `<{} />`, or pass it to a `Component` prop", name, name));
+                }
                 let s = self.resolve(name, env, ctx);
                 if let Some(s) = s {
                     self.read(s, ctx, false, field);
                     match self.syms[s].kind {
-                        SymKind::Comp => self.err("COMPONENT_AS_VALUE", "RG-4a", format!("component {} used as a value: apply it in a view", name)),
+                        SymKind::Comp => self.err("COMPONENT_AS_VALUE", "RG-4a", format!("component {} used as a value: apply it in a view, or pass it where JS takes a `Component`: a JS component's prop, or a JS factory's arguments (MO-11c, MO-11f)", name)),
                         SymKind::Context => self.err("CONTEXT_AS_VALUE", "RG-7", format!("context {} used as a value: read the nearest provision with `use {}`", name, name)),
                         _ => {}
                     }
@@ -2514,6 +2701,7 @@ impl<'a> Checker<'a> {
                 self.expr(r, env, ctx, None);
             }
             ExprKind::If { c, t, f } => {
+                self.presence(c, env);
                 self.expr(c, env, ctx, None);
                 self.expr(t, env, ctx, None);
                 self.expr(f, env, ctx, None);
@@ -2527,6 +2715,9 @@ impl<'a> Checker<'a> {
             }
             ExprKind::Member { o, p, .. } => {
                 if let ExprKind::Id(_) = &o.k {
+                    if !self.allowed.contains(&(e as *const Expr)) && self.comp_prop(e, env).is_some() {
+                        self.err("COMPONENT_AS_VALUE", "RG-4e", format!("props.{} is a component: apply it, `<props.{} />`, or pass it to a `Component` prop", p, p));
+                    }
                     self.expr(o, env, ctx, Some(p));
                 } else {
                     self.expr(o, env, ctx, None);
@@ -2871,7 +3062,17 @@ impl<'a> Checker<'a> {
                         self.model.write(t, "refresh", false);
                         if let Some(t) = t {
                             let k = self.syms[t].kind;
-                            if !(k == SymKind::Eq || (k == SymKind::Source && self.syms[t].question)) {
+                            let reasks = match (self.syms[t].eq_decl, self.syms[t].expr) {
+                                (Some(_), Some((e, _))) => own_await(e),
+                                _ => true,
+                            };
+                            if k == SymKind::Eq && !reasks {
+                                self.err(
+                                    "INVALID_REFRESH_TARGET",
+                                    "AC-4",
+                                    format!("{} has no question to re-ask: it awaits nothing itself, so refreshing it re-runs nothing — refresh the equation or source whose await it reads", name),
+                                );
+                            } else if !(k == SymKind::Eq || (k == SymKind::Source && self.syms[t].question)) {
                                 self.err("INVALID_REFRESH_TARGET", "AC-4", format!("{} has no question to re-ask", name));
                             }
                         }
@@ -3208,20 +3409,49 @@ impl<'a> Checker<'a> {
                     self.readers.push(ReaderRec { region, e, env, line: self.line });
                 }
                 MarkupKind::El { tag, attrs, children } => {
+                    if let Some((pe, field, ok)) = self.prop_tag(tag, env) {
+                        // RG-4e: a component value the caller passed, applied here
+                        if !ok {
+                            self.err("UNKNOWN_COMPONENT", "RG-4e", format!("<{}> applies props.{}, which the props' type does not declare a component: write `{}: Component`", tag, field, field));
+                        }
+                        self.allowed.insert(pe as *const Expr);
+                        // read where it is applied: what it lets out is checked here (R-f-5)
+                        self.comp("reader", env, None, Some(format!("<{}>", tag)), |c| c.expr(pe, env, Ctx::reactive(), None));
+                        self.readers.push(ReaderRec { region, e: pe, env, line: self.line });
+                        // its arguments are read here: the component it will be is not known
+                        for a in attrs {
+                            let h = is_handler(&a.name);
+                            let c2 = if h { Ctx::imperative() } else { Ctx::reactive() };
+                            self.comp(if h { "handler" } else { "reader" }, env, None, Some(format!("{} {}", tag, a.name)), |c| c.expr(&a.e, env, c2, None));
+                            if !h {
+                                self.readers.push(ReaderRec { region, e: &a.e, env, line: self.line });
+                            }
+                        }
+                        self.markup(children, env, false);
+                        continue;
+                    }
                     if is_upper_tag(tag) {
                         let s = self.lookup(env, tag);
                         let is_comp = s.is_some_and(|s| self.syms[s].kind == SymKind::Comp);
                         if !is_comp {
-                            self.err("UNKNOWN_COMPONENT", "RG-4a", format!("<{}> is not a component declared here", tag));
+                            if s.is_some_and(|s| self.syms[s].kind == SymKind::Import) {
+                                self.err("UNKNOWN_COMPONENT", "RG-4a", format!("<{}> is imported from JS, which declares no component {}: declare it beside the module, `export component {}(props: {{ … }})` (MO-11a)", tag, tag, tag));
+                            } else {
+                                self.err("UNKNOWN_COMPONENT", "RG-4a", format!("<{}> is not a component declared here", tag));
+                            }
                         }
-                        for a in attrs {
+                        let values = self.component_values(tag, attrs, env);
+                        // RG-4e: values for an .rx component's `Component` props
+                        let passed = self.passed_values(tag, attrs, env);
+                        let args: Vec<&'a Attr> = attrs.iter().enumerate().filter(|(i, _)| !values.iter().any(|(j, _)| j == i)).map(|(_, a)| a).collect();
+                        for a in &args {
                             let h = is_handler(&a.name);
                             let c2 = if h { Ctx::imperative() } else { Ctx::reactive() };
                             self.comp(if h { "handler" } else { "prop" }, env, None, Some(format!("{} {}", tag, a.name)), |c| c.expr(&a.e, env, c2, None));
                         }
                         if is_comp {
                             let cr = self.syms[s.unwrap()].comp_region.unwrap();
-                            self.apps.push(AppRec { comp: cr, site: region, line: self.line, tag: tag.clone(), args: attrs.iter().filter(|a| !is_handler(&a.name)).map(|a| (field_of(&a.name), &a.e, env)).collect(), passed: attrs.iter().map(|a| (field_of(&a.name), &a.e, env)).collect() });
+                            self.apps.push(AppRec { comp: cr, site: region, line: self.line, tag: tag.clone(), args: args.iter().filter(|a| !is_handler(&a.name)).map(|a| (field_of(&a.name), &a.e, env)).collect(), passed: args.iter().map(|a| (field_of(&a.name), &a.e, env)).collect() });
                             for a in attrs.iter().filter(|a| is_handler(&a.name) && matches!(a.e.k, ExprKind::Fn { .. })) {
                                 self.comp_handlers.push(HandlerRec { attrs, kids: children, h: &a.e, env, region, line: self.line, what: format!("<{}> {}", tag, a.name), comp: Some(cr) });
                             }
@@ -3229,6 +3459,18 @@ impl<'a> Checker<'a> {
                             self.regions[kids].kids = Some((cr, region));
                             let kenv = self.env(Some(env), kids);
                             self.markup(children, kenv, false);
+                            for (_, v) in &values {
+                                self.apply_value(v, &[], m.line, kenv);
+                            }
+                            self.apply_factory(s.unwrap(), kids, m.line);
+                            // RG-4e: owned where the component applies props.<field>
+                            for (field, v) in &passed {
+                                let at = self.region(Some(region), "children", false, Some(tag.clone()));
+                                self.regions[at].kids = Some((cr, region));
+                                self.regions[at].kids_field = Some(field.clone());
+                                let aenv = self.env(Some(env), at);
+                                self.apply_value(v, &[], m.line, aenv);
+                            }
                         } else {
                             self.markup(children, env, false);
                         }
@@ -3247,6 +3489,7 @@ impl<'a> Checker<'a> {
                     self.markup(children, env, false);
                 }
                 MarkupKind::Mif { c, t, t_decls, f, f_decls } => {
+                    self.presence(c, env);
                     self.comp("reader", env, None, Some("if".into()), |cc| cc.expr(c, env, Ctx::reactive(), None));
                     self.readers.push(ReaderRec { region, e: c, env, line: self.line });
                     let r = self.region(Some(region), "then", false, None);
@@ -3348,37 +3591,17 @@ impl<'a> Checker<'a> {
                         sh.children_at.push(anc.to_vec());
                     }
                 }
-                MarkupKind::El { tag, children, .. } => {
+                MarkupKind::El { tag, attrs, children } => {
                     if tag.is_empty() {
                         self.shape_walk(children, anc, scoped, env, sh, roots);
                         continue;
                     }
+                    // RG-4e: not known here (SV-7d is not checked through it)
+                    if self.prop_tag(tag, env).is_some() {
+                        continue;
+                    }
                     if is_upper_tag(tag) {
-                        let Some(s) = self.lookup(env, tag) else { continue };
-                        if self.syms[s].kind != SymKind::Comp {
-                            continue;
-                        }
-                        let ss = self.shape(s);
-                        if anc.is_empty() {
-                            for r in &ss.roots {
-                                roots.insert(r.clone());
-                            }
-                        }
-                        if ss.closes_p && !scoped {
-                            sh.closes_p = true;
-                        }
-                        if ss.a {
-                            sh.a = true;
-                        }
-                        if ss.form {
-                            sh.form = true;
-                        }
-                        for ch in &ss.children_at {
-                            let mut a2 = anc.to_vec();
-                            a2.extend(ch.iter().cloned());
-                            let sc = scoped || ch.iter().any(|t| P_SCOPE.contains(t.as_str()));
-                            self.shape_walk(children, &a2, sc, env, sh, roots);
-                        }
+                        self.shape_app(tag, attrs, children, &[], env, anc, scoped, sh, roots);
                         continue;
                     }
                     if anc.is_empty() {
@@ -3420,6 +3643,372 @@ impl<'a> Checker<'a> {
         }
     }
     /// SV-7d: every element, text and component root of a view against the elements open above it.
+    /// MO-11c: the components passed to a JS component's `Component` props (by attribute index) — each checked as applied,
+    /// with no arguments, among the application's children (DV-24).
+    /// RG-4e: a condition may test whether an optional component prop was passed — `if props.icon`, `!icon`,
+    /// `props.icon != null` — and nothing more.
+    fn presence(&mut self, c: &'a Expr, env: EId) {
+        let nil = |e: &Expr| matches!(e.k, ExprKind::Lit(Lit::Null) | ExprKind::Lit(Lit::Undefined)) || matches!(&e.k, ExprKind::Id(n) if n == "undefined");
+        if self.comp_prop(c, env).is_some() {
+            self.allowed.insert(c as *const Expr);
+            self.tests.insert(c as *const Expr);
+            return;
+        }
+        match &c.k {
+            ExprKind::Un { op, e } if op == "!" => self.presence(e, env),
+            ExprKind::Bin { op, l, r } if op == "&&" || op == "||" => {
+                self.presence(l, env);
+                self.presence(r, env);
+            }
+            ExprKind::Bin { op, l, r } if ["==", "!=", "===", "!=="].contains(&op.as_str()) => {
+                if nil(r) {
+                    self.presence(l, env)
+                } else if nil(l) {
+                    self.presence(r, env)
+                }
+            }
+            _ => {}
+        }
+    }
+    fn comp_props(&self, g: Option<RId>) -> IndexSet<String> {
+        let Some(g) = g else { return IndexSet::new() };
+        let r = &self.regions[g];
+        if r.js {
+            return IndexSet::new();
+        }
+        if let Some(sig) = &r.sig {
+            return sig.props.iter().filter(|(_, v)| v.component).map(|(k, _)| k.clone()).collect();
+        }
+        r.comp_fields.clone().unwrap_or_default()
+    }
+    /// RG-4e: the component prop an expression reads — `props.icon`, or `Icon` bound by `{ icon: Icon }` — if any.
+    fn comp_prop(&self, e: &Expr, env: EId) -> Option<(RId, String)> {
+        match &e.k {
+            ExprKind::Member { o, p, .. } => {
+                let ExprKind::Id(n) = &o.k else { return None };
+                let s = self.lookup(env, n)?;
+                if self.syms[s].kind == SymKind::Props && self.comp_props(Some(self.syms[s].region)).contains(p) {
+                    return Some((self.syms[s].region, p.clone()));
+                }
+                None
+            }
+            ExprKind::Id(n) => {
+                let s = self.lookup(env, n)?;
+                if self.syms[s].kind != SymKind::Eq {
+                    return None;
+                }
+                let (x, xe) = self.syms[s].expr?;
+                if matches!(x.k, ExprKind::Member { .. }) {
+                    self.comp_prop(x, xe)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    }
+    /// RG-4e: `<props.icon />`, or `<Icon />` for `{ icon: Icon }` — a component the caller passed: (what it reads, the field,
+    /// whether the props' type declares it `Component`).
+    fn prop_tag(&self, tag: &str, env: EId) -> Option<(&'a Expr, String, bool)> {
+        if let Some(i) = tag.find('.') {
+            let p = self.lookup(env, &tag[..i])?;
+            let field = &tag[i + 1..];
+            if self.syms[p].kind != SymKind::Props || field.contains('.') {
+                return None;
+            }
+            let e = self.tag_exprs.get(tag)?;
+            return Some((e, field.to_string(), self.comp_props(Some(self.syms[p].region)).contains(field)));
+        }
+        if !is_upper_tag(tag) {
+            return None;
+        }
+        let s = self.lookup(env, tag)?;
+        if self.syms[s].kind != SymKind::Eq {
+            return None;
+        }
+        let (x, xe) = self.syms[s].expr?;
+        let ExprKind::Member { o, p, .. } = &x.k else { return None };
+        let ExprKind::Id(on) = &o.k else { return None };
+        if !self.lookup(xe, on).is_some_and(|t| self.syms[t].kind == SymKind::Props) {
+            return None;
+        }
+        let e = self.tag_exprs.get(tag)?;
+        Some((e, p.clone(), self.comp_prop(x, xe).is_some()))
+    }
+    /// RG-4e: an application's values for an .rx component's `Component` props — each component it may be (both sides of a
+    /// `? :`), checked in a region of its own, owned where the component applies the prop. A component prop passed on is
+    /// an argument, checked where it is applied.
+    fn passed_values(&mut self, tag: &str, attrs: &'a [Attr], env: EId) -> Vec<(String, String)> {
+        let g = self.lookup(env, tag).and_then(|s| self.syms[s].comp_region);
+        let fields = self.comp_props(g);
+        let mut out = vec![];
+        fn walk<'a>(c: &mut Checker<'a>, field: &str, e: &'a Expr, env: EId, out: &mut Vec<(String, String)>) {
+            match &e.k {
+                ExprKind::Id(n) if is_upper_tag(n) && c.lookup(env, n).is_some_and(|s| c.syms[s].kind == SymKind::Comp) => {
+                    c.value_ids.insert(e as *const Expr);
+                    out.push((field.to_string(), n.clone()));
+                }
+                ExprKind::If { t, f, .. } => {
+                    walk(c, field, t, env, out);
+                    walk(c, field, f, env, out);
+                }
+                _ => {
+                    if c.comp_prop(e, env).is_some() {
+                        c.allowed.insert(e as *const Expr);
+                    }
+                }
+            }
+        }
+        for a in attrs {
+            if fields.contains(&a.name) {
+                walk(self, &a.name, &a.e, env, &mut out);
+            }
+        }
+        out
+    }
+    fn component_values(&self, tag: &str, attrs: &'a [Attr], env: EId) -> Vec<(usize, String)> {
+        let Some(sig) = self.lookup(env, tag).and_then(|s| self.syms[s].comp_region).and_then(|r| self.regions[r].sig.as_ref()) else { return vec![] };
+        let mut out = vec![];
+        for (i, a) in attrs.iter().enumerate() {
+            if !sig.props.get(&a.name).is_some_and(|p| p.component) {
+                continue;
+            }
+            if let ExprKind::Id(n) = &a.e.k {
+                if is_upper_tag(n) && self.lookup(env, n).is_some_and(|s| self.syms[s].kind == SymKind::Comp) {
+                    out.push((i, n.clone()));
+                }
+            }
+        }
+        out
+    }
+    /// MO-11f: the components in a factory call's arguments — anywhere inside its record and array literals, and either side
+    /// of a `? :` (MO-11g). A record field declared `inside f` puts its components among the children of the record's `f`
+    /// (`{ component: Layout, children: [{ component: Home }] }` is `<Layout><Home /></Layout>`); a record with no `f` passes
+    /// them through to the nearest one that has it.
+    fn factory_tree(&mut self, s: SId) -> Vec<VTree> {
+        if let Some(v) = self.factory_trees.get(&s) {
+            return v.clone();
+        }
+        let (args, fenv, made) = self.syms[s].factory.unwrap();
+        let js = made.and_then(|t| self.syms[t].js.clone());
+        let empty = IndexMap::new();
+        let aliases = js.as_ref().map(|j| &j.aliases).unwrap_or(&empty);
+        use crate::parse::{read_type, TypeNode};
+        fn walk<'a>(c: &mut Checker<'a>, e: &'a Expr, t: Option<TypeNode>, fenv: EId, al: &IndexMap<String, String>) -> Vec<VTree> {
+            let read = |x: Option<&str>| read_type(x, al, &[]);
+            match &e.k {
+                ExprKind::Id(n) => {
+                    // a value is applied by its tag, so it is capitalised as one
+                    if is_upper_tag(n) && c.lookup(fenv, n).is_some_and(|t| c.syms[t].kind == SymKind::Comp) {
+                        c.value_ids.insert(e as *const Expr);
+                        return vec![VTree::Comp(n.clone(), vec![])];
+                    }
+                    vec![]
+                }
+                ExprKind::If { t: a, f: b, .. } => {
+                    let x = walk(c, a, t.clone(), fenv, al);
+                    let y = walk(c, b, t, fenv, al);
+                    if x.is_empty() && y.is_empty() {
+                        vec![]
+                    } else {
+                        vec![VTree::If(x, y)]
+                    }
+                }
+                ExprKind::Arr(items) => {
+                    let it = match &t {
+                        Some(TypeNode::Arr(x)) => read(Some(x)),
+                        _ => None,
+                    };
+                    let mut out = vec![];
+                    for x in items {
+                        if !matches!(x.k, ExprKind::Spread(_)) {
+                            out.extend(walk(c, x, it.clone(), fenv, al));
+                        }
+                    }
+                    out
+                }
+                ExprKind::Rec(fields) => {
+                    let rec = match &t {
+                        Some(TypeNode::Rec(r)) => Some(r),
+                        _ => None,
+                    };
+                    let ty = |k: &str| rec.and_then(|r| r.iter().find(|x| x.0 == k)).map(|x| x.1.clone());
+                    let keys: HashSet<&str> = fields.iter().filter_map(|f| if let Field::Kv { key, .. } = f { Some(key.as_str()) } else { None }).collect();
+                    // [children field, its holder]
+                    let nest: Option<(String, String)> = rec.and_then(|r| r.iter().find(|(k, _, inside)| inside.as_ref().is_some_and(|i| keys.contains(k.as_str()) && keys.contains(i.as_str())))).map(|(k, _, i)| (k.clone(), i.clone().unwrap()));
+                    let mut kids = vec![];
+                    for f in fields {
+                        if let Field::Kv { key, v } = f {
+                            if nest.as_ref().is_some_and(|n| &n.0 == key) {
+                                kids = walk(c, v, read(ty(key).as_deref()), fenv, al);
+                            }
+                        }
+                    }
+                    let mut out = vec![];
+                    for f in fields {
+                        let Field::Kv { key, v } = f else { continue };
+                        if nest.as_ref().is_some_and(|n| &n.0 == key) {
+                            continue;
+                        }
+                        let x = walk(c, v, read(ty(key).as_deref()), fenv, al);
+                        if nest.as_ref().is_some_and(|n| &n.1 == key) {
+                            out.extend(wrap_tree(x, &kids));
+                        } else {
+                            out.extend(x);
+                        }
+                    }
+                    out
+                }
+                _ => vec![],
+            }
+        }
+        let mut out = vec![];
+        for (i, a) in args.iter().enumerate() {
+            let t = read_type(js.as_ref().and_then(|j| j.ptypes.get(i).cloned().flatten()).as_deref(), aliases, &[]);
+            out.extend(walk(self, a, t, fenv, aliases));
+        }
+        self.factory_trees.insert(s, out.clone());
+        out
+    }
+    /// MO-11c: `<C />` for a component value, as `markup` applies a component with no attributes; a route's children (MO-11g)
+    /// are its children.
+    fn apply_value(&mut self, tag: &str, kids_t: &[VTree], line: Option<usize>, env: EId) {
+        if let Some(l) = line {
+            self.line = l as i64;
+        }
+        let region = self.reg(env);
+        let Some(s) = self.lookup(env, tag) else { return };
+        let Some(cr) = self.syms[s].comp_region else { return };
+        self.apps.push(AppRec { comp: cr, site: region, line: self.line, tag: tag.to_string(), args: vec![], passed: vec![] });
+        let kids = self.region(Some(region), "children", false, Some(tag.to_string()));
+        self.regions[kids].kids = Some((cr, region));
+        let kenv = self.env(Some(env), kids);
+        self.apply_trees(kids_t, line, kenv);
+        self.apply_factory(s, kids, line);
+    }
+    /// MO-11g: both sides of a `? :` are checked.
+    fn apply_trees(&mut self, ts: &[VTree], line: Option<usize>, env: EId) {
+        for t in ts {
+            match t {
+                VTree::Comp(n, k) => self.apply_value(n, k, line, env),
+                VTree::If(a, b) => {
+                    self.apply_trees(a, line, env);
+                    self.apply_trees(b, line, env);
+                }
+            }
+        }
+    }
+    /// MO-11f: what a factory was given, applied among the children of its component's application, named where it was called.
+    fn apply_factory(&mut self, s: SId, kids: RId, line: Option<usize>) {
+        let Some((_, fenv, _)) = self.syms[s].factory else { return };
+        if !self.expanding[0].insert(s) {
+            return;
+        }
+        let ts = self.factory_tree(s);
+        let fe = self.env(Some(fenv), kids);
+        self.apply_trees(&ts, line, fe);
+        self.expanding[0].remove(&s);
+    }
+    fn content_trees(&mut self, ts: &[VTree], line: Option<usize>, env: EId, anc: &[String]) {
+        for t in ts {
+            match t {
+                VTree::Comp(n, k) => self.content_app(n, &[], &[], k, line, env, anc),
+                VTree::If(a, b) => {
+                    self.content_trees(a, line, env, anc);
+                    self.content_trees(b, line, env, anc);
+                }
+            }
+        }
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn shape_trees(&mut self, ts: &[VTree], env: EId, anc: &[String], scoped: bool, sh: &mut Shape, roots: &mut IndexSet<String>) {
+        for t in ts {
+            match t {
+                VTree::Comp(n, k) => self.shape_app(n, &[], &[], k, env, anc, scoped, sh, roots),
+                VTree::If(a, b) => {
+                    self.shape_trees(a, env, anc, scoped, sh, roots);
+                    self.shape_trees(b, env, anc, scoped, sh, roots);
+                }
+            }
+        }
+    }
+    /// SV-7d at a component's application: its roots against the elements open above it, then the children it is given (and
+    /// its component values, MO-11c/f) where it places them.
+    #[allow(clippy::too_many_arguments)]
+    fn content_app(&mut self, tag: &str, attrs: &'a [Attr], children: &'a [Markup], kids_t: &[VTree], line: Option<usize>, env: EId, anc: &[String]) {
+        if let Some(l) = line {
+            self.line = l as i64;
+        }
+        let Some(s) = self.lookup(env, tag) else { return };
+        if self.syms[s].kind != SymKind::Comp {
+            return;
+        }
+        let ss = self.shape(s);
+        for r in &ss.roots {
+            let what = if r == "#text" { format!("<{}>'s text", tag) } else { format!("<{}>, the root of <{}>,", r, tag) };
+            let why = misnested(anc, r);
+            self.report_content(anc, what, why);
+        }
+        let why = misnested_inside(anc, &ss);
+        self.report_content(anc, format!("<{}>", tag), why);
+        for ch in &ss.children_at {
+            let mut a2 = anc.to_vec();
+            a2.extend(ch.iter().cloned());
+            self.content_check(children, env, &a2);
+            for (_, v) in self.component_values(tag, attrs, env) {
+                self.content_app(&v, &[], &[], &[], line, env, &a2);
+            }
+            self.content_trees(kids_t, line, env, &a2);
+            if let Some((_, fenv, _)) = self.syms[s].factory {
+                if self.expanding[1].insert(s) {
+                    let ts = self.factory_tree(s);
+                    self.content_trees(&ts, line, fenv, &a2);
+                    self.expanding[1].remove(&s);
+                }
+            }
+        }
+    }
+    /// SV-7d's summary of a component application inside a view (`shape`): its roots and flags, then its children and
+    /// component values where it places them.
+    #[allow(clippy::too_many_arguments)]
+    fn shape_app(&mut self, tag: &str, attrs: &'a [Attr], children: &'a [Markup], kids_t: &[VTree], env: EId, anc: &[String], scoped: bool, sh: &mut Shape, roots: &mut IndexSet<String>) {
+        let Some(s) = self.lookup(env, tag) else { return };
+        if self.syms[s].kind != SymKind::Comp {
+            return;
+        }
+        let ss = self.shape(s);
+        if anc.is_empty() {
+            for r in &ss.roots {
+                roots.insert(r.clone());
+            }
+        }
+        if ss.closes_p && !scoped {
+            sh.closes_p = true;
+        }
+        if ss.a {
+            sh.a = true;
+        }
+        if ss.form {
+            sh.form = true;
+        }
+        for ch in &ss.children_at {
+            let mut a2 = anc.to_vec();
+            a2.extend(ch.iter().cloned());
+            let sc = scoped || ch.iter().any(|t| P_SCOPE.contains(t.as_str()));
+            self.shape_walk(children, &a2, sc, env, sh, roots);
+            for (_, v) in self.component_values(tag, attrs, env) {
+                self.shape_app(&v, &[], &[], &[], env, &a2, sc, sh, roots);
+            }
+            self.shape_trees(kids_t, env, &a2, sc, sh, roots);
+            if let Some((_, fenv, _)) = self.syms[s].factory {
+                if self.expanding[2].insert(s) {
+                    let ts = self.factory_tree(s);
+                    self.shape_trees(&ts, fenv, &a2, sc, sh, roots);
+                    self.expanding[2].remove(&s);
+                }
+            }
+        }
+    }
     fn content_check(&mut self, ms: &'a [Markup], env: EId, anc: &[String]) {
         for m in ms {
             if let Some(l) = m.line {
@@ -3432,29 +4021,16 @@ impl<'a> Checker<'a> {
                         self.report_content(anc, "text".into(), why);
                     }
                 }
-                MarkupKind::El { tag, children, .. } => {
+                MarkupKind::El { tag, attrs, children } => {
                     if tag.is_empty() {
                         self.content_check(children, env, anc);
                         continue;
                     }
+                    if self.prop_tag(tag, env).is_some() {
+                        continue;
+                    }
                     if is_upper_tag(tag) {
-                        let Some(s) = self.lookup(env, tag) else { continue };
-                        if self.syms[s].kind != SymKind::Comp {
-                            continue;
-                        }
-                        let ss = self.shape(s);
-                        for r in &ss.roots {
-                            let what = if r == "#text" { format!("<{}>'s text", tag) } else { format!("<{}>, the root of <{}>,", r, tag) };
-                            let why = misnested(anc, r);
-                            self.report_content(anc, what, why);
-                        }
-                        let why = misnested_inside(anc, &ss);
-                        self.report_content(anc, format!("<{}>", tag), why);
-                        for ch in &ss.children_at {
-                            let mut a2 = anc.to_vec();
-                            a2.extend(ch.iter().cloned());
-                            self.content_check(children, env, &a2);
-                        }
+                        self.content_app(tag, attrs, children, &[], m.line, env, anc);
                         continue;
                     }
                     let why = misnested(anc, tag);
@@ -4295,6 +4871,8 @@ impl<'a> Checker<'a> {
     fn fails_node(&mut self, n: Node<'a>, env: EId, imp: bool, bound: &HashMap<String, IndexSet<String>>) -> Fails {
         let mut out = Fails::default();
         let e = match n {
+            // RG-4e: a presence test applies nothing
+            Node::E(e) if self.tests.contains(&(e as *const Expr)) => return out,
             Node::E(e) => e,
             Node::S(Stmt { k: StmtKind::Throw(x), .. }) => {
                 // a statement walked as an expression shares the expression's `throw` case
@@ -4766,15 +5344,15 @@ impl<'a> Checker<'a> {
         let mut out: Vec<Vec<Step>> = vec![];
         let mut r = Some(r0);
         while let Some(ri) = r {
-            let (catches, provides, kids, root) = {
+            let (catches, provides, kids, kfield, root) = {
                 let reg = &self.regions[ri];
-                (reg.catches.clone(), reg.provides.clone(), reg.kids, reg.is_component_root || reg.parent.is_none())
+                (reg.catches.clone(), reg.provides.clone(), reg.kids, reg.kids_field.clone(), reg.is_component_root || reg.parent.is_none())
             };
             if catches.is_some() || !provides.is_empty() {
                 local.push(Step { f: catches, p: if provides.is_empty() { None } else { Some(Catch::Set(provides)) } });
             }
             if let Some((comp, site)) = kids {
-                for p in self.pf(comp, "children") {
+                for p in self.pf(comp, kfield.as_deref().unwrap_or("children")) {
                     if p.term.is_none() {
                         for q in self.routes(site) {
                             let mut c = local.clone();
@@ -5002,7 +5580,14 @@ impl<'a> Checker<'a> {
                     dp = meet(dp, &along(&e.chain, false));
                 }
             }
-            props.insert(f, PropSig { f: df, p: dp, rendered, action: da.map(|d| (d, an)) });
+            let component = self.regions[g].comp_fields.as_ref().is_some_and(|c| c.contains(&f));
+            props.insert(f, PropSig { f: df, p: dp, rendered, action: da.map(|d| (d, an)), component });
+        }
+        // RG-4e: never applied, but still a component prop
+        for f in self.regions[g].comp_fields.clone().unwrap_or_default() {
+            if !props.contains_key(&f) {
+                props.insert(f, PropSig { f: Catch::All, p: Catch::All, rendered: false, action: None, component: true });
+            }
         }
         let e = self.esc(Some(g));
         let file = self.opts.file.clone().unwrap_or_else(|| "main.rx".into()).split('/').last().unwrap_or("").to_string();

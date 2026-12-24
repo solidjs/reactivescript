@@ -88,7 +88,7 @@ struct Ctx {
     effect: bool,
     dynamic: bool,
     /// AC-1i (#126): the answers the action body holds, once its body is entered
-    held: Option<std::rc::Rc<indexmap::IndexSet<String>>>,
+    held: Option<std::rc::Rc<HashSet<*const Expr>>>,
 }
 fn reactive() -> Ctx {
     Ctx::default()
@@ -563,8 +563,13 @@ impl<'p> Gen<'p> {
             // a component's view (or the program's) has its own scope; a branch keeps its view's
             self.style_hash = self.style(view)?;
         }
+        // RG-7b: a component's provisions are its own: on the server, where a component makes no owner, its body runs in one
+        let own = exports_tail.is_none() && decls.iter().any(|d| matches!(d, Decl::Provide { .. }));
         let r = self.block0(decls, view, env, exports_tail);
         self.style_hash = prev;
+        if own {
+            return Ok(vec![S::Return(Some(rtc("own", vec![arrow_block(vec![], r?, false)])))]);
+        }
         r
     }
     fn tsrx_file(&self) -> String {
@@ -711,6 +716,13 @@ impl<'p> Gen<'p> {
                             self.set(env, &n.alias, b);
                             continue;
                         }
+                        // MO-11a: a JS component is a JSX tag
+                        if let Some(JsDecl::Comp { .. }) = x {
+                            let mut c = bind(Kind::Comp, cm(&n.alias));
+                            c.shape = Some(FShape::Comp);
+                            self.set(env, &n.alias, c);
+                            continue;
+                        }
                         let mut b = val(mg(&n.alias));
                         b.client = *side == Some(crate::ast::Side::Client)
                             || declared_side.as_ref().is_some_and(|ds| ds.iter().any(|(k, s)| *k == n.name && *s == crate::ast::Side::Client));
@@ -737,6 +749,14 @@ impl<'p> Gen<'p> {
                     let mut b = bind(Kind::Acc, mg(name));
                     if let ExprKind::Call { f, .. } = &e.k {
                         if let ExprKind::Id(fname) = &f.k {
+                            // MO-11f: a factory's component is a JSX tag
+                            if self.lookup(env, fname).is_some_and(|x| x.kind == Kind::Jfn && x.shape == Some(FShape::Comp)) {
+                                let mut c = bind(Kind::Comp, cm(name));
+                                c.inst = Some(cm(name));
+                                c.shape = Some(FShape::Comp);
+                                self.set(env, name, c);
+                                continue;
+                            }
                             if let Some(jf) = self.lookup(env, fname).filter(|x| x.kind == Kind::Jfn) {
                                 b.inst = Some(format!("r${name}"));
                                 b.shape = jf.shape.clone();
@@ -776,9 +796,10 @@ impl<'p> Gen<'p> {
                 } else {
                     return fail(format!("{name} from \"{from}\" is not in the scenario prelude"));
                 };
-                out.push(konst(mg(alias), v));
+                let js = if self.lookup(env, alias).is_some_and(|b| b.kind == Kind::Comp) { cm(alias) } else { mg(alias) };
+                out.push(konst(js.clone(), v));
                 if !self.by_source {
-                    out.push(sexpr(rtc("reg", vec![str(alias.clone()), obj(vec![("value", id(mg(alias)))])])));
+                    out.push(sexpr(rtc("reg", vec![str(alias.clone()), obj(vec![("value", id(js))])])));
                 }
             }
             at(&mut out, n0, d.line());
@@ -1180,7 +1201,13 @@ impl<'p> Gen<'p> {
                         }
                     }
                 }
-                if let Some(fx) = self.foreign(e, env, &b)? {
+                if let Some(mut fx) = self.foreign(e, env, &b)? {
+                    if b.kind == Kind::Comp {
+                        if !self.by_source {
+                            fx.push(sexpr(rtc("reg", vec![str(name.clone()), obj(vec![("value", id(b.js.clone()))])])));
+                        }
+                        return Ok(fx);
+                    }
                     return fin(fx, self);
                 }
                 if let Some(k) = key {
@@ -1211,7 +1238,8 @@ impl<'p> Gen<'p> {
                             b.js.clone(),
                             rtc(
                                 "catchMemo",
-                                vec![thunk(call(id(i), vec![])), arrow(&["__e"], rtc("isA", vec![id("__e"), cls])), arrow(&[&pn], a)],
+                                // the memo is the question `refresh`/`affects` reach (AC-4, AC-5, #133)
+                                vec![thunk(call(id(i.clone()), vec![])), arrow(&["__e"], rtc("isA", vec![id("__e"), cls])), arrow(&[&pn], a), id(i)],
                             ),
                         ),
                     ];
@@ -1353,8 +1381,13 @@ impl<'p> Gen<'p> {
                     }
                     out.push(rtc("memo", vec![E::Null, thunk(self.expr(a, env, &reactive())?)]));
                 }
+                // MO-11f: the component the factory hands back
+                if fb.shape == Some(FShape::Comp) {
+                    return Ok(Some(vec![konst(b.js.clone(), call(id(fb.js.clone()), out))]));
+                }
                 let r = b.inst.clone().unwrap();
                 let whole = match fb.shape.as_ref().unwrap() {
+                    FShape::Comp => unreachable!(),
                     FShape::Part(p) => part(id(r.clone()), *p),
                     FShape::Items(items) => rtc(
                         "memo",
@@ -1449,8 +1482,8 @@ impl<'p> Gen<'p> {
                 }
                 if ctx.imp {
                     let mut y = self.expr(x, env, &sub)?;
-                    if let (ExprKind::Id(n), Some(h)) = (&x.k, &ctx.held) {
-                        if ctx.gen && h.contains(n) {
+                    if let (ExprKind::Id(_), Some(h)) = (&x.k, &ctx.held) {
+                        if ctx.gen && h.contains(&std::ptr::from_ref(x.as_ref())) {
                             y = call(dot(id("__h"), "take"), vec![y]);
                         }
                     }
@@ -1477,7 +1510,7 @@ impl<'p> Gen<'p> {
             ExprKind::Latest(x) => rtc("latest", vec![thunk(self.expr(x, env, &Ctx { imp: false, ..ctx.clone() })?)]),
             ExprKind::Pending(x) => rtc("isPending", vec![thunk(self.expr(x, env, &sub)?)]),
             ExprKind::If { c, t, f } => {
-                let c = self.expr(c, env, &sub)?;
+                let c = cond_of(c, self.expr(c, env, &sub)?);
                 let t = self.expr(t, env, ctx)?;
                 let f = self.expr(f, env, ctx)?;
                 E::Cond(Box::new(c), Box::new(t), Box::new(f))
@@ -1587,8 +1620,11 @@ impl<'p> Gen<'p> {
                 }
             }
             ExprKind::Use(n) => rtc("useGet", vec![self.reference(n, env, &Ctx { dynamic: ctx.dynamic, ..Ctx::default() })?, id("__o")]),
-            ExprKind::Bin { op, l, r } => {
-                let l = self.expr(l, env, &sub)?;
+            ExprKind::Bin { op, l: lx, r } => {
+                let mut l = self.expr(lx, env, &sub)?;
+                if matches!(op.as_str(), "&&" | "||" | "??") {
+                    l = cond_of(lx, l);
+                }
                 let r = self.expr(r, env, &sub)?;
                 match op.as_str() {
                     "==" => rtc("eq", vec![l, r]),
@@ -1596,7 +1632,10 @@ impl<'p> Gen<'p> {
                     op => bin(static_op(op), l, r),
                 }
             }
-            ExprKind::Un { op, e: x } => E::Un(static_op(op), Box::new(self.expr(x, env, &sub)?)),
+            ExprKind::Un { op, e: x } => {
+                let v = self.expr(x, env, &sub)?;
+                E::Un(static_op(op), Box::new(if op == "!" { cond_of(x, v) } else { v }))
+            }
             ExprKind::Draft { .. } => return fail("a draft is an equation's whole expression"),
             ExprKind::Spread(_) => return fail("spread outside an array literal"),
             ExprKind::ServerFn { .. } => undef(),
@@ -1626,7 +1665,7 @@ impl<'p> Gen<'p> {
         };
         match b.kind {
             Kind::Acc | Kind::Src => Ok(if ctx.imp { rtc("snapshot", vec![id(b.js)]) } else { call(id(b.js), vec![]) }),
-            Kind::Comp => fail(format!("component {name} used as a value")),
+            // a component value is the compiled component (MO-11c)
             _ => Ok(id(b.js)),
         }
     }
@@ -1696,7 +1735,7 @@ impl<'p> Gen<'p> {
             match &s.k {
                 StmtKind::Let { name, e, .. } => {
                     let mut x = self.expr(e, env, &sub)?;
-                    if ctx.held.as_ref().is_some_and(|h| h.contains(name)) {
+                    if ctx.held.as_ref().is_some_and(|h| h.contains(&std::ptr::from_ref(e))) {
                         x = call(dot(id("__h"), "own"), vec![x]);
                     }
                     out.push(S::Let(mg(name), Some(x)));
@@ -1857,6 +1896,18 @@ impl<'p> Gen<'p> {
                     Child::Jsx(Jsx::Frag(self.kids(children, env)?, line))
                 }
             }
+            // RG-4e: a component the caller passed, applied here (Solid's dynamicComponent)
+            MarkupKind::El { tag, attrs, children } if tag.contains('.') || (tag.as_bytes()[0].is_ascii_uppercase() && !self.lookup(env, tag).is_some_and(|b| b.kind == Kind::Comp)) => {
+                let e = match tag.find('.') {
+                    Some(i) => Expr::new(ExprKind::Member { o: Box::new(Expr::new(ExprKind::Id(tag[..i].to_string()), crate::ast::Span::NONE)), p: tag[i + 1..].to_string(), opt: false }, crate::ast::Span::NONE),
+                    None => Expr::new(ExprKind::Id(tag.clone()), crate::ast::Span::NONE),
+                };
+                let mut xs = vec![("$c".to_string(), AttrValue::Expr(thunk(self.expr(&e, env, &re)?)))];
+                for a in attrs {
+                    xs.push(self.attr(&a.name, &a.e, env)?);
+                }
+                el(JsxName::Member("__rt".into(), "Dyn".into()), xs, self.kids(children, env)?, false)
+            }
             MarkupKind::El { tag, attrs, children } if tag.as_bytes()[0].is_ascii_uppercase() => {
                 let Some(b) = self.lookup(env, tag).filter(|b| b.kind == Kind::Comp) else { return fail(format!("unknown component {tag}")) };
                 let mut xs = vec![];
@@ -1864,7 +1915,10 @@ impl<'p> Gen<'p> {
                     xs.push(self.attr(&a.name, &a.e, env)?);
                 }
                 if children.is_empty() {
-                    xs.push(("children".into(), AttrValue::Expr(E::Arr(vec![]))));
+                    // MO-11: a JS component gets JSX's own `<X />`, with no children prop
+                    if b.shape != Some(FShape::Comp) {
+                        xs.push(("children".into(), AttrValue::Expr(E::Arr(vec![]))));
+                    }
                     el(JsxName::Ident(b.js), xs, vec![], true)
                 } else {
                     el(JsxName::Ident(b.js), xs, self.kids(children, env)?, false)
@@ -1905,7 +1959,7 @@ impl<'p> Gen<'p> {
                     (n, nb)
                 });
                 let tf = self.region_fn(t_decls, t, env, Some("__item".into()), narrow, None)?;
-                let when = self.expr(c, env, &re)?;
+                let when = cond_of(c, self.expr(c, env, &re)?);
                 let fb = self.region_fn(f_decls, f, env, None, None, None)?;
                 el(JsxName::Ident("Show".into()), vec![("when".into(), AttrValue::Expr(when)), ("fallback".into(), AttrValue::Expr(call(fb, vec![])))], vec![Child::Expr(tf)], false)
             }
@@ -2068,4 +2122,20 @@ pub fn lower_view(module: &[S], filename: &str, target: Target, module_name: &st
         _ => None,
     };
     Ok(Lowered { code: out.code, map })
+}
+
+/// ST-5: a test of a value that may be a store, whole (`!rows`, `rows ? … : …`, `rows && …`, `if rows`): the runtime reads
+/// a store there, to wait for its answer (S-store-12). Anything that may hand a store through (`on && rows`, `c ? rows : x`)
+/// may be one; only what never is — a literal, a comparison or arithmetic, `!`, a probe, a new array, record or function —
+/// is left out, and `peek`, which reads untracked on purpose, and `latest`, a copy.
+fn cond_of(x: &Expr, v: E) -> E {
+    let never = match &x.k {
+        ExprKind::Bin { op, .. } => !matches!(op.as_str(), "&&" | "||" | "??"),
+        _ => matches!(x.kind(), "lit" | "un" | "pending" | "latest" | "peek" | "tpl" | "arr" | "rec" | "fn" | "stylemap" | "serverfn" | "throw" | "draft" | "spread" | "omit"),
+    };
+    if !never {
+        rtc("cond", vec![v])
+    } else {
+        v
+    }
 }
