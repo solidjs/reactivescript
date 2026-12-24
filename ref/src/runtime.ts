@@ -200,6 +200,18 @@ export class Runtime {
   constructor(input: Program | ModuleSet) {
     const set = "programs" in input ? input : singleModule(input);
     const program = set.programs.get(set.entry)!;
+    { // ST-2a: a source with a question that is written, guessed or probed by path compiles to a store (createStore(fn)); others to a signal. Names, over every module, as the compiler's usage() counts them
+      const seen = new WeakSet<object>();
+      const walk = (x: unknown): void => {
+        if (!x || typeof x !== "object" || seen.has(x as object)) return; seen.add(x as object);
+        if (Array.isArray(x)) { x.forEach(walk); return; }
+        const o = x as Record<string, any>;
+        if ((o.k === "write" || o.k === "optimistic") && o.target?.path?.length) this.storeNames.add(o.target.name);
+        if (o.k === "pending" && (o.e?.k === "member" || o.e?.k === "index")) { let y = o.e; while (y.k === "member" || y.k === "index") y = y.o; if (y.k === "id") this.storeNames.add(y.name); }
+        for (const v of Object.values(o)) walk(v);
+      };
+      for (const p of set.programs.values()) walk(p);
+    }
     this.program = program;
     this.root = new Region(null, this, null);
     const { diags } = checkModules(set); if (diags.length) throw new CheckError(diags);   // 08: the checker runs first; every static diagnostic is an error
@@ -818,8 +830,9 @@ export class Runtime {
   /** ST-2a: a structured source's value is its store. Whoever saved it holds the store, not a copy: a read that
    *  reaches it again (`batches[0].ids`) reads the source, so it sees a whole write, a guess and a hold as the name does. */
   private storeOf = new WeakMap<object, Node>();
+  private storeNames = new Set<string>();
   private live(v: unknown): unknown { if (!isObj(v)) return v; const b = this.storeOf.get(v); return b ? this.readNode(b) : v; }
-  private readNode(b: Node): unknown { const v = this.readNode0(b); if (b.kind === "source" && isObj(v)) this.storeOf.set(v, b); return v; }
+  private readNode(b: Node): unknown { const v = this.readNode0(b); if ((b.kind === "source" || (b.question && this.storeNames.has(b.name))) && isObj(v)) this.storeOf.set(v, b); return v; }
   private readNode0(b: Node): unknown {
       this.track(b, ""); const v = this.pull(b); this.probeReads?.add(b);
       if (this.authoritative && [...b.lanes].some(l => l.hasGuess)) throw NOT_YET;                   // AC-6: a derivation of a guess has no authoritative value until the guess is confirmed (D-31)

@@ -41,8 +41,13 @@ AC-1…AC-5 (S-store-1…5, S-solid-8/9/15/20/26/32…35/37). Optimistic path wr
   later `x.a := w` or `x := v` puts a new value in the store, and the saved
   one keeps its contents. To record the contents at one moment, save a copy
   (`[...x]`, `{ ...x }`). A source with a question (`source x = await …`,
-  ST-5) hands out its answer as it stood when read: a saved `x` keeps it
-  through a refresh or a write, as Solid does (S-store-13, #154).
+  ST-5) depends on the primitive the compiled app picks for it, which is
+  the compiler's choice and not a Solid rule: written, guessed or probed by
+  path anywhere, it is a store (`createStore(fn)`), and a saved `x` follows
+  a refresh and a write like any store; otherwise it is a signal
+  (`createSignal(fn)`), and a saved `x` keeps the answer as it stood when
+  read. That an unrelated path write changes what a saved `x` sees is open
+  for Ryan (S-store-13, #154).
 - **ST-2b (Equation results).** A structured equation result is compared per
   path with its previous value (E-6): equal → cut, keep old identity;
   otherwise the root changed. With a key (ST-4) the result is reconciled

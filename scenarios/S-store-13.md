@@ -8,6 +8,10 @@ the new contents, as do guesses over it and a write held with an answer (#154). 
 a value inside the store: a write of that field, or of the whole store, puts a new value there and the saved one keeps
 what it had. To record what was selected at that moment, save a copy: `[...selected]`.
 
+A source with a question (ST-5) is a store only when something writes, guesses or probes it by path; otherwise the
+compiled app keeps it in a signal, and a saved answer keeps what it was when read. That is the compiler's choice of
+primitive, not Solid's rule, and is open for Ryan (#154).
+
 ## Program
 
 ```rx
@@ -148,3 +152,100 @@ export default component App() {
 | 1 | handler `submit(selected)` | `1,2/1,2` |
 | 2 | handler `put()` | `1,2/1,2` |
 | 3 | resolve "h" 1 | `5/5` |
+
+## Variant: a source with a question is a signal: a saved answer stays
+
+```rx
+export default component App() {
+  source rows = await fetch("l")
+  source saved := []
+  action keep(r: string[]) { saved := [{ r: r }] }
+  action again() { refresh rows }
+  shown = saved.length > 0 ? saved[0].r[0] : "-"
+  errored fallback(e) { <p>err</p> } {
+    loading fallback { <p>…</p> } { <p>{shown}/{rows[0]}</p> }
+  }
+}
+```
+
+| instant | action | frame |
+| ------- | ------ | ----- |
+| 0 | mount | `…` |
+| 1 | resolve "l" ["a"] | `-/a` |
+| 2 | handler `keep(rows)` | `a/a` |
+| 3 | handler `again()` | `a/a` |
+| 4 | resolve "l" ["c"] | `a/c` |
+
+## Variant: a source with a question written by path is a store: a saved answer follows it
+
+No handler calls `edit`; its path write alone makes `rows` a store in the compiled app (`createStore(fn)`).
+
+```rx
+export default component App() {
+  source rows = await fetch("l")
+  source saved := []
+  action keep(r: string[]) { saved := [{ r: r }] }
+  action again() { refresh rows }
+  action edit() { rows[0] := "z" }
+  shown = saved.length > 0 ? saved[0].r[0] : "-"
+  errored fallback(e) { <p>err</p> } {
+    loading fallback { <p>…</p> } { <p>{shown}/{rows[0]}</p> }
+  }
+}
+```
+
+| instant | action | frame |
+| ------- | ------ | ----- |
+| 0 | mount | `…` |
+| 1 | resolve "l" ["a"] | `-/a` |
+| 2 | handler `keep(rows)` | `a/a` |
+| 3 | handler `again()` | `a/a` |
+| 4 | resolve "l" ["c"] | `c/c` |
+
+## Variant: guessed by path, also a store
+
+```rx
+export default component App() {
+  source rows = await fetch("l")
+  source saved := []
+  action keep(r: string[]) { saved := [{ r: r }] }
+  action again() { refresh rows }
+  action mark() { try { guess rows[0] := "g"; await fetch("m") } catch (e) {} }
+  shown = saved.length > 0 ? saved[0].r[0] : "-"
+  errored fallback(e) { <p>err</p> } {
+    loading fallback { <p>…</p> } { <p>{shown}/{rows[0]}</p> }
+  }
+}
+```
+
+| instant | action | frame |
+| ------- | ------ | ----- |
+| 0 | mount | `…` |
+| 1 | resolve "l" ["a"] | `-/a` |
+| 2 | handler `keep(rows)` | `a/a` |
+| 3 | handler `again()` | `a/a` |
+| 4 | resolve "l" ["c"] | `c/c` |
+
+## Variant: guessed whole, still a signal
+
+```rx
+export default component App() {
+  source rows = await fetch("l")
+  source saved := []
+  action keep(r: string[]) { saved := [{ r: r }] }
+  action again() { refresh rows }
+  action swap() { try { guess rows := ["g"]; await fetch("m") } catch (e) {} }
+  shown = saved.length > 0 ? saved[0].r[0] : "-"
+  errored fallback(e) { <p>err</p> } {
+    loading fallback { <p>…</p> } { <p>{shown}/{rows[0]}</p> }
+  }
+}
+```
+
+| instant | action | frame |
+| ------- | ------ | ----- |
+| 0 | mount | `…` |
+| 1 | resolve "l" ["a"] | `-/a` |
+| 2 | handler `keep(rows)` | `a/a` |
+| 3 | handler `again()` | `a/a` |
+| 4 | resolve "l" ["c"] | `a/c` |
