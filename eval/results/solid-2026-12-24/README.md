@@ -16,6 +16,7 @@ replayed, cut down, and rewritten in plain Solid.
 | desk9-rx-opus-4 3, 18 | the app: a write log kept by hand |
 | r20 board-rx-opus-3 11 | Solid: `opened-content-old-answer`, here under a `<Loading on>` and an `<Errored>`. In plain Solid this shape fails with the production `solid-js` build and passes with the dev build |
 | r20 board-rx-opus-3 limit 8 | Solid: `condition-misses-guess` |
+| r20 desk9-rx-haiku-2 15 | Solid: `guess-stuck-after-failed-refresh` |
 | board-rx-opus-4 13, limit 5 | the app: it reads the failed To do column before the card's own |
 
 `pending-after-guess` (solidjs/solid#5621) came from checking the new briefs. Each `.md` is an issue draft and each test
