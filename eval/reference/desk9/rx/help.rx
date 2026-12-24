@@ -39,7 +39,7 @@ export component HelpPage(props: { query: string; selected: number | null }) {
       <div data-testid="item">
         {loading on(selected) fallback { <p>loading…</p> } {
           {for id in [selected] {
-            {errored fallback(e) { <p>failed: {e.message}</p><button data-testid="retry-item" onClick={() => { refresh item }}>retry</button> } {
+            {errored fallback(e) { <p>failed: {e.message}</p>{if pending? item { <p>loading…</p> }}<button data-testid="retry-item" onClick={() => { affects item; refresh item }}>retry</button> } {
               {errored fallback(e: ItemNotFound) { <p>{e.message}</p> } {
                 <h3>{item.name}</h3>
                 <p>{item.blurb}</p>

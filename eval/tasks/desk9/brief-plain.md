@@ -58,17 +58,23 @@ Elements the tests look for carry these `data-testid`s. Text in quotes must appe
 1. **Current user.** A text input, `user`, holding the current user's name. It starts as `guest`.
 2. **Filter.** Two buttons, `filter-open` and `filter-closed`. The filter starts as `open`.
 3. **List**, `list`, of the issues for the current filter, from `fetchIssues(filter)`.
-   - While they load (when the page opens or the filter changes): `loading <filter> issues` (`loading closed issues`).
+   - While they load when the page opens: `loading <filter> issues` (`loading open issues`). When the filter changes,
+     either show that at once (`loading closed issues`), or keep the previous filter's whole list until the new one is
+     ready, with the word `loading` somewhere in `list` meanwhile.
    - Then one row per issue, `data-testid="issue"`, reading `#<id> <title> (<assignee>)`, or `(unassigned)` when the
      assignee is `null`: `#3 Crash on save (unassigned)`.
    - If it fails: `list error: <message>`.
 4. **Detail**, `detail`.
    - Nothing selected: `select an issue`. Clicking a row selects its issue.
-   - The selected issue comes from `fetchIssue(id)`. While it loads: `loading #<id>`.
+   - The selected issue comes from `fetchIssue(id)`. The first time, while it loads: `loading #<id>`. When another issue
+     is selected, either show that at once, or keep the previous issue's whole detail (its heading, body, comments,
+     labels and related help together) until the new one is ready, with the word `loading` somewhere in `detail`
+     meanwhile.
    - An issue: `#<id> <title>` and its body.
    - `null`: `detail error: issue #<id> not found`. A failure: `detail error: <message>`.
    - While an issue is selected, the detail always has a button `retry` (`data-testid="retry"`), whether it shows the
-     issue, `not found` or a failure. It calls `fetchIssue(id)` again and shows its answer.
+     issue, `not found` or a failure. It calls `fetchIssue(id)` again and shows its answer. After a failure, the detail
+     shows `loading #<id>` meanwhile; the error may stay beside it until the new answer.
 5. **Assign.** While an issue is selected, the detail has a button `assign` (`data-testid="assign"`) reading
    `assign to <current user>`. Clicking it:
    - shows the current user as the issue's assignee in its list row straight away;
@@ -76,7 +82,9 @@ Elements the tests look for carry these `data-testid`s. Text in quotes must appe
    - if the server declines, the row goes back to the assignee it had before, and the detail shows the server's
      message (`declined`);
    - if the server accepts, the row keeps the new assignee.
-   - An assignment error is cleared when a new assignment starts or another issue is selected.
+   - Once a later assignment is accepted, an earlier assignment's error is gone. If the later assignment is declined,
+     its error shows instead. Until the later assignment is answered, the old error may stay or go. An assignment
+     error is cleared when another issue is selected: it never shows beside another issue.
 6. **Rename.** While an issue is selected, the detail has a text input `title-input`, empty when the issue is
    selected, and a button `rename` (`data-testid="rename"`). Clicking `rename` while `title-input` holds a title:
    - shows the new title in the issue's list row and in the detail's heading (`#<id> <title>`) straight away;
@@ -84,14 +92,18 @@ Elements the tests look for carry these `data-testid`s. Text in quotes must appe
    - if the server declines, the row and the heading go back to the title they had before, and the detail shows
      `rename error: <message>` (`rename error: declined`);
    - if the server accepts, the row and the heading keep the new title.
-   - A rename error is cleared when a new rename starts or another issue is selected.
+   - Once a later rename is accepted, an earlier rename's error is gone. If the later rename is declined, its error
+     shows instead. Until the later rename is answered, the old error may stay or go. A rename error is cleared when
+     another issue is selected: it never shows beside another issue.
 7. **Close.** While an issue is selected, the detail has a button `close` (`data-testid="close"`). Clicking it:
    - removes the issue's row from the list of open issues straight away (the detail keeps showing the issue);
    - calls `closeIssue(id)`;
    - if the server declines, the row comes back where it was, and the detail shows `close error: <message>`
      (`close error: declined`);
    - if the server accepts, the row stays out of the open issues.
-   - A close error is cleared when a new close starts or another issue is selected.
+   - Once a later close is accepted, an earlier close's error is gone. If the later close is declined, its error shows
+     instead. Until the later close is answered, the old error may stay or go. A close error is cleared when another
+     issue is selected: it never shows beside another issue.
 8. **Comments.** While an issue is selected, the detail has an element `comments` with that issue's comments, from
    `fetchComments(id)`.
    - While they load: `loading comments`.
@@ -104,7 +116,9 @@ Elements the tests look for carry these `data-testid`s. Text in quotes must appe
    - calls `addComment(id, user, text)`;
    - if the server declines, the row goes away, and the detail shows `post error: <message>` (`post error: declined`);
    - if the server accepts, the row stays and reads `<current user>: <text>`.
-   - A post error is cleared when a new post starts or another issue is selected.
+   - Once a later post is accepted, an earlier post's error is gone. If the later post is declined, its error shows
+     instead. Until the later post is answered, the old error may stay or go. A post error is cleared when another
+     issue is selected: it never shows beside another issue.
 
 ### Labels
 
@@ -127,7 +141,9 @@ Elements the tests look for carry these `data-testid`s. Text in quotes must appe
    - calls `removeLabel(id, label)`;
    - if the server declines, the label comes back where it was, and the detail shows `label error: <message>`;
    - if the server accepts, the label stays out.
-4. A label error is cleared when a new label change (an add or a remove) starts or another issue is selected.
+4. Once a later label change (an add or a remove) is accepted, an earlier label error is gone. If the later change is
+   declined, its error shows instead. Until the later change is answered, the old error may stay or go. A label error is
+   cleared when another issue is selected: it never shows beside another issue.
 
 ### Open-issue count
 
@@ -155,8 +171,9 @@ Elements the tests look for carry these `data-testid`s. Text in quotes must appe
    `closeIssue(id)`; if the server declines, the row comes back where it was; if the server accepts, it stays out.
    The `tab-issues` count follows row closes as it follows the detail's.
 4. **Row errors.** When the server declines a row action, the issues page shows `row error: <message>` in an
-   element `row-error` (`row error: declined`). A row error is cleared when the next row action starts. Row actions
-   do not show or clear the detail's errors, and the detail's actions do not clear a row error.
+   element `row-error` (`row error: declined`). Once a later row action is accepted, an earlier row error is gone. If
+   the later one is declined, its error shows instead. Until the later one is answered, the old error may stay or go.
+   Row actions do not show or clear the detail's errors, and the detail's actions do not clear a row error.
 
 ### Related help
 
@@ -185,17 +202,21 @@ Elements the tests look for carry these `data-testid`s. Text in quotes must appe
 3. Clicking a hit selects it. The selected hit's text starts with `> ` (`> apple pie`); the others have no prefix.
 4. A help pane, `item`.
    - Nothing selected: `pick a result`.
-   - When a hit is selected, call `fetchItem(id)` and show `loading…` until it answers.
+   - When a hit is selected, call `fetchItem(id)` and show `loading…` until it answers. When another hit is selected,
+     either show that at once, or keep the previous item whole until the new one is ready, with `loading…` in the pane
+     meanwhile. While the previous item shows, the `> ` may stay on its hit or move to the new one.
    - The answer is an item: the pane shows its name and its blurb.
    - The answer is `null`: `item <id> not found`.
    - It fails: `failed: <message>` and a button `retry-item` (`data-testid="retry-item"`) that calls `fetchItem(id)`
-     again and shows its answer.
+     again and shows its answer. After it is clicked the pane shows `loading…`; the failure may stay beside it until
+     the new answer.
 
 ### The settings page
 
 1. **Loading.** Call `loadSettings()` when the page opens. Until it answers, an element `load` shows
    `Loading settings…`. If it fails, `load` shows `Could not load settings: <message>` and a button `retry-load`
-   calls `loadSettings()` again and shows the settings it answers.
+   calls `loadSettings()` again and shows the settings it answers. After it is clicked `load` shows `Loading settings…`;
+   the error may stay beside it until the new answer.
 2. **Saved line**, `saved`, once the settings have loaded: `Saved: <name> · <theme> · <density>`
    (`Saved: Ann · light · compact`).
 3. **The draft.** Once loaded, a form is filled from the loaded settings and then belongs to the user:
@@ -208,8 +229,10 @@ Elements the tests look for carry these `data-testid`s. Text in quotes must appe
 4. **Save**, a button `save`.
    - With an invalid name it does nothing (nothing is asked).
    - Otherwise it calls `saveSettings(draft)`. Straight away the saved line shows the values being saved followed by
-     ` (saving…)` (`Saved: Bea · dark · compact (saving…)`), and any previous save error disappears.
+     ` (saving…)` (`Saved: Bea · dark · compact (saving…)`).
    - When the save succeeds, the saved line shows the saved settings, without `(saving…)`.
    - When it fails, the saved line goes back to what was saved before, without `(saving…)`, and `save-error` shows
      `Save failed: <message>`.
+   - Once a later save succeeds, an earlier save's error is gone. If the later save fails, its error shows instead.
+     Until the later save is answered, the old error may stay or go.
    - Saving never changes the draft.

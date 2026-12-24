@@ -24,6 +24,9 @@
 //   detail may still show a card selected earlier in that busy period, checked against that card; and an add's
 //   "(adding…)" row may stay after its answer (accepted or declined) while other work is in the air; and a card's
 //   count may keep a declined toggle or item add while other work is in the air. At rest none of these.
+// - B7 (Ryan, 2026-12-24, tasks/ux-principles.md): after another card is selected with nothing in the air, the detail may
+//   keep the previous card until the new one's checklist answers, if it says "loading" beside it (a "loading checklist"
+//   the click put there is a mix of two cards, not a sign). It is checked against the card it shows, as in B3.
 // - Two accepted writes to one field: settled, the field must show the server's last answer (Ryan, 2026-11-14).
 // - B5: while a column has failed, the detail may show its errored fallback, but never a wrong column or title.
 // - B6 (Ryan, 2026-11-25): the detail reads every column, so while a column's fetch is in the air it may say it is
@@ -136,6 +139,7 @@ async function session(browser, url, seed, steps, log, others = false, limit = f
   let fullShown = false;                 // --limit: a move was refused as full, and the user hasn't moved since
   let looseOrder = false;                // B2
   const heldSel = new Set();             // B3: selections made while something was in the air
+  const heldLoading = new Map();         // B7: card -> whether the detail already said "loading checklist" when it was left
   const heldDeclined = [];               // B3: declined toggles and item adds in this busy period (their card's count may keep them)
   const heldTwice = [];                  // B4: accepted toggles in this busy period (a card's count may keep them while another of the same item was too)
   const trail = []; const found = [];
@@ -193,7 +197,7 @@ async function session(browser, url, seed, steps, log, others = false, limit = f
       for (const x of c.rows) if (!x.adding) { if (seen.has(x.id) && !lateVisit && !foreign) note("duplicate card", `#${x.id} shows in ${seen.get(x.id)} and ${col}`); seen.set(x.id, col); }
     }
     const busy = (await inAir()).length > 0;
-    if (!busy) { heldSel.clear(); heldDeclined.length = 0; heldTwice.length = 0; heldFailed.clear(); }
+    if (!busy) { heldSel.clear(); heldLoading.clear(); heldDeclined.length = 0; heldTwice.length = 0; heldFailed.clear(); }
     const placeholders = COLS.flatMap(col => (b[col]?.rows ?? []).filter(x => x.adding).map(x => x.title));
     const addsOut = (await inAir()).filter(k => k.startsWith("addCard:")).map(k => k.slice(k.indexOf(",") + 1));
     for (const t of new Set(placeholders)) {
@@ -225,7 +229,9 @@ async function session(browser, url, seed, steps, log, others = false, limit = f
     const detail = await text("detail");
     const shownId = Number((detail ?? "").match(/#(\d+) /)?.[1]);
     // B3 (H-11, as desk9's A5): while anything is in the air, the detail may still show a card selected before
-    const target = busy && shownId !== ui.selected && heldSel.has(shownId) ? shownId : ui.selected;
+    // B7: or the card left by the last selection, with a loading sign of its own
+    const signed = heldLoading.has(shownId) && /loading/.test(heldLoading.get(shownId) ? detail : detail.replace(/loading checklist/g, ""));
+    const target = busy && shownId !== ui.selected && (heldSel.has(shownId) || signed) ? shownId : ui.selected;
     if (target != null && detail && !/select a card/.test(detail)) {
       const col = COLS.find(cl => b[cl]?.rows.some(x => x.id === target));
       const x = col && b[col].rows.find(y => y.id === target);
@@ -336,7 +342,9 @@ async function session(browser, url, seed, steps, log, others = false, limit = f
       case "select": {
         const ids = (await page.locator(sel("card")).allTextContents()).map(norm).map(t => t.match(CARD)).filter(Boolean).map(m => Number(m[1]));
         if (!ids.length) return; const id = pick(ids); trail.push(`select #${id}`);
-        await page.locator(sel("card"), { hasText: new RegExp(`^\\s*#${id} `) }).first().click({ timeout: 2000 }); if ((await pending()).length) { if (ui.selected != null) heldSel.add(ui.selected); } ui.selected = id; break;
+        const wasBusy = (await pending()).length > 0;   // before the click: its own checklist request is no excuse (B3, B7)
+        if (ui.selected != null && ui.selected !== id && !heldLoading.has(ui.selected)) heldLoading.set(ui.selected, /loading checklist/.test((await text("checklist")) ?? ""));
+        await page.locator(sel("card"), { hasText: new RegExp(`^\\s*#${id} `) }).first().click({ timeout: 2000 }); if (wasBusy && ui.selected != null) heldSel.add(ui.selected); ui.selected = id; break;
       }
       case "move": {
         const btns = [];

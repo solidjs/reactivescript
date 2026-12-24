@@ -2,11 +2,12 @@
 // agent.
 import base from "../desk/hidden.mjs";
 import { C1, C3, D1, D3, L1, L3, loaded, selected, withLabels, addLabel, removeLabel } from "./fixtures.mjs";
+import { accepted, ready, selectingClears } from "../desk/switch.mjs";
 
 /** switch to issue 1 and land what it asks */
 async function toIssue1(app) {
   await app.clickText("issue", "#1 ");
-  await app.landIfAsked("fetchIssue:1", D1); await app.landIfAsked("fetchComments:1", C1); await app.landIfAsked("fetchLabels:1", L1);
+  await ready(app, 1); await app.landIfAsked("fetchComments:1", C1); await app.landIfAsked("fetchLabels:1", L1);
 }
 
 export default [
@@ -31,11 +32,13 @@ export default [
     await app.noneInAir("addLabel");
     await app.rows("label", ["bug", "ui"]);
   } },
-  { name: "a new label change clears the previous error at once", async run(app) {
+  { name: "a new label change, once accepted, clears the previous error", async run(app) {
     await withLabels(app);
     await addLabel(app, "crash");
     await app.fail("addLabel:3,crash", "declined");
     await removeLabel(app, "ui");
+    await app.rows("label", ["bug"]);
+    await accepted(app, "removeLabel:3,ui", ["bug"], { labels: ["bug"] });
     await app.notSee("detail", "label error");
     await app.rows("label", ["bug"]);
   } },
@@ -43,8 +46,7 @@ export default [
     await withLabels(app);
     await addLabel(app, "crash");
     await app.fail("addLabel:3,crash", "declined");
-    await toIssue1(app);
-    await app.notSee("detail", "label error");
+    await selectingClears(app, "label error");
   } },
   { name: "labels landing out of order show the selected issue's", async run(app) {
     await loaded(app);
@@ -55,6 +57,7 @@ export default [
     await app.landIfAsked("fetchIssue:3", D3);
     await app.landIfAsked("fetchComments:3", C3);
     await app.landIfAsked("fetchLabels:3", L3);
+    await ready(app, 1);
     await app.rows("label", ["docs"]);
   } },
   { name: "failing labels show their error and leave the issue", async run(app) {
@@ -71,6 +74,7 @@ export default [
     await toIssue1(app);
     await app.clickText("issue", "#3 "); await app.landIfAsked("fetchIssue:3", D3); await app.landIfAsked("fetchComments:3", C3);
     await app.landIfAsked("fetchLabels:3", [...L3, "crash"]);
+    await ready(app, 3);
     await app.rows("label", ["bug", "ui", "crash"]);
   } },
 ];

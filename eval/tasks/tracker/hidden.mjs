@@ -1,5 +1,6 @@
 // Hidden tests: adversarial timing. Never shown to the agent.
 import { CLOSED, D1, D3, OPEN, OPEN_ROWS, loaded, selected } from "./fixtures.mjs";
+import { accepted, held, ready, selectingClears } from "../desk/switch.mjs";
 
 export default [
   { name: "a declined assignment reverts the row and shows the message", async run(app) {
@@ -10,13 +11,15 @@ export default [
     await app.see("list", "#3 Crash on save (unassigned)");
     await app.see("detail", "declined");
   } },
-  { name: "a new assignment clears the previous error at once", async run(app) {
+  { name: "a new assignment, once accepted, clears the previous error", async run(app) {
     await selected(app);
     await app.type("user", "ann");
     await app.click("assign");
     await app.fail("assign:3,ann", "declined");
     await app.type("user", "bo");
     await app.click("assign");
+    await app.see("list", "#3 Crash on save (bo)");
+    await accepted(app, "assign:3,bo", { id: 3, assignee: "bo" }, { issue: { assignee: "bo" } });
     await app.notSee("detail", "declined");
     await app.see("list", "#3 Crash on save (bo)");
   } },
@@ -25,8 +28,7 @@ export default [
     await app.type("user", "ann");
     await app.click("assign");
     await app.fail("assign:3,ann", "declined");
-    await app.clickText("issue", "#1 ");
-    await app.notSee("detail", "declined");
+    await selectingClears(app, "declined");
   } },
   { name: "a filter answer landing late does not replace the current filter's list", async run(app) {
     await loaded(app);
@@ -51,16 +53,19 @@ export default [
     await app.clickText("issue", "#3 "); await app.clickText("issue", "#1 ");
     await app.land("fetchIssue:1", D1);
     await app.land("fetchIssue:3", D3);
+    await ready(app, 1);
     await app.see("detail", "#1 Login fails", "on Safari only");
     await app.notSee("detail", "stack trace");
   } },
-  { name: "selecting after not found shows loading, not the old message", async run(app) {
+  { name: "selecting after not found shows that the new issue is loading, then the issue without the old message", async run(app) {
     await loaded(app);
     await app.clickText("issue", "#3 ");
     await app.land("fetchIssue:3", null);
     await app.see("detail", "detail error: issue #3 not found");
     await app.clickText("issue", "#1 ");
-    await app.see("detail", "loading #1");
+    if (!(await held(app, "detail", "issue #3 not found"))) await app.see("detail", "loading #1");
+    await ready(app, 1);
+    await app.see("detail", "#1 Login fails");
     await app.notSee("detail", "not found");
   } },
   { name: "retry after not found shows the issue", async run(app) {

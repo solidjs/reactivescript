@@ -1,5 +1,6 @@
 // Hidden tests: adversarial timing. Never shown to the agent.
 import { AP, APP, ITEM3, ITEM4, searched } from "./fixtures.mjs";
+import { held } from "../desk/switch.mjs";
 
 export default [
   { name: "an earlier search landing late does not replace the current results", async run(app) {
@@ -58,24 +59,26 @@ export default [
     await app.notSee("detail", "failed");
     await app.see("detail", "stewed apples");
   } },
-  { name: "selecting after a failure shows loading…, not the old failure", async run(app) {
+  { name: "selecting after a failure shows that the new item is loading, then the item without the old failure", async run(app) {
     await searched(app, "app", APP);
     await app.clickText("hit", "applesauce");
     await app.fail("fetchItem:3", "timeout");
     await app.see("detail", "failed: timeout");
     await app.clickText("hit", "apple pie");
-    await app.see("detail", "loading…");
-    await app.notSee("detail", "failed");
+    if (!(await held(app, "detail", "failed: timeout"))) await app.see("detail", "loading…");
     await app.land("fetchItem:4", ITEM4);
     await app.see("detail", "baked with cinnamon");
+    await app.notSee("detail", "failed");
   } },
-  { name: "selecting after not found shows loading…, not the old message", async run(app) {
+  { name: "selecting after not found shows that the new item is loading, then the item without the old message", async run(app) {
     await searched(app, "app", APP);
     await app.clickText("hit", "apple pie");
     await app.land("fetchItem:4", null);
     await app.see("detail", "item 4 not found");
     await app.clickText("hit", "applesauce");
-    await app.see("detail", "loading…");
+    if (!(await held(app, "detail", "item 4 not found"))) await app.see("detail", "loading…");
+    await app.land("fetchItem:3", ITEM3);
+    await app.see("detail", "stewed apples");
     await app.notSee("detail", "not found");
   } },
   { name: "retry asks again and its answer replaces the failure", async run(app) {

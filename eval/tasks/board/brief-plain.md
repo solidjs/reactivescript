@@ -56,7 +56,8 @@ Elements the tests look for carry these `data-testid`s. Text in quotes must appe
    - Each column's heading, `head-<column>`, reads `To do (<n>)`, `Doing (<n>)`, `Done (<n>)`, where `<n>` is the number
      of cards the column shows. While the column loads, or if it failed, it reads `To do`, `Doing`, `Done`.
    - While a column loads: `loading`. If it fails: `error: <message>` and a button `retry-<column>` that asks
-     `fetchCards(column)` again.
+     `fetchCards(column)` again. After it is clicked the column shows `loading`; the error may stay beside it until the new
+     answer.
    - Then one element per card, top first, `data-testid="card"`, reading `#<id> <title> · <done>/<total>`
      (`#7 Fix login · 1/3`).
 2. **Moving.** Each card has four buttons next to its `card` element: `left`, `right`, `up`, `down`. `left`/`right` move
@@ -67,7 +68,8 @@ Elements the tests look for carry these `data-testid`s. Text in quotes must appe
    - if the server declines, the card goes back where it was, and the page shows `move error: <message>` in an element
      `move-error`;
    - if the server accepts, the card stays where it was moved.
-   - A move error is cleared when the next move starts.
+   - Once a later move is accepted, an earlier move's error is gone. If the later move is declined, its error shows
+     instead. Until the later move is answered, the old error may stay or go.
 3. **Work-in-progress limit.** Doing holds at most 3 cards. The server enforces this too. While Doing shows 3 cards (counting cards moved there that
    the server hasn't answered yet), the `right` button of every To do card is disabled, and the `left` button of every
    Done card too.
@@ -78,7 +80,8 @@ Elements the tests look for carry these `data-testid`s. Text in quotes must appe
    - calls `addCard("todo", title)`;
    - if the server declines, the card goes away and `add-error` shows `add error: <message>`;
    - if the server accepts, the card reads `#<id> <title> · 0/0` and gets its move buttons.
-   - An add error is cleared when the next add starts.
+   - Once a later add is accepted, an earlier add's error is gone. If the later add is declined, its error shows
+     instead. Until the later add is answered, the old error may stay or go.
 
 ### The detail
 
@@ -95,7 +98,9 @@ Elements the tests look for carry these `data-testid`s. Text in quotes must appe
    (`select a card`), then calls `archiveCard(id)`. If the server declines, the card comes back where it was (still not
    selected), and the board shows `archive error: <message>` in `archive-error`. If it accepts, the card stays off.
 5. **Checklist**, `checklist`, from `fetchChecklist(id)`.
-   - While it loads: `loading checklist`. If it fails: `checklist error: <message>`.
+   - The first time, while it loads: `loading checklist`. When another card is selected, either show that at once, or
+     keep the previous card's whole detail (its heading, column and checklist together) until the new one is ready, with
+     the word `loading` somewhere in `detail` meanwhile. If it fails: `checklist error: <message>`.
    - Then one row per item, `data-testid="item"`, reading `[x] <text>` when done and `[ ] <text>` when not, each with a
      button `toggle` next to it.
    - A line `progress` reading `<done>/<total> done`.
@@ -106,7 +111,9 @@ Elements the tests look for carry these `data-testid`s. Text in quotes must appe
    text: the item shows as the last row straight away, `[ ] <text> (adding…)`, `progress` and the card's total count it,
    and the input empties; then `addItem(cardId, text)`. Declined: it goes away, everything goes back, and the detail shows
    `item error: <message>`. Accepted: it reads `[ ] <text>` and gets its `toggle`.
-8. A rename error or an item error is cleared when a new action of its kind starts or another card is selected.
+8. Once a later rename is accepted, an earlier rename error is gone; if it is declined, its error shows instead. The
+   same for item errors, with a later toggle or item add. Until the later one is answered, the old error may stay or go.
+   Both errors are cleared when another card is selected: they never show beside another card.
 
 ### The archive page
 

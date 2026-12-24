@@ -90,6 +90,12 @@ export action assignTo(id: number, who: string, fromRow: boolean) {
   }
 }
 
+// ask for the issue again; `pending? detail` says so beside a failure while it is out
+export action reload() {
+  affects detail
+  refresh detail
+}
+
 export action renameTo(id: number, title: string) {
   renameError := ""
   guess renameError := ""

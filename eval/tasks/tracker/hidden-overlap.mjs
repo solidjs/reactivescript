@@ -1,5 +1,6 @@
 // Round 3 hidden tests: overlapping requests and writes. Never shown to the agent.
-import { D1, OPEN, selected } from "./fixtures.mjs";
+import { OPEN, selected } from "./fixtures.mjs";
+import { ready } from "../desk/switch.mjs";
 const AFTER = OPEN.map(i => i.id === 1 ? { ...i, assignee: "ann" } : i);   // the server once #1 is assigned and #3 declined
 
 export default [
@@ -7,7 +8,7 @@ export default [
     await selected(app);
     await app.type("user", "ann");
     await app.click("assign");
-    await app.clickText("issue", "#1 "); await app.land("fetchIssue:1", D1);
+    await app.clickText("issue", "#1 "); await ready(app, 1);
     await app.click("assign");
     await app.fail("assign:3,ann", "declined");
     // #3 may revert now, or stay "(ann)" until #1 lands too: a list held whole until both settle is a legal hold (.rx H-11,

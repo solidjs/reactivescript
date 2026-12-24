@@ -11,7 +11,9 @@ export default [
   { name: "switching the filter loads the closed issues", async run(app) {
     await loaded(app);
     await app.click("filter-closed");
-    await app.see("list", "loading closed issues");
+    // either the closed issues' loading text, or the open issues still whole with "loading" beside them
+    if ((await app.items("issue")).length) { await app.rows("issue", OPEN_ROWS); await app.see("list", "loading"); }
+    else await app.see("list", "loading closed issues");
     await app.land("fetchIssues:closed", CLOSED);
     await app.rows("issue", ["#2 Old bug (eve)"]);
   } },

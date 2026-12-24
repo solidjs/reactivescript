@@ -1,6 +1,7 @@
 // Hidden tests of the row actions change (the chain's step 4): its own behaviour. The chain's hidden file adds the
 // earlier steps' hidden tests as regressions. Never shown to the agent.
 import { OPEN_ROWS, loaded, rowAssign, rowClose, rowsWithout, selected } from "./fixtures.mjs";
+import { accepted } from "../desk/switch.mjs";
 
 export default [
   { name: "rows: a declined row assign reverts the row and shows the row error", async run(app) {
@@ -20,13 +21,14 @@ export default [
     await app.eq("tab-issues", "Issues (3)");
     await app.eq("row-error", "row error: declined");
   } },
-  { name: "rows: the next row action clears the row error at once", async run(app) {
+  { name: "rows: the next row action, once accepted, clears the row error", async run(app) {
     await loaded(app);
     await rowClose(app, 1);
     await app.fail("closeIssue:3", "declined");
     await app.see("row-error", "row error: declined");
     await rowAssign(app, 0);
     await app.inAir("assign:1,guest");
+    await accepted(app, "assign:1,guest", { id: 1, assignee: "guest" }, { issue: { assignee: "guest" } }, 1);
     await app.notSee("row-error", "row error");
   } },
   { name: "rows: a row close on the selected issue leaves its detail", async run(app) {

@@ -27,8 +27,8 @@ export component SettingsPage() {
   }
 
   errored fallback(e) {
-    <p data-testid="load">Could not load settings: {e.message}</p>
-    <button data-testid="retry-load" onClick={() => { refresh settings }}>retry</button>
+    <p data-testid="load">Could not load settings: {e.message}{if pending? settings { <span>. Loading settings…</span> }}</p>
+    <button data-testid="retry-load" onClick={() => { affects settings; refresh settings }}>retry</button>
   } {
     loading fallback { <p data-testid="load">Loading settings…</p> } {
       source draftName: string := peek(settings.name)

@@ -1,5 +1,6 @@
 // Hidden tests: never shown to the agent. Each follows a line of the brief; none names a race the brief doesn't imply.
 import { ARCHIVED, ARCHIVED_ROWS, DOING, DOING3, DOING_ROWS, DONE, DONE_ROWS, L2, L2_ROWS, TODO, TODO_ROWS, addCard, addItem, archive, card, loaded, move, rename, selected, toggle, withChecklist, expectedOrHeld, snap, reloads as settle, withServer } from "./fixtures.mjs";
+import { landList, selectAnother, selectingClears } from "./switch.mjs";
 
 const [W, F] = [card(TODO[0]), card(TODO[1])];          // "#1 Write spec · 0/2", "#2 Fix login · 1/3"
 const [R, D] = [card(DOING[0]), card(DOING[1])];        // "#3 Review PR · 2/2", "#4 Deploy · 0/1"
@@ -40,13 +41,14 @@ export default withServer([
     await app.eq("head-todo", "To do");
     await app.see("col-todo", "loading");
   } },
-  { name: "a column's retry shows loading, then the cards", async run(app) {
+  { name: "a column's retry shows loading, then the cards without the error", async run(app) {
     await app.fail("fetchCards:done", "offline");
     await app.click("retry-done");
     await app.see("col-done", "loading");
     await app.eq("head-done", "Done");
     await app.land("fetchCards:done", DONE);
     await app.colRows("done", DONE_ROWS);
+    await app.notSee("col-done", "offline");
     await app.eq("head-done", "Done (1)");
   } },
   { name: "an empty column reads (0)", async run(app) {
@@ -96,13 +98,16 @@ export default withServer([
     await app.noNear("card", "#2 ", "down");
     await app.noNear("card", "#1 ", "down");
   } },
-  { name: "the move error is cleared when the next move starts", async run(app) {
+  { name: "the move error is gone once the next move is accepted", async run(app) {
     await loaded(app);
     await move(app, 1, "down");
     await app.fail("moveCard:1,todo,1", "nope");
     await app.see("move-error", "move error: nope");
     await move(app, 3, "down");
+    await app.land("moveCard:3,doing,1", { id: 3, column: "doing", index: 1 });
+    await settle(app, TODO, [DOING[1], DOING[0]], DONE);
     await app.notSee("move-error", "nope");
+    await app.colRows("doing", [D, R]);
   } },
   { name: "a move error stays when another move is accepted", async run(app) {
     await loaded(app);
@@ -155,12 +160,15 @@ export default withServer([
     await app.fail("addCard:todo,Plan sprint", "no");
     await app.eq("head-todo", "To do (2)");
   } },
-  { name: "the add error is cleared when the next add starts", async run(app) {
+  { name: "the add error is gone once the next add is accepted", async run(app) {
     await loaded(app);
     await addCard(app, "Plan sprint");
     await app.fail("addCard:todo,Plan sprint", "too many cards");
     await addCard(app, "Retro");
+    await app.land("addCard:todo,Retro", { id: 7, title: "Retro" });
+    await settle(app, [...TODO, { id: 7, title: "Retro", done: 0, total: 0 }]);
     await app.notSeePage("add error: too many cards");
+    await app.colRows("todo", [...TODO_ROWS, "#7 Retro · 0/0"]);
   } },
   { name: "two adds show both, each taking its own id", async run(app) {
     await loaded(app);
@@ -203,7 +211,7 @@ export default withServer([
   { name: "selecting another card shows its detail and empties title-input", async run(app) {
     await selected(app, 2);
     await app.type("title-input", "half typed");
-    await app.clickText("card", "#3 ");
+    if (await selectAnother(app, 3)) await landList(app, 3);
     await app.see("detail", "#3 Review PR", "in Doing");
     await app.hasValue("title-input", "");
   } },
@@ -216,15 +224,17 @@ export default withServer([
     await selected(app, 2);
     await rename(app, "Fix signup");
     await app.fail("renameCard:2,Fix signup", "taken");
-    await app.clickText("card", "#3 ");
-    await app.notSee("detail", "rename error");
+    await selectingClears(app, "rename error");
   } },
-  { name: "the rename error is cleared when the next rename starts", async run(app) {
+  { name: "the rename error is gone once the next rename is accepted", async run(app) {
     await selected(app, 2);
     await rename(app, "Fix signup");
     await app.fail("renameCard:2,Fix signup", "taken");
     await rename(app, "Fix auth");
+    await app.land("renameCard:2,Fix auth", { id: 2, title: "Fix auth" });
+    await settle(app, [TODO[0], { ...TODO[1], title: "Fix auth" }]);
     await app.notSee("detail", "rename error: taken");
+    await app.see("detail", "#2 Fix auth");
   } },
   { name: "a renamed card keeps its new title when it moves", async run(app) {
     await selected(app, 2);
@@ -279,8 +289,7 @@ export default withServer([
   } },
   { name: "selecting another card loads its checklist", async run(app) {
     await withChecklist(app);
-    await app.clickText("card", "#1 ");
-    await app.see("checklist", "loading checklist");
+    if (!(await selectAnother(app, 1))) await app.see("checklist", "loading checklist");
     await app.land("fetchChecklist:1", [{ id: 11, text: "outline", done: false }, { id: 12, text: "draft", done: false }]);
     await app.rows("item", ["[ ] outline", "[ ] draft"]);
     await app.eq("progress", "0/2 done");
@@ -289,15 +298,18 @@ export default withServer([
     await withChecklist(app);
     await toggle(app, "patch");
     await app.fail("toggleItem:2,22,true", "read only");
-    await app.clickText("card", "#1 ");
-    await app.notSee("detail", "item error");
+    await selectingClears(app, "item error");
   } },
-  { name: "the item error is cleared when the next item action starts", async run(app) {
+  { name: "the item error is gone once the next item action is accepted", async run(app) {
     await withChecklist(app);
     await toggle(app, "patch");
     await app.fail("toggleItem:2,22,true", "read only");
     await addItem(app, "ship");
+    await app.land("addItem:2,ship", { id: 24, text: "ship", done: false });
+    for (let i = 0; i < 3; i++) await app.landIfAsked("fetchChecklist:2", [...L2, { id: 24, text: "ship", done: false }]);   // answer re-asks, if any
+    await settle(app, [TODO[0], { ...TODO[1], total: 4 }]);
     await app.notSee("detail", "item error: read only");
+    await app.rows("item", [...L2_ROWS, "[ ] ship"]);
   } },
   { name: "add-item with an empty input adds nothing", async run(app) {
     await withChecklist(app);

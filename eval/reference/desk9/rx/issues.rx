@@ -1,7 +1,7 @@
 // The issues page: the filtered list, the selected issue's detail, and the controls for the writes in desk.rx.
 
 import { filter, selected, rows, detail, heading, assignError, renameError, closeError, rowError } from "./desk.rx"
-import { showFilter, select, assignTo, renameTo, closeOne } from "./desk.rx"
+import { showFilter, select, assignTo, renameTo, closeOne, reload } from "./desk.rx"
 import { Comments } from "./comments.rx"
 import { Labels } from "./labels.rx"
 import { Related } from "./related.rx"
@@ -58,12 +58,15 @@ export component IssuesPage(props: { onOpenCount: (n: number) => void; onOpenHel
     <div data-testid="detail">
       {if selected != null {
         {loading on(selected) fallback { <p>loading #{latest selected}</p> } {
-          {errored fallback(e) { <p>detail error: {e.message}</p> } {
+          {errored fallback(e) {
+            <p>detail error: {e.message}</p>
+            {if pending? detail { <p>loading #{selected}</p> }}
+          } {
             <h2>#{detail.id} {heading}</h2>
             <p>{detail.body}</p>
             <Related title={heading} onOpen={(q, id) => { props.onOpenHelp(q, id) }} />
           }}
-          <button data-testid="retry" onClick={() => { refresh detail }}>retry</button>
+          <button data-testid="retry" onClick={() => { reload() }}>retry</button>
         }}
         <button data-testid="assign" onClick={() => { assignTo(selected, user, false) }}>assign to {user}</button>
         {if assignError != "" {

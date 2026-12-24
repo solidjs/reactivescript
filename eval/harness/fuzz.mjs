@@ -19,6 +19,9 @@
 // - two views: an issue's row and the detail heading show the same title;
 // - count: with the open list on screen, the tab count equals its rows.
 // Writes weigh twice as much among the moves and answers come a little less often (0.4), so writes overlap.
+// - A6 (Ryan, 2026-12-24, tasks/ux-principles.md): after another issue is selected with nothing in the air, the detail may
+//   keep the previous issue until the new one answers, if it says "loading" beside it (a part's own "loading comments",
+//   "loading labels" the click put there is a mix of two issues, not a sign). A list with "loading" in it is not judged.
 // Round 15 (`--r15`, implies --r9): A2 is dropped; at rest a field shows the server's last answer (Ryan, 2026-11-14).
 // Usage: node harness/fuzz.mjs <dir> [--seeds N] [--steps N] [--from S] [--r9] [--r15] [--json out.json] [--log]
 import { writeFileSync } from "node:fs";
@@ -86,6 +89,9 @@ async function session(browser, url, seed, steps, log, r9 = false, r15 = false) 
   // writes in flight (key -> { issue, field, value }); declined values per issue/field during the busy period;
   // accepted writes per field in this busy period, in start order
   const writes = new Map(); let declined = []; let started = []; let seq = 0; let gen = 0; let stale = []; let held = { filters: new Set(), selections: new Set(), rows: new Set() }; const settledCount = new Map();
+  const heldLoading = new Map();   // A6: issue -> whether its detail's parts were still loading when it was left
+  const PART = /loading (comments|labels)/g;
+  const keptWithSign = (id, detail) => inFlight && heldLoading.has(id) && /loading/.test(heldLoading.get(id) ? detail : detail.replace(PART, ""));
   const trail = []; const found = [];
   const pending = () => page.evaluate(() => globalThis.__flights.pending());
   const texts = async id => (await page.locator(sel(id)).allTextContents()).map(norm);
@@ -187,6 +193,7 @@ async function session(browser, url, seed, steps, log, r9 = false, r15 = false) 
 
   async function everyFrame() {
     inFlight = (await pending()).length > 0 || intents.length > 0;
+    if (!inFlight) heldLoading.clear();
     if (ui.page !== "issues") return;
     const rows = await texts("issue");
     const listText = await text("list");
@@ -206,7 +213,7 @@ async function session(browser, url, seed, steps, log, r9 = false, r15 = false) 
     if (detail && ui.selected != null && !/loading #|detail error|select an issue/.test(detail)) {
       const m = detail.match(/#(\d+) /);
       const shownId = m ? Number(m[1]) : null;
-      if (m && shownId !== ui.selected && !held.selections.has(shownId)) note("wrong detail", `selected #${ui.selected}, detail shows #${m[1]}`);   // A5
+      if (m && shownId !== ui.selected && !held.selections.has(shownId) && !keptWithSign(shownId, detail)) note("wrong detail", `selected #${ui.selected}, detail shows #${m[1]}`);   // A5
       else if (m && ![...allowed(shownId, "title")].some(t => detail.includes(`#${shownId} ${t}`))) note("detail title", `"${detail.slice(0, 60)}", server "${srv.issues.find(i => i.id === shownId).title}"`);
     }
   }
@@ -288,7 +295,7 @@ async function session(browser, url, seed, steps, log, r9 = false, r15 = false) 
     for (const [k, w] of opts) { if ((x -= w) < 0) { m = k; break; } }
     const click = async (id, nth = 0) => { await page.locator(sel(id)).nth(nth).click({ timeout: 2000 }); };
     switch (m) {
-      case "select": { const t = pick(rows); const id = Number(t.match(/^#(\d+)/)?.[1]); if (!id) return; trail.push(`select #${id}`); await page.locator(sel("issue"), { hasText: `#${id} ` }).first().click({ timeout: 2000 }); if ((await pending()).length && ui.selected !== id) held.selections.add(ui.selected); ui.selected = id; break; }
+      case "select": { const t = pick(rows); const id = Number(t.match(/^#(\d+)/)?.[1]); if (!id) return; trail.push(`select #${id}`); const wasBusy = (await pending()).length > 0; if (ui.selected != null && ui.selected !== id && !heldLoading.has(ui.selected)) heldLoading.set(ui.selected, /loading (comments|labels)/.test((await text("detail")) ?? "")); await page.locator(sel("issue"), { hasText: `#${id} ` }).first().click({ timeout: 2000 }); if (wasBusy && ui.selected !== id) held.selections.add(ui.selected);   /* before the click: its own requests are no excuse (A5, A6) */ ui.selected = id; break; }
       case "user": { const u = pick(USERS); trail.push(`user ${u}`); await page.locator(sel("user")).first().fill(u, { timeout: 2000 }); break; }
       case "assign": trail.push("assign"); intend(ui.selected, "assignee", (await page.locator(sel("user")).first().inputValue().catch(() => "")) || null); await click("assign"); break;
       case "rename": { const t = pick(TITLES); trail.push(`rename ${t}`); await page.locator(sel("title-input")).first().fill(t, { timeout: 2000 }); intend(ui.selected, "title", t); await click("rename"); break; }

@@ -18,13 +18,16 @@ export default [
     await app.noneInAir("saveSettings");
     await app.eq("saved", "Saved: Ann · light · compact");
   } },
-  { name: "a new save hides the previous error at once", async run(app) {
+  { name: "a new save, once accepted, clears the previous error", async run(app) {
     await saving(app, "Bea", "dark");
     await app.failOnly("saveSettings", "quota exceeded");
     await app.click("density-toggle");
     await app.click("save");
-    await app.notSee("save-error", "Save failed");
     await app.eq("saved", "Saved: Bea · dark · comfortable (saving…)");
+    await app.landOnly("saveSettings", { ...BEA, density: "comfortable" });
+    await app.landIfAsked("loadSettings:", { ...BEA, density: "comfortable" });
+    await app.notSee("save-error", "Save failed");
+    await app.eq("saved", "Saved: Bea · dark · comfortable");
   } },
   { name: "edits made while a save is in flight survive its success", async run(app) {
     await saving(app, "Bea", "dark");

@@ -1,7 +1,8 @@
 // Round 4 hidden tests: the change's own behaviour, and the base app's hidden tests as regressions. Never shown to
 // the agent.
 import base from "../tracker/hidden.mjs";
-import { D1, D3, OPEN, CLOSED, loaded, selected, rename } from "./fixtures.mjs";
+import { OPEN, CLOSED, loaded, selected, rename } from "./fixtures.mjs";
+import { accepted, ready, selectingClears } from "../desk/switch.mjs";
 
 export default [
   ...base.map(t => ({ ...t, name: `base: ${t.name}` })),
@@ -13,11 +14,13 @@ export default [
     await app.see("detail", "#3 Crash on save", "rename error: declined");
     await app.notSee("detail", "Crash at boot");
   } },
-  { name: "a new rename clears the previous error at once", async run(app) {
+  { name: "a new rename, once accepted, clears the previous error", async run(app) {
     await selected(app);
     await rename(app, "Crash at boot");
     await app.fail("renameIssue:3,Crash at boot", "declined");
     await rename(app, "Crash on load");
+    await app.see("list", "#3 Crash on load (unassigned)");
+    await accepted(app, "renameIssue:3,Crash on load", { id: 3, title: "Crash on load" }, { issue: { title: "Crash on load" } });
     await app.notSee("detail", "rename error");
     await app.see("list", "#3 Crash on load (unassigned)");
   } },
@@ -25,13 +28,12 @@ export default [
     await selected(app);
     await rename(app, "Crash at boot");
     await app.fail("renameIssue:3,Crash at boot", "declined");
-    await app.clickText("issue", "#1 ");
-    await app.notSee("detail", "rename error");
+    await selectingClears(app, "rename error");
   } },
   { name: "the title input is empty when another issue is selected", async run(app) {
     await selected(app);
     await app.type("title-input", "half typed");
-    await app.clickText("issue", "#1 "); await app.land("fetchIssue:1", D1);
+    await app.clickText("issue", "#1 "); await ready(app, 1);
     await app.hasValue("title-input", "");
   } },
   { name: "an accepted rename survives switching filters and back", async run(app) {

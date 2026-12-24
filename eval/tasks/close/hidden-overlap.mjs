@@ -1,7 +1,8 @@
 // Round 4 hidden tests: the change's writes overlapping the base app's, and the base app's overlap tests as
 // regressions. Never shown to the agent.
 import base from "../tracker/hidden-overlap.mjs";
-import { D1, OPEN, OPEN_ROWS, selected, openWithout, rowsWithout } from "./fixtures.mjs";
+import { OPEN, OPEN_ROWS, selected, openWithout, rowsWithout } from "./fixtures.mjs";
+import { ready } from "../desk/switch.mjs";
 
 export default [
   ...base.map(t => ({ ...t, name: `base: ${t.name}` })),
@@ -9,7 +10,7 @@ export default [
     await selected(app);
     await app.type("user", "ann");
     await app.click("close");
-    await app.clickText("issue", "#1 "); await app.land("fetchIssue:1", D1);
+    await app.clickText("issue", "#1 "); await ready(app, 1);
     await app.click("assign");
     await app.fail("closeIssue:3", "declined");
     // the declined close may stay until the assignment settles (one change, H-11); the assignment must not go
@@ -22,7 +23,7 @@ export default [
     await selected(app);
     await app.type("user", "ann");
     await app.click("assign");
-    await app.clickText("issue", "#1 "); await app.land("fetchIssue:1", D1);
+    await app.clickText("issue", "#1 "); await ready(app, 1);
     await app.click("close");
     await app.fail("assign:3,ann", "declined");
     // the declined assignment may stay until the close settles (one change, H-11); the close must not undo
@@ -46,7 +47,7 @@ export default [
   { name: "two closes at once: a declined one does not undo the other", async run(app) {
     await selected(app);
     await app.click("close");
-    await app.clickText("issue", "#1 "); await app.land("fetchIssue:1", D1);
+    await app.clickText("issue", "#1 "); await ready(app, 1);
     await app.click("close");
     await app.fail("closeIssue:3", "declined");
     // the declined close may stay until the other settles (one change, H-11); the other close must not undo

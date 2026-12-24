@@ -1,7 +1,8 @@
 // Round 5 hidden tests: the change's own behaviour, and the desk's hidden tests as regressions. Never shown to the
 // agent.
 import base from "../desk/hidden.mjs";
-import { D1, D3, ITEM8, REL1, REL3, loaded, open, selected, withRelated } from "./fixtures.mjs";
+import { D3, ITEM8, REL1, REL3, loaded, open, selected, withRelated } from "./fixtures.mjs";
+import { ready } from "../desk/switch.mjs";
 
 export default [
   ...base.map(t => ({ ...t, name: `base: ${t.name}` })),
@@ -20,8 +21,8 @@ export default [
   { name: "related help landing out of order shows the selected issue's", async run(app) {
     await loaded(app);
     await app.clickText("issue", "#3 "); await app.land("fetchIssue:3", D3);
-    await app.clickText("issue", "#1 "); await app.land("fetchIssue:1", D1);
-    await app.land("search:Login fails", REL1);
+    await app.clickText("issue", "#1 "); await ready(app, 1);
+    await app.landIfAsked("search:Login fails", REL1);
     await app.landIfAsked("search:Crash on save", REL3);
     await app.rows("related-hit", ["signing in"]);
   } },
