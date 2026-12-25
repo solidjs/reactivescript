@@ -41,10 +41,9 @@ AC-1…AC-5 (S-store-1…5, S-solid-8/9/15/20/26/32…35/37). Optimistic path wr
   later `x.a := w` or `x := v` puts a new value in the store, and the saved
   one keeps its contents. To record the contents at one moment, save a copy
   (`[...x]`, `{ ...x }`). A source with a question (`source x = await …`,
-  ST-5) is different: how its answer is stored is an implementation
-  detail, so whether a saved `x` follows a later refresh or write is not
-  something a program can rely on yet. To keep what it held, save a copy
-  (S-store-13, #154).
+  ST-5) is a store the same way (ST-5a): a saved `x` follows a refresh or
+  a write, keyed or not, whatever else the program does with `x`. To keep
+  what it held, save a copy (S-store-13, S-store-16, #154, #157).
 - **ST-2b (Equation results).** A structured equation result is compared per
   path with its previous value (E-6): equal → cut, keep old identity;
   otherwise the root changed. With a key (ST-4) the result is reconciled
@@ -104,15 +103,20 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   `source cart = []`): a question with no inputs, whose truth is that
   constant — the shape for provisional UI state that a guess (AC-3) can
   clear and that reverts to the truth when the hold ends (examples/users.rx,
-  examples/cart.rx). Solid: `createSignal(fn)`, `createStore(fn, seed)`;
-  written both plainly and optimistically, a `createSignal(fn)` truth under
-  a `createOptimistic(() => truth())` layer.
-  Written, guessed or probed by path, it is a store. Solid fixes a store's
+  examples/cart.rx). Solid: `createStore(fn, seed)`; guessed, a
+  `createOptimisticStore(fn, seed)`, or, written plainly too, one over a
+  `createStore(fn, seed)` truth.
+  It is a store, whatever the program does with it, as Solid's writable
+  derived value is (`createStore(fn, seed)`; #157). Solid fixes a store's
   root as a list or a record when it is made, before the answer lands, so
   the answer sits one level down, `createStore(fn, { v: undefined })`, and
-  `x` reads `v`: a list, a record or null, whichever lands, and a later
-  answer of another shape replaces it. A keyed answer is reconciled by key
-  into `v` (ST-4a); any other answer replaces `v` (S-store-14).
+  `x` reads `v`: a list, a record, a number, a string or null, whichever
+  lands. An answer of the same shape lands inside `v`, so whoever saved
+  `x` sees it: by key when keyed (ST-4a), otherwise slot by slot, a row
+  replaced rather than matched. An answer of another shape replaces `v`. A
+  first paint (`-> v`, R-7) is the seed, shown until the first answer
+  (Solid's `seedLoadingValue`). A write `x := v` lands the same way; a
+  functional write's returned value too (W-6) (S-store-14, S-store-16).
 - **ST-5b.** Its question (V-9) is `e`'s inputs. `refresh x` re-asks it
   quietly; `affects x` declares that in-flight work will change it (H-9).
 - **ST-5c.** Any source, and an equation (V-2), are the legal targets of
@@ -123,8 +127,8 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   so an equation still takes no `:=` (W-1). A guessed equation lowers to
   Solid's `createOptimistic(fn)` / `createOptimisticStore(fn, seed)`, whose
   setter only guesses; a guessed source with a question to a
-  `createSignal(fn)` truth under a `createOptimistic` layer, because it is
-  also written plainly. Not a deferred equation (`GUESS_ON_DEFERRED`): its
+  `createStore(fn, seed)` truth under a `createOptimisticStore` layer when
+  it is also written plainly (ST-5a). Not a deferred equation (`GUESS_ON_DEFERRED`): its
   value lags the one a guess would be confirmed by (V-16). Not `props` or a
   parameter (O-4): guess over the child's own equation of a prop
   (`shown = props.title`), which shows the guess where the child reads it

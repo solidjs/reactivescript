@@ -8,10 +8,9 @@ the new contents, as do guesses over it and a write held with an answer (#154). 
 a value inside the store: a write of that field, or of the whole store, puts a new value there and the saved one keeps
 what it had. To record what was selected at that moment, save a copy: `[...selected]`.
 
-The cases with a source loaded by a question (ST-5) record what happens today and are not a promise: how such a
-source is stored is an implementation detail (ST-2a). Today a saved answer keeps what it was when read, whether or not
-something writes the source by path (#157), except a keyed source written by path: its answer is reconciled by key
-into the same list (ST-4a), so a saved one follows it.
+A source loaded by a question (ST-5) is a store too, whatever the program does with it, as Solid's writable derived
+value is (`createStore(fn, seed)`): a saved answer follows a refresh, keyed or not, written by path or not (ST-5a, #157).
+To keep what it held, save a copy.
 
 ## Program
 
@@ -154,7 +153,7 @@ export default component App() {
 | 2 | handler `put()` | `1,2/1,2` |
 | 3 | resolve "h" 1 | `5/5` |
 
-## Variant: a source with a question: a saved answer stays
+## Variant: a source with a question: a saved answer follows it
 
 ```rx
 export default component App() {
@@ -175,11 +174,11 @@ export default component App() {
 | 1 | resolve "l" ["a"] | `-/a` |
 | 2 | handler `keep(rows)` | `a/a` |
 | 3 | handler `again()` | `a/a` |
-| 4 | resolve "l" ["c"] | `a/c` |
+| 4 | resolve "l" ["c"] | `c/c` |
 
-## Variant: written by path, a saved answer still stays (#157)
+## Variant: written by path, the same
 
-No handler calls `edit`; its path write makes `rows` a store in the compiled app, which holds the answer one level down, so a refresh replaces it as it does without the write.
+No handler calls `edit`; it changes nothing: `rows` is a store either way.
 
 ```rx
 export default component App() {
@@ -201,9 +200,9 @@ export default component App() {
 | 1 | resolve "l" ["a"] | `-/a` |
 | 2 | handler `keep(rows)` | `a/a` |
 | 3 | handler `again()` | `a/a` |
-| 4 | resolve "l" ["c"] | `a/c` |
+| 4 | resolve "l" ["c"] | `c/c` |
 
-## Variant: guessed by path, also stays
+## Variant: guessed by path, the same
 
 ```rx
 export default component App() {
@@ -225,9 +224,9 @@ export default component App() {
 | 1 | resolve "l" ["a"] | `-/a` |
 | 2 | handler `keep(rows)` | `a/a` |
 | 3 | handler `again()` | `a/a` |
-| 4 | resolve "l" ["c"] | `a/c` |
+| 4 | resolve "l" ["c"] | `c/c` |
 
-## Variant: guessed whole, stays
+## Variant: guessed whole, the same
 
 ```rx
 export default component App() {
@@ -249,9 +248,9 @@ export default component App() {
 | 1 | resolve "l" ["a"] | `-/a` |
 | 2 | handler `keep(rows)` | `a/a` |
 | 3 | handler `again()` | `a/a` |
-| 4 | resolve "l" ["c"] | `a/c` |
+| 4 | resolve "l" ["c"] | `c/c` |
 
-## Variant: keyed and written by path, a saved answer follows (today)
+## Variant: keyed and written by path, the same
 
 ```rx
 export default component App() {

@@ -7,7 +7,7 @@ import { holds, reportLine } from "./holds.ts";
 import { Portal as WebPortal } from "@solidjs/web";
 import { getObserver } from "solid-js";
 import {
-  createSignal, createMemo, createEffect, createOptimistic, createOptimisticStore, createStore, createProjection, createDeferred, createErrorBoundary, createContext,
+  createSignal, createMemo, createEffect, createOptimistic, createOptimisticStore, createStore, reconcile, createProjection, createDeferred, createErrorBoundary, createContext,
   Show, For, Loading, Errored, createComponent, dynamicComponent,
   flush, untrack, latest, isPending, action, refresh, affects, until, onSettled, onFlush, NotReadyError, getOwner, runWithOwner, sharedConfig, omit,
 } from "solid-js";
@@ -201,17 +201,20 @@ export function createApp(opts: { root: any; api?: Record<string, (...a: any[]) 
       const fn = named(name, compute);
       // ST-5: a structured question's store holds its answer one level down, `{ v }`: Solid fixes a store's root as a list or a
       // record when it is made, before the answer lands, and `v` can be either (or null). Path writes and guesses go to `d.v[…]`.
-      const derive = (draft: any) => { const r = fn(draft.v); if (r instanceof Flight || r instanceof Promise) return (async () => landBox(draft, r instanceof Flight ? await r.first : await r, key))(); return landBox(draft, r, key); };
-      const seed = () => ({ v: undefined });
-      if (mode.optimistic && mode.structured && mode.plain && !mode.derived) {   // AC-3 with plain writes too: createOptimisticStore(() => truth) over createStore(fn) — writes go to the truth, guesses to the layer
-        const [truth, setTruth] = (createStore as any)(derive, seed(), key ? { key } : undefined);
+      const derive = (draft: any) => { const r = fn(untrack(() => draft.v));   /* the previous answer, not an input: a write to `v` must not re-ask (ST-5a) */ if (r instanceof Flight) return streamBox(draft, r, key); if (r instanceof Promise) return (async () => landBox(draft, await r, key))(); return landBox(draft, r, key); };
+      const first = !!opts && "loadingValue" in opts;                     // a first paint (MO-…, `firstPaint`): the seed is commit #0, served until the first answer (Solid's seedLoadingValue)
+      const seed = () => ({ v: first ? opts!.loadingValue : undefined });
+      const so = () => ({ ...(key ? { key } : {}), ...(first ? { seedLoadingValue: true } : {}) });
+      const box = mode.structured || !mode.derived;                       // ST-5a (#157): every source with a question is a store, as Solid's writable derived value (`createStore(fn, seed)`); equations stay memos
+      if (mode.optimistic && box && mode.plain && !mode.derived) {   // AC-3 with plain writes too: createOptimisticStore(() => truth) over createStore(fn) — writes go to the truth, guesses to the layer
+        const [truth, setTruth] = (createStore as any)(derive, seed(), so());
         const tacc = () => truth; storeAccs.add(tacc);
-        const [view, setView] = (createOptimisticStore as any)(() => truth, seed(), key ? { key } : undefined);
+        const [view, setView] = (createOptimisticStore as any)(() => truth, seed(), so());
         const get = () => view.v; rootOf.set(get, () => view); truthOf.set(get, tacc);   // AC-4: `refresh x` re-asks the truth
-        return [get, { set: v => inBox(setTruth)((d: any) => typeof v === "function" ? (v as (x: unknown) => unknown)(d) : v), path: pathWrite(inBox(setTruth)), guess: guessInto(inBox(setView)) }];
+        return [get, { set: writeBox(setTruth, key), path: pathWrite(inBox(setTruth)), guess: guessInto(inBox(setView)) }];
       }
-      if (mode.optimistic && mode.structured) {                        // AC-3 path targets: createOptimisticStore(fn, seed) — the derive writes its draft; the setter guesses per key
-        const [store, setStore] = (createOptimisticStore as any)(derive, seed(), key ? { key } : undefined);
+      if (mode.optimistic && box) {                                    // AC-3 path targets: createOptimisticStore(fn, seed) — the derive writes its draft; the setter guesses per key
+        const [store, setStore] = (createOptimisticStore as any)(derive, seed(), so());
         const get = () => store.v; rootOf.set(get, () => store);
         const plain = () => { throw new Error("a plain write to an equation"); };
         return [get, { set: plain, path: plain, guess: guessInto(inBox(setStore)) }];
@@ -221,16 +224,10 @@ export function createApp(opts: { root: any; api?: Record<string, (...a: any[]) 
         const [get, setGuess] = createOptimistic(fn as any, opts as any);
         return [get as Acc, { set: plain, path: plain, guess: setGuess as any }];
       }
-      if (mode.optimistic) {
-        const [truth, setTruth] = createSignal(fn as any, opts as any);
-        const [get, setGuess] = createOptimistic(() => truth());
-        truthOf.set(get as Acc, truth as Acc);                            // AC-4: `refresh x` re-asks the truth, not the guess layer over it
-        return [get, { set: setTruth as any, path: () => { throw new Error("optimistic path writes are not lowered yet"); }, guess: setGuess as any }];
-      }
-      if (mode.structured) {
-        const [store, setStore] = (createStore as any)(derive, seed(), key ? { key } : undefined);
+      if (box) {
+        const [store, setStore] = (createStore as any)(derive, seed(), so());
         const get = () => store.v; rootOf.set(get, () => store);
-        return [get, { set: () => { throw new Error("a root write to a derived store is not lowered yet"); }, path: pathWrite(inBox(setStore)), guess: () => { throw new Error("optimistic over a structured question source is not lowered yet"); } }];
+        return [get, { set: writeBox(setStore, key), path: pathWrite(inBox(setStore)), guess: () => { throw new Error("optimistic over a structured question source is not lowered yet"); } }];
       }
       const [get, set] = createSignal(fn as any, opts as any);
       return [get, { set: set as any, path: () => { throw new Error("a path write to an atomic source"); }, guess: () => { throw new Error("GUESS_NO_QUESTION"); } }];
@@ -378,9 +375,31 @@ const inBox = (setStore: (f: (d: any) => unknown) => void) => (f: (d: any) => un
 /** ST-5: an answer lands in a boxed store (`{ v }`). A keyed answer over a value of the same shape is returned as `{ v }`, and
  *  Solid reconciles it by key at any depth (ST-4a): a row whose key is still there keeps its object and takes the new leaves,
  *  so an equal answer changes nothing (#51, #64). Any other answer replaces `v`, so a list can follow null or a record. */
+/** A flight is a stream (ST-6b): each landing lands in the box, as Solid's async-iterable derive commits each yield. A keyed
+ *  landing is reconciled by key into the box (what `landBox` returns for the derive to hand Solid). */
+async function* streamBox(draft: any, f: AsyncIterable<unknown>, key: string | undefined) {
+  for await (const v of f) yield landBox(draft, v, key);   // a keyed landing is yielded for Solid to reconcile, as a returned one
+}
 function landBox(draft: any, v: unknown, key: string | undefined): unknown {
   const cur = draft.v;
-  if (key && v && typeof v === "object" && cur && typeof cur === "object" && Array.isArray(cur) === Array.isArray(v)) return { v };
-  draft.v = v;
+  if (!sameShape(cur, v)) { draft.v = v; return undefined; }
+  if (key) return { v };
+  landInto(cur, v as object);
   return undefined;
 }
+/** Both lists, or both records: an answer of the same shape lands inside the store's `v`, so whoever saved `x` sees it (#157). */
+const sameShape = (a: unknown, b: unknown): boolean => !!a && !!b && typeof a === "object" && typeof b === "object" && Array.isArray(a) === Array.isArray(b);
+/** Unkeyed: each slot takes the answer's value (a row is replaced, not matched); keys the answer lacks go, a list's length follows. */
+function landInto(cur: any, v: any) {
+  if (Array.isArray(cur)) { for (let i = 0; i < v.length; i++) if (cur[i] !== v[i]) cur[i] = v[i]; if (cur.length !== v.length) cur.length = v.length; return; }
+  for (const k of Object.keys(cur)) if (!(k in v)) delete cur[k];
+  for (const k of Object.keys(v)) if (cur[k] !== v[k]) cur[k] = v[k];
+}
+/** `x := v` on a source with a question (ST-5a): a function is W-6's draft writer over `v`; a value of the same shape lands inside `v`
+ *  (by key when keyed, ST-4a), as an answer does; anything else replaces it. */
+const writeBox = (setStore: (f: (d: any) => unknown) => void, key: string | undefined) => (w: unknown) => setStore((d: any) => {
+  if (typeof w === "function") { const r = (w as (x: unknown) => unknown)(d.v); if (r === undefined) return; w = r; }   // W-6: a returned value lands like a written one, so rows it kept stay in their slots
+  if (!sameShape(d.v, w)) { d.v = w; return; }
+  if (key) { reconcile(w as object, key)(d.v); return; }
+  landInto(d.v, w);
+});

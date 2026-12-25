@@ -121,7 +121,7 @@ record argued each way; this is the decision.
   | `__rt.` | lowers | over |
   | --- | --- | --- |
   | `source(name, init)` | `source x := e` (ST-1, ST-2a) | `createSignal`; structured: `createStore` behind a signal slot |
-  | `question(name, fn, opts, mode, key?)` | `source x = e` (ST-5), with a guess (AC-3) or path writes | `createSignal(fn)`, `createOptimistic`, `createStore(fn)`, `createOptimisticStore` |
+  | `question(name, fn, opts, mode, key?)` | `source x = e` (ST-5), with a guess (AC-3) or path writes; a guessed equation | `createStore(fn, { v })` (ST-5a), `createOptimisticStore`; `createOptimistic(fn)` for a guessed equation |
   | `memo(name, fn, opts)` | an equation (E-1), a hoisted `await` (R-1) | `createMemo` |
   | `deferred(name, fn, opts)` | `deferred x = e` (H-1) | `createDeferred` |
   | `keyed(name, key, fn)` | `x key k = e` (ST-4) | `createMemo` + `createProjection` |

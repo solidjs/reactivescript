@@ -2,7 +2,7 @@
 
 Rules exercised: ST-5a, ST-4a, AC-3, H-9.
 
-A source with a question compiles to a store when something writes, guesses or probes it by path. Solid fixes a
+A source with a question compiles to a store (ST-5a). Solid fixes a
 store's root as a list or a record when it is made, before the answer lands, and the compiler can't know which the
 answer will be (a child may be the only reader, the type may be an alias, the answer may be null first). So the store
 holds the answer one level down, `{ v }`, and the source reads `v`. Before this, the store always started as a record,
@@ -191,8 +191,8 @@ export default component App() {
 
 ## Variant: a saved history is the same with or without a path write
 
-An unused path write makes `rows` a store, and a history saved before a refresh keeps what it saved either way (today's
-behaviour for an unkeyed source, ST-2a: not a promise).
+A history that saves `rows` itself holds the live store, so it follows a refresh, with or without an unused path write
+(ST-5a, #157). To keep each moment, save a copy (`[...rows]`, S-store-16).
 
 ```rx
 export default component App() {
@@ -212,8 +212,8 @@ export default component App() {
 | 1 | resolve "l" [{"n":1}] | `/1` |
 | 2 | handler `keep(rows)` | `1/1` |
 | 3 | handler `again()` | `1/1` |
-| 4 | resolve "l" [{"n":2},{"n":3}] | `1/2,3` |
-| 5 | handler `keep(rows)` | `1;2,3/2,3` |
+| 4 | resolve "l" [{"n":2},{"n":3}] | `2,3/2,3` |
+| 5 | handler `keep(rows)` | `2,3;2,3/2,3` |
 
 ## Variant: the same history without the write
 
@@ -234,6 +234,6 @@ export default component App() {
 | 1 | resolve "l" [{"n":1}] | `/1` |
 | 2 | handler `keep(rows)` | `1/1` |
 | 3 | handler `again()` | `1/1` |
-| 4 | resolve "l" [{"n":2},{"n":3}] | `1/2,3` |
-| 5 | handler `keep(rows)` | `1;2,3/2,3` |
+| 4 | resolve "l" [{"n":2},{"n":3}] | `2,3/2,3` |
+| 5 | handler `keep(rows)` | `2,3;2,3/2,3` |
 

@@ -10,7 +10,7 @@ import { holds, reportLine } from "./holds.ts";
 import { Portal as WebPortal } from "@solidjs/web";
 import { getObserver } from "solid-js";
 import { provideRequestEvent } from "@solidjs/web/storage";
-import { Show, For, Loading, Errored, createComponent, dynamicComponent, createSignal, createMemo, createEffect, createOptimistic, createOptimisticStore, createStore, createProjection, createDeferred, untrack, latest, isPending, deep, NotReadyError, getOwner, createOwner, runWithOwner, getNextChildId, runInServerComponentScope, omit } from "solid-js";
+import { Show, For, Loading, Errored, createComponent, dynamicComponent, createSignal, createMemo, createEffect, createOptimistic, createOptimisticStore, createStore, reconcile, createProjection, createDeferred, untrack, latest, isPending, deep, NotReadyError, getOwner, createOwner, runWithOwner, getNextChildId, runInServerComponentScope, omit } from "solid-js";
 import { escape, renderToStream, markSafeError, generateHydrationScript } from "@solidjs/web";
 import { $PROXY } from "@solidjs/signals";
 
@@ -141,14 +141,16 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
     },
     question(name: string, compute: (prev: unknown) => unknown, o: { loadingValue?: unknown } | undefined, mode: { optimistic: boolean; structured: boolean; derived?: boolean; record?: boolean; plain?: boolean }, key?: string): [Acc, Writer] {
       const fn = named(name, compute);
-      const derive = (draft: any) => { const r = fn(draft.v); if (r instanceof Flight || r instanceof Promise) return (async () => landBox(draft, r instanceof Flight ? await r.first : await r, key))(); return landBox(draft, r, key); };
-      const seed = () => ({ v: undefined });   // ST-5: boxed as the client's, so the store hydrates as the same shape
-      if (mode.optimistic && mode.structured && mode.plain && !mode.derived) { const [truth] = (createStore as any)(derive, seed(), key ? { key } : undefined); const [view] = (createOptimisticStore as any)(() => truth, seed(), key ? { key } : undefined); return ro(() => view.v); }   // AC-3 over a plain-written question: the client's layer over the truth, so the owner trees (and hydration keys) match
-      if (mode.optimistic && mode.structured) { const [store] = (createOptimisticStore as any)(derive, seed(), key ? { key } : undefined); return ro(() => store.v); }
+      const derive = (draft: any) => { const r = fn(untrack(() => draft.v));   /* the previous answer, not an input: a write to `v` must not re-ask (ST-5a) */ if (r instanceof Flight) return streamBox(draft, r, key); if (r instanceof Promise) return (async () => landBox(draft, await r, key))(); return landBox(draft, r, key); };
+      const first = !!o && "loadingValue" in o;                          // as the client's: the first paint is the seed, commit #0 (seedLoadingValue)
+      const seed = () => ({ v: first ? o!.loadingValue : undefined });   // ST-5: boxed as the client's, so the store hydrates as the same shape
+      const so = () => ({ ...(key ? { key } : {}), ...(first ? { seedLoadingValue: true } : {}) });
+      const box = mode.structured || !mode.derived;                       // ST-5a (#157): every source with a question is a store; equations stay memos
+      if (mode.optimistic && box && mode.plain && !mode.derived) { const [truth] = (createStore as any)(derive, seed(), so()); const [view] = (createOptimisticStore as any)(() => truth, seed(), so()); return ro(() => view.v); }   // AC-3 over a plain-written question: the client's layer over the truth, so the owner trees (and hydration keys) match
+      if (mode.optimistic && box) { const [store] = (createOptimisticStore as any)(derive, seed(), so()); return ro(() => store.v); }
       if (mode.optimistic && mode.derived) { const [get] = createOptimistic(fn as any, o as any); return ro(get as Acc); }   // AC-3 over an equation: the client's createOptimistic(fn), so the owner trees (and hydration keys) match
-      if (mode.optimistic) { const [truth] = createSignal(fn as any, o as any); const [get] = createOptimistic(() => (truth as Acc)()); return ro(get as Acc); }
-      if (mode.structured) {
-        const [store] = (createStore as any)(derive, seed(), key ? { key } : undefined);
+      if (box) {
+        const [store] = (createStore as any)(derive, seed(), so());
         return ro(() => store.v);
       }
       const [get] = createSignal(fn as any, o as any); return ro(get as Acc);
@@ -266,6 +268,11 @@ export type ServerApp = ReturnType<typeof createApp>;
 /** ST-5: an answer lands in a boxed store (`{ v }`). A keyed answer over a value of the same shape is returned as `{ v }`, and
  *  Solid reconciles it by key at any depth (ST-4a): a row whose key is still there keeps its object and takes the new leaves,
  *  so an equal answer changes nothing (#51, #64). Any other answer replaces `v`, so a list can follow null or a record. */
+/** A flight is a stream (ST-6b): each landing lands in the box, as Solid's async-iterable derive commits each yield. A keyed
+ *  landing is reconciled by key into the box (what `landBox` returns for the derive to hand Solid). */
+async function* streamBox(draft: any, f: AsyncIterable<unknown>, key: string | undefined) {
+  for await (const v of f) yield landBox(draft, v, key);   // a keyed landing is yielded for Solid to reconcile, as a returned one
+}
 function landBox(draft: any, v: unknown, key: string | undefined): unknown {
   const cur = draft.v;
   if (key && v && typeof v === "object" && cur && typeof cur === "object" && Array.isArray(cur) === Array.isArray(v)) return { v };

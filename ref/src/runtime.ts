@@ -200,18 +200,6 @@ export class Runtime {
   constructor(input: Program | ModuleSet) {
     const set = "programs" in input ? input : singleModule(input);
     const program = set.programs.get(set.entry)!;
-    { // ST-2a: a source with a question that is written, guessed or probed by path compiles to a store holding its answer one level down (ST-5a): a keyed answer is reconciled into the same list, so a saved one follows it; any other answer replaces it, as a signal does. Names, over every module, as the compiler's usage() counts them
-      const seen = new WeakSet<object>();
-      const walk = (x: unknown): void => {
-        if (!x || typeof x !== "object" || seen.has(x as object)) return; seen.add(x as object);
-        if (Array.isArray(x)) { x.forEach(walk); return; }
-        const o = x as Record<string, any>;
-        if ((o.k === "write" || o.k === "optimistic") && o.target?.path?.length) this.storeNames.add(o.target.name);
-        if (o.k === "pending" && (o.e?.k === "member" || o.e?.k === "index")) { let y = o.e; while (y.k === "member" || y.k === "index") y = y.o; if (y.k === "id") this.storeNames.add(y.name); }
-        for (const v of Object.values(o)) walk(v);
-      };
-      for (const p of set.programs.values()) walk(p);
-    }
     this.program = program;
     this.root = new Region(null, this, null);
     const { diags } = checkModules(set); if (diags.length) throw new CheckError(diags);   // 08: the checker runs first; every static diagnostic is an error
@@ -756,7 +744,18 @@ export class Runtime {
       if (n.keyBy && Array.isArray(v) && Array.isArray(n.value)) v = this.reconcile(n.value, v, n.keyBy);   // ST-4a: rows with the same key keep their identity and receive per-key updates
       const ch = new Set<Path>();
       if (!n.hasValue) ch.add(""); else diffPaths(n.value, v, "", ch);
-      if (ch.size > 0) { if (n.hasValue) { n.prev = n.value; n.hasPrev = true; } n.value = v; n.changed = true; n.changedSinceCommit = true; }   // C-2: `pre` is the value before this change
+      const cur = n.value;
+      if (ch.size > 0 && n.question && n.hasValue && isObj(cur) && isObj(v) && Array.isArray(cur) === Array.isArray(v)) {
+        // ST-5a (#157): a source with a question is a store: an answer of the same shape lands inside it, so whoever saved it sees
+        // the answer. σ and `pre` keep a copy of what it held.
+        const before = Array.isArray(cur) ? [...cur] : { ...cur };
+        if (n.hasCommitted && n.committed === cur) n.committed = before;
+        this.storeOf.set(before, n);
+        n.prev = before; n.hasPrev = true;
+        this.replaceTop(cur, v as Record<string, unknown>);
+        v = cur; n.changed = true; n.changedSinceCommit = true;
+      }
+      else if (ch.size > 0) { if (n.hasValue) { n.prev = n.value; n.hasPrev = true; } n.value = v; n.changed = true; n.changedSinceCommit = true; }   // C-2: `pre` is the value before this change
       n.hasValue = true;
       if (n.hasGuess && !n.questionMoved && !isAbsent(v) && (ch.size > 0 || landed)) { const dg = new Set<Path>(); diffPaths(v, n.guess, "", dg); if (guessedAt(n, dg)) { for (const e of n.guessEntries) if (guessedAt({ guessPaths: [e.path] }, dg)) e.spent = true; if (n.guessEntries.some(e => !e.spent)) this.rebuildGuess(n, v); else n.guess = v; n.corrected = true; n.answerCorrected = true; } }   // D-34: a new answer different from the guess at a guessed key corrects the graph now (derivations; `latest x` of a shown guess keeps it, D-22); equal there confirms silently (the screen keeps the guess's world until the commit)
       if (!(v instanceof PendingVal)) n.answered = true;   // H-12: an error is an answer (a first load ends with it — found by S-ai2-search)
@@ -830,9 +829,8 @@ export class Runtime {
   /** ST-2a: a structured source's value is its store. Whoever saved it holds the store, not a copy: a read that
    *  reaches it again (`batches[0].ids`) reads the source, so it sees a whole write, a guess and a hold as the name does. */
   private storeOf = new WeakMap<object, Node>();
-  private storeNames = new Set<string>();
   private live(v: unknown): unknown { if (!isObj(v)) return v; const b = this.storeOf.get(v); return b ? this.readNode(b) : v; }
-  private readNode(b: Node): unknown { const v = this.readNode0(b); if ((b.kind === "source" || (b.question && b.keyBy !== null && this.storeNames.has(b.name))) && isObj(v)) this.storeOf.set(v, b); return v; }
+  private readNode(b: Node): unknown { const v = this.readNode0(b); if ((b.kind === "source" || b.question) && isObj(v)) this.storeOf.set(v, b); return v; }
   private readNode0(b: Node): unknown {
       this.track(b, ""); const v = this.pull(b); this.probeReads?.add(b);
       if (this.authoritative && [...b.lanes].some(l => l.hasGuess)) throw NOT_YET;                   // AC-6: a derivation of a guess has no authoritative value until the guess is confirmed (D-31)

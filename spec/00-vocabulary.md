@@ -15,8 +15,8 @@ A named value that is **written** from imperative scope and never derived. It
 is declared with `:=` — an assignment, done once (E-4) —  and, optionally, a
 standing **question** (V-9) that re-derives it until it is next written.
 
-Solid: `createSignal`, `createStore`; with a question, `createSignal(fn)`,
-`createStore(fn, seed)`.
+Solid: `createSignal`, `createStore`; with a question, `createStore(fn, seed)`
+(ST-5a).
 
 ## V-2. Equation
 
