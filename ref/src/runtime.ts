@@ -727,7 +727,7 @@ export class Runtime {
     if (!recompute) {
       n.taint = new Set(); n.plainTaint = new Set();
       for (const d of n.deps.keys()) if (d instanceof Node) { this.pull(d); if (n.taintFrom.has(d)) for (const t of (d.lane ? d.plainTaint : d.taint)) { n.taint.add(t); n.plainTaint.add(t); }   /* only what the last pass took taint from: a probe's target is the lane's, not the instant's (F-6; found by S-solid-28) */ if (n.state === "check" && d.changed) { recompute = true; break; } }
-      if (!recompute && n.state === "check") recompute = true;
+      if (!recompute && n.state !== "clean") recompute = true;   // still check, or made dirty while its inputs were pulled (a keyed answer reconciles rows in place: #158 review)
     }
     if (process.env.RS_TRACE_PULL) console.log(`  pull ${n.name}#${n.id} state=${n.state} recompute=${recompute} evaluated=${n.evaluated} value=${fmt(n.value)}`);
     if (recompute) {
