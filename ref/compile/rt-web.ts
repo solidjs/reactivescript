@@ -7,7 +7,7 @@ import { holds, reportLine } from "./holds.ts";
 import { Portal as WebPortal } from "@solidjs/web";
 import { getObserver } from "solid-js";
 import {
-  createSignal, createMemo, createEffect, createOptimistic, createOptimisticStore, createStore, createProjection, createDeferred, createErrorBoundary, createContext,
+  createSignal, createMemo, createEffect, createOptimistic, createOptimisticStore, createStore, reconcile, createProjection, createDeferred, createErrorBoundary, createContext,
   Show, For, Loading, Errored, createComponent, dynamicComponent,
   flush, untrack, latest, isPending, action, refresh, affects, until, onSettled, onFlush, NotReadyError, getOwner, runWithOwner, sharedConfig, omit,
 } from "solid-js";
@@ -208,7 +208,7 @@ export function createApp(opts: { root: any; api?: Record<string, (...a: any[]) 
         const tacc = () => truth; storeAccs.add(tacc);
         const [view, setView] = (createOptimisticStore as any)(() => truth, seed(), key ? { key } : undefined);
         const get = () => view.v; rootOf.set(get, () => view); truthOf.set(get, tacc);   // AC-4: `refresh x` re-asks the truth
-        return [get, { set: v => inBox(setTruth)((d: any) => typeof v === "function" ? (v as (x: unknown) => unknown)(d) : v), path: pathWrite(inBox(setTruth)), guess: guessInto(inBox(setView)) }];
+        return [get, { set: writeBox(setTruth, key), path: pathWrite(inBox(setTruth)), guess: guessInto(inBox(setView)) }];
       }
       if (mode.optimistic && mode.structured) {                        // AC-3 path targets: createOptimisticStore(fn, seed) — the derive writes its draft; the setter guesses per key
         const [store, setStore] = (createOptimisticStore as any)(derive, seed(), key ? { key } : undefined);
@@ -230,7 +230,7 @@ export function createApp(opts: { root: any; api?: Record<string, (...a: any[]) 
       if (mode.structured) {
         const [store, setStore] = (createStore as any)(derive, seed(), key ? { key } : undefined);
         const get = () => store.v; rootOf.set(get, () => store);
-        return [get, { set: () => { throw new Error("a root write to a derived store is not lowered yet"); }, path: pathWrite(inBox(setStore)), guess: () => { throw new Error("optimistic over a structured question source is not lowered yet"); } }];
+        return [get, { set: writeBox(setStore, key), path: pathWrite(inBox(setStore)), guess: () => { throw new Error("optimistic over a structured question source is not lowered yet"); } }];
       }
       const [get, set] = createSignal(fn as any, opts as any);
       return [get, { set: set as any, path: () => { throw new Error("a path write to an atomic source"); }, guess: () => { throw new Error("GUESS_NO_QUESTION"); } }];
@@ -384,3 +384,24 @@ function landBox(draft: any, v: unknown, key: string | undefined): unknown {
   draft.v = v;
   return undefined;
 }
+
+/** ST-5a: two values that can land one inside the other: both lists, or both records. */
+const sameShape = (a: unknown, b: unknown): boolean => !!a && !!b && typeof a === "object" && typeof b === "object" && Array.isArray(a) === Array.isArray(b);
+/** An unkeyed value landed inside the one already there: slot by slot for a list (rows replaced, not matched), field by
+ *  field for a record; slots and fields it lacks are removed. */
+function landInto(cur: any, v: any): void {
+  if (Array.isArray(cur)) { for (let i = 0; i < v.length; i++) if (cur[i] !== v[i]) cur[i] = v[i]; if (cur.length !== v.length) cur.length = v.length; return; }
+  for (const k of Object.keys(cur)) if (!(k in v)) delete cur[k];
+  for (const k of Object.keys(v)) if (cur[k] !== v[k]) cur[k] = v[k];
+}
+/** ST-5a: a whole write `x := v` (or `x := f`) to a boxed source. A value of the same shape lands inside `v` — by key when
+ *  the source is keyed, slot by slot otherwise — and only a value of another shape replaces `v`. Solid 2.0.6 loops when
+ *  `v` is replaced under an optimistic layer that a `pending?` reads (fixed on Solid main by #5583); landing inside `v`
+ *  is also how Solid's own setter treats a returned list. A function may change its draft in place and return nothing. */
+const writeBox = (setStore: (f: (d: any) => unknown) => void, key: string | undefined) => (w: unknown) => setStore((d: any) => {
+  if (typeof w === "function") { const r = (w as (x: unknown) => unknown)(d.v); if (r === undefined) return; w = r; }
+  if (w === d.v) return;
+  if (!sameShape(d.v, w)) { d.v = w; return; }
+  if (key) { reconcile(w, key)(d.v); return; }
+  landInto(d.v, w);
+});

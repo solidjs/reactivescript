@@ -9,7 +9,7 @@ import { createRenderer } from "@solidjs/universal";
 import { Show, For, Loading, Errored, dynamicComponent } from "solid-js";
 import { getObserver } from "@solidjs/signals";
 import {
-  createSignal, createMemo, createEffect, createOptimistic, createOptimisticStore, createStore, createProjection, createDeferred,
+  createSignal, createMemo, createEffect, createOptimistic, createOptimisticStore, createStore, reconcile, createProjection, createDeferred,
   createRoot, createRenderEffect, flush, untrack, latest, isPending, action, refresh, affects, until, onSettled, onFlush, NotReadyError, resetErrorHalt, createContext, getContext, setContext, getOwner, runWithOwner, $PROXY, $RECORD, createErrorBoundary, omit, merge
 } from "@solidjs/signals";
 
@@ -48,6 +48,26 @@ function landBox(draft: any, v: unknown, key: string | undefined): unknown {
   return undefined;
 }
 const inBox = (setStore: (f: (d: any) => unknown) => void) => (f: (d: any) => unknown) => setStore((d: any) => { const r = f(d.v); if (r !== undefined) d.v = r; });
+/** ST-5a: two values that can land one inside the other: both lists, or both records. */
+const sameShape = (a: unknown, b: unknown): boolean => !!a && !!b && typeof a === "object" && typeof b === "object" && Array.isArray(a) === Array.isArray(b);
+/** An unkeyed value landed inside the one already there: slot by slot for a list (rows replaced, not matched), field by
+ *  field for a record; slots and fields it lacks are removed. */
+function landInto(cur: any, v: any): void {
+  if (Array.isArray(cur)) { for (let i = 0; i < v.length; i++) if (cur[i] !== v[i]) cur[i] = v[i]; if (cur.length !== v.length) cur.length = v.length; return; }
+  for (const k of Object.keys(cur)) if (!(k in v)) delete cur[k];
+  for (const k of Object.keys(v)) if (cur[k] !== v[k]) cur[k] = v[k];
+}
+/** ST-5a: a whole write `x := v` (or `x := f`) to a boxed source. A value of the same shape lands inside `v` — by key when
+ *  the source is keyed, slot by slot otherwise — and only a value of another shape replaces `v`. Solid 2.0.6 loops when
+ *  `v` is replaced under an optimistic layer that a `pending?` reads (fixed on Solid main by #5583); landing inside `v`
+ *  is also how Solid's own setter treats a returned list. A function may change its draft in place and return nothing. */
+const writeBox = (setStore: (f: (d: any) => unknown) => void, key: string | undefined) => (w: unknown) => setStore((d: any) => {
+  if (typeof w === "function") { const r = (w as (x: unknown) => unknown)(d.v); if (r === undefined) return; w = r; }
+  if (w === d.v) return;
+  if (!sameShape(d.v, w)) { d.v = w; return; }
+  if (key) { reconcile(w, key)(d.v); return; }
+  landInto(d.v, w);
+});
 
 /** A store or one of its rows; `merge`/`omit` views, such as props, answer `$PROXY` too, and carry a `$RECORD`. */
 const isStore = (v: unknown): boolean => v !== null && typeof v === "object" && (v as any)[$PROXY] === v && (v as any)[$RECORD] === undefined;
@@ -269,7 +289,7 @@ export class Oracle {
               const seed = () => ({ v: undefined });   // ST-5: the answer one level down (rt-web.ts landBox)
               const [truth, setTruth] = (createStore as any)(derive, seed(), d.key ? { key: d.key } : undefined);
               const [view, setView] = (createOptimisticStore as any)(() => truth, seed(), d.key ? { key: d.key } : undefined);
-              scope.vars.set(d.name, { k: "store", get: () => view.v, root: () => view, set: (v: unknown) => inBox(setTruth)((x: any) => typeof v === "function" ? (v as (y: unknown) => unknown)(x) : v), setPath: inBox(setTruth), question: true, setGuess: inBox(setView), truth: () => truth });   // AC-4: `refresh` re-asks the truth
+              scope.vars.set(d.name, { k: "store", get: () => view.v, root: () => view, set: writeBox(setTruth, d.key), setPath: inBox(setTruth), question: true, setGuess: inBox(setView), truth: () => truth });   // AC-4: `refresh` re-asks the truth
             }
             else if (this.optimisticTargets.has(d.name) && this.pathTargets.has(d.name)) {   // AC-3 path targets over ST-5 structured: createOptimisticStore(fn, seed) — the derive writes its draft; the setter guesses per key
               const derive = async (draft: any) => { const r = compute(draft.v); const v = r instanceof Flight ? await r.first : await r; return landBox(draft, v, d.key); };
@@ -282,7 +302,7 @@ export class Oracle {
               const [get, setGuess] = createOptimistic(() => truth());
               scope.vars.set(d.name, { k: "sig", get, set: setTruth as any, setGuess: setGuess as any, question: true, optimistic: true, truth });   // AC-4: `refresh` re-asks `truth`, not the guess layer
             }
-            else if (this.isStructuredAwait(d.init, d.name)) { const [store, setStore] = (createStore as any)(async (draft: any) => { const r = compute(draft.v); const v = r instanceof Flight ? await r.first : await r; return landBox(draft, v, d.key); }, { v: undefined }, d.key ? { key: d.key } : undefined); /* ST-5 structured: the derive writes its draft (Solid's createStore(fn, seed) idiom) */ scope.vars.set(d.name, { k: "store", get: () => store.v, root: () => store, set: () => { throw new Unsupported("root write to a derived store"); }, setPath: inBox(setStore), question: true }); }
+            else if (this.isStructuredAwait(d.init, d.name)) { const [store, setStore] = (createStore as any)(async (draft: any) => { const r = compute(draft.v); const v = r instanceof Flight ? await r.first : await r; return landBox(draft, v, d.key); }, { v: undefined }, d.key ? { key: d.key } : undefined); /* ST-5 structured: the derive writes its draft (Solid's createStore(fn, seed) idiom) */ scope.vars.set(d.name, { k: "store", get: () => store.v, root: () => store, set: writeBox(setStore, d.key), setPath: inBox(setStore), question: true }); }
             else { const [get, set] = createSignal(compute as any, this.loadingValue(d.init, scope) as any); scope.vars.set(d.name, { k: "sig", get, set: set as any, question: true, optimistic: false }); }
           } else {
             const init = untrack(() => this.ev(d.init, scope));
