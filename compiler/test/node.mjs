@@ -68,6 +68,58 @@ const typedCode = Object.values(typed.modules ?? {}).map(m => m.code).join("\n")
 const typedOk = !typed.error && !typed.diagnostics && /import \{ post as w\$post \} from "\.\/kinds"/.test(typedCode) && !/Outcome/.test(typedCode);
 if (!typedOk) fail++;
 console.log(`${typedOk ? "✓" : "✗"} a declared type import binds nothing${typedOk ? "" : `: ${JSON.stringify(typed).slice(0, 600)}`}`);
+// SF-5a: a page's setup binds no `server` import, and none that only server functions name, so nothing keeps its module
+// once Solid's directive pass has taken their bodies out; a `server` one they do not name either is not imported. In the
+// entry and in another module, and by what a name is bound to: a parameter or a local with an import's name is not the
+// import. What the page names stays
+{
+  writeFileSync(path.join(dir, "db.d.rx"), 'export server pure fn read(id: number): Promise<string>\nexport server fn write(id: number)\nexport pure fn label(id: number): string\nexport error Missing\nexport error Taken\n');
+  writeFileSync(path.join(dir, "posts.rx"), [
+    'import { read, write, label, Missing, Taken as Held } from "./db.js"',
+    'export server fn one(id: number, write: string) {',
+    '  let row = await read(id)',
+    '  if (row == null) { throw Missing() }',
+    '  return row + write',
+    '}',
+    'export component Label(props: { id: number }) { <b>{label(props.id)}</b> }',
+  ].join("\n"));
+  writeFileSync(path.join(dir, "ui.d.rx"), 'export component Card(props: { children?: View }) fails()\n');
+  writeFileSync(path.join(dir, "main-served.rx"), [
+    'import server { connect, Refused, Closed } from "./vault.js"',
+    'import { hash } from "./hash.js"',
+    'import { Card } from "./ui.js"',
+    'import { one, Label } from "./posts.rx"',
+    'server fn open(key: string) {',
+    '  try { await connect(hash(key)) } catch (e: Closed) { return false }',
+    '  return true',
+    '}',
+    'server fn same(Card: string) { return Card }',
+    'export default component App() {',
+    '  source up := false',
+    '  post = await one(1, "!")',
+    '  <main onClick={() => { let hash = await open("k") catch (e) => false; up := hash }}><Label id={1} />',
+    '    {errored fallback(e) { <p>failed</p> } {',
+    '      errored fallback(e: Refused) { <p>refused</p> } { loading fallback { <p>…</p> } { <Card>{post}{up}</Card> } }',
+    '    }}',
+    '  </main>',
+    '}',
+  ].join("\n"));
+  const out = JSON.parse(app(path.join(dir, "main-served.rx"), "dom", null, true));
+  const text = Object.values(out.modules ?? {}).map(m => m.code).join("\n");
+  const bound = [...text.matchAll(/const [vV]\$(\w+) = w\$\w+/g)].map(m => m[1]).sort().join();
+  const good = !out.error && !out.diagnostics && bound === "Card,Refused,label" && /import \{ read as w\$read, label as w\$label, Missing as w\$Missing \} from "\.\/db\.js"/.test(text);
+  if (!good) fail++;
+  console.log(`${good ? "✓" : "✗"} a page binds the JS imports it names, and none that only server functions do${good ? "" : `: it binds ${bound}; ${(text || JSON.stringify(out)).slice(0, 900)}`}`);
+}
+// an unused error class of a module that no server function has to do with: the module may do something as it loads
+{
+  writeFileSync(path.join(dir, "errs.d.rx"), "export error Missing\n");
+  writeFileSync(path.join(dir, "main-errs.rx"), 'import { Missing } from "./errs.js"\nserver fn one() { return 1 }\nexport default component App() { <p>x</p> }\n');
+  const out = JSON.parse(app(path.join(dir, "main-errs.rx"), "dom", null, true)), text = Object.values(out.modules ?? {}).map(m => m.code).join("\n");
+  const good = /from "\.\/errs\.js"/.test(text);
+  if (!good) fail++;
+  console.log(`${good ? "✓" : "✗"} an unused error class of a module the server has no part in stays imported${good ? "" : `: ${(text || JSON.stringify(out)).slice(0, 600)}`}`);
+}
 // the Vite front end (vite.mjs) does not keep a failed build: a program that failed on an import compiles once the import
 // is back (#84). The diagnostic names the importer and a rename keeps the file's mtime, so nothing it stamped changes
 const { default: rx } = await import(pathToFileURL(fileURLToPath(new URL("../vite.mjs", import.meta.url))).href);
