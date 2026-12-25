@@ -200,7 +200,7 @@ export class Runtime {
   constructor(input: Program | ModuleSet) {
     const set = "programs" in input ? input : singleModule(input);
     const program = set.programs.get(set.entry)!;
-    { // ST-2a: a source with a question that is written, guessed or probed by path compiles to a store (createStore(fn)); others to a signal. Names, over every module, as the compiler's usage() counts them
+    { // ST-2a: a source with a question that is written, guessed or probed by path compiles to a store holding its answer one level down (ST-5a): a keyed answer is reconciled into the same list, so a saved one follows it; any other answer replaces it, as a signal does. Names, over every module, as the compiler's usage() counts them
       const seen = new WeakSet<object>();
       const walk = (x: unknown): void => {
         if (!x || typeof x !== "object" || seen.has(x as object)) return; seen.add(x as object);
@@ -832,7 +832,7 @@ export class Runtime {
   private storeOf = new WeakMap<object, Node>();
   private storeNames = new Set<string>();
   private live(v: unknown): unknown { if (!isObj(v)) return v; const b = this.storeOf.get(v); return b ? this.readNode(b) : v; }
-  private readNode(b: Node): unknown { const v = this.readNode0(b); if ((b.kind === "source" || (b.question && this.storeNames.has(b.name))) && isObj(v)) this.storeOf.set(v, b); return v; }
+  private readNode(b: Node): unknown { const v = this.readNode0(b); if ((b.kind === "source" || (b.question && b.keyBy !== null && this.storeNames.has(b.name))) && isObj(v)) this.storeOf.set(v, b); return v; }
   private readNode0(b: Node): unknown {
       this.track(b, ""); const v = this.pull(b); this.probeReads?.add(b);
       if (this.authoritative && [...b.lanes].some(l => l.hasGuess)) throw NOT_YET;                   // AC-6: a derivation of a guess has no authoritative value until the guess is confirmed (D-31)
