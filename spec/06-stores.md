@@ -112,7 +112,11 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   the answer sits one level down, `createStore(fn, { v: undefined })`, and
   `x` reads `v`: a list, a record or null, whichever lands, and a later
   answer of another shape replaces it. A keyed answer is reconciled by key
-  into `v` (ST-4a); any other answer replaces `v` (S-store-14).
+  into `v` (ST-4a); any other answer replaces `v` (S-store-14). A whole
+  write `x := v` is the store's own setter: a value of the same shape lands
+  inside `v`, by key when keyed (ST-4a) and slot by slot otherwise, so a
+  saved reference follows it as it does a `:=` store's (S-store-13); a value
+  of another shape replaces `v` (S-store-16).
 - **ST-5b.** Its question (V-9) is `e`'s inputs. `refresh x` re-asks it
   quietly; `affects x` declares that in-flight work will change it (H-9).
 - **ST-5c.** Any source, and an equation (V-2), are the legal targets of

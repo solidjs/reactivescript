@@ -5,6 +5,8 @@
 import { SOLID } from "../solid-version.ts";
 import { readdirSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { watchdog } from "../src/watchdog.ts";
+const beat = watchdog();
 import { parseScenario, moduleSet, type Scenario } from "../src/scenario.ts";
 import { parseProgram, parseStmts } from "../src/parse.ts";
 import { checkModules } from "../src/check.ts";
@@ -42,7 +44,7 @@ async function runTable(sc: Scenario, t: Scenario["tables"][number], base: Scena
     const main = (await import(pathToFileURL(file).href)).default;
     dispose = app.mount(main(app));
     for (const chain of chains) {
-      const r = chain[0]; const last = chain[chain.length - 1];
+      const r = chain[0]; const last = chain[chain.length - 1]; beat(`${sc.name} / ${t.title} instant ${r.instant}`);
       const logBefore = r.action === "mount" ? 0 : app.log.length;
       try {
         if (r.action === "mount") { flush(); await settle(); }
