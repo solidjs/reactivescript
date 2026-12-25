@@ -1,4 +1,4 @@
-Draft, not filed.
+Filed as solidjs/solid#5652.
 
 Title: A guess beside a held memo that failed crashes when `equals` calls the error equal
 

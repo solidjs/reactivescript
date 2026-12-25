@@ -1,4 +1,4 @@
-Draft, not filed.
+Filed as solidjs/solid#5651.
 
 Title: Selecting another row while two lists are re-asked shows the old detail in both
 
