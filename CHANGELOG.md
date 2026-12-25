@@ -1,5 +1,93 @@
 # Changelog
 
+## 0.5.0
+
+**Changed**
+
+- `GUESS_WHILE_LOADING` (AC-3a) now also covers a guess before a value's first answer. When the value's own
+  `await` has no first paint (`cards = await fetchCards()`), a click that can guess it from an element no `loading`
+  region or `disabled` covers is an error, whatever the click reads. Solid's dev build throws
+  `OPTIMISTIC_WRITE_BEFORE_LOAD` there, but only when something clicks during the load. The check also follows a
+  callback prop into what each parent binds to it (`onMove={move}`, `onAdd={(t) => { add(t) }}`).
+- The guide's action clears its error with a plain write at the start and, to hide the old one at once,
+  `guess saveError := ""` instead of `onFlush`; the catch writes the error once (07 decision 18, `guide/async.md` §3).
+- Report `HELD_TRANSIENT_READ` when a view reads a source whose only change is held across an await and reset before it lands. Read the held value with `latest` or show progress with `pending?`. Testing `latest` in a guard also preserves the source's write type.
+
+**New**
+
+- An `.rx` component can take a component as a prop. Declare it `Component` (`props: { icon: Component }`), pass
+  one (`<Button icon={Star} />`, or `icon={starred ? Star : Dot}`) and apply it as markup, `<props.icon />` or `<Icon />`
+  after `{ icon: Icon }`. An optional one (`icon?: Component`) renders nothing when it is not passed, and
+  `if props.icon { … }` may test whether it was. What the passed component needs, an `errored` for its failures, a `provide` for its contexts, a
+  `loading` for its first load, is checked where the receiver applies it, as for `children` (RG-4e). Any other read of
+  it is `COMPONENT_AS_VALUE`; applying a prop not declared `Component` is `UNKNOWN_COMPONENT`. It lowers to Solid's
+  `dynamicComponent`, so a new value swaps the component.
+- An `.rx` app can use components that live in JS, `@solidjs/router` among them. A JS module's `.d.rx` may declare
+  `export component X(props: { … })`, and a fn whose result is `Component` is a factory: `Router = createRouter({ routes })`
+  is applied as `<Router />`, and a route names its page as a `component` value (MO-11). With
+  `children?: RouteDefinition[] inside component` in the declaration, a layout route's `provide`, `errored` and `loading`
+  count for the routes inside it, and `? :` in the route table is checked both ways (MO-11g). A JS component, or a
+  factory's, can fail with `Error` unless its declaration says `fails(…)`; `fails()` says it never does.
+
+**Fixed**
+
+- A page hung on a whole write (`rows := rs => [...rs, row]`, or `rows := [...]`) to a source with a question that
+  is also guessed and written or guessed by path, while something read `pending? rows` (#158 regression, on Solid 2.0.6).
+  Such a source is a store holding its answer one level down; a whole write now lands inside that answer, by key when the
+  source is keyed and slot by slot otherwise, as a `:=` store's write does, instead of replacing it (ST-5a). A whole write
+  to a source with a question that is written by path but never guessed no longer fails with "a root write to a derived
+  store is not lowered yet".
+- `rx-tsc` and the editor ignored a JS module's `.d.rx` (#144). A plain `.js` beside it failed `strict` with
+  TS7016 (examples/router did, three times), and a typed `.ts` was checked against its own signatures, so a `ref`
+  result written as an `Accessor` failed correct code. The type layer now checks the import against the `.d.rx` alone,
+  for a module beside the `.rx` and for a package's own `.d.rx` (TY-4b). Hover shows the `.d.rx`'s type, and going to
+  the definition lands on the import. Thanks to brenelz for the report, and to Dev Agrawal, whose #98 took this approach first.
+- Fixed a reference interpreter discrepancy when overlapping actions guess the same value.
+  After a partial reply, a functional guess now builds on the preview still on screen,
+  preserving pending edits until settlement as the compiled app does (S-guess-overlap).
+- Track held promises by local binding. When two branches use the same variable name, each branch now observes early rejections until its own await or the end of the action.
+- An action that asked two questions together and awaited them one after the other (`let a = ask("A"); let b =
+  ask("B"); let x = await a catch …; let y = await b catch …`) raised a global `unhandledrejection` when B failed while
+  the body waited on A, though `await b catch …` caught it. An action now owns the answers it holds (AC-1i): a binding
+  used only by `await` is observed as it is bound, so its rejection reaches only the `await` that consumes it, and one
+  the body never consumes (it returned or threw first) is reported with `reportError` instead of disappearing (#126).
+- `GUESS_WHILE_LOADING` and `UNGUARDED_SNAPSHOT` now catch a button that sits between two `loading` regions: a value read
+  only in the inner region is still loading while the button is on screen, so the outer region doesn't cover it. Same for
+  a nested `errored` region, for the failures it catches (R-8, AC-3a).
+- `rows == null` (or `!=`) on a list kept as a store never read the list, so it didn't count as loading: a button
+  with `disabled={rows == null}` inside `loading` was there, enabled, before the answer, and its handler threw
+  `NotReadyError`. The comparison now waits for the answer, and fails if the question fails (S-store-11).
+- Two `onFlush` callbacks registered in one step ran as one instant in the reference interpreter, while Solid,
+  and so the compiled app, flushes each on its own. EF-8 now follows Solid: callbacks keep their call order, and each is
+  its own run and instant, so `onFlush(() => { x := 2 }); onFlush(() => { y := 1 })` shows `y` at once even when `x`
+  joins an action's hold. Put writes that must land together in one callback (S-flush-2, #121).
+- A `source x = await …` that is written, guessed or probed by path keeps a loaded list a list. Its store started as a record, so once a list landed `x.map`, `x.length` and `for … in x` failed, and a null answer read as empty. The store now holds the answer one level down, so a list, a record or null all land as they are, and a refresh to a shorter list drops the rest.
+- `refresh x` where `x` is an equation that awaits nothing itself (`detail = fetched`) is now `INVALID_REFRESH_TARGET` (AC-4), as the spec already said. It re-ran nothing, so the re-ask never happened; refresh the equation or source whose `await` it reads (`refresh fetched`).
+- `refresh a` did nothing when `a` ends in `await … catch` (`a = await fetch("A") catch (e) => e.message`):
+  the runtime handed Solid the catch boundary's accessor instead of the equation's question, which a production build
+  skips silently and a development build refuses. `refresh a` now re-asks the question, after an answer or a caught
+  failure, keeping the last value on screen while it waits, and `affects a` marks it (AC-4, AC-5, #133).
+- The guide and spec now say what a saved list or record source holds, as compiled apps and Solid behave. Passing `selected` hands over the live store, so after `selected := [3]` a `batches[0].ids` saved from `submit(selected)` reads `[3]`; pass `[...selected]` to keep a copy (#154). The reference interpreter now agrees.
+- On the server, a component's `provide` leaked to the components rendered after it (its siblings, and the rest of
+  its parent's view), because the server build calls a component in its parent's owner and the provision was written
+  there. A component that provides now runs in an owner of its own (transparent, so hydration keys do not change), as
+  on the client (RG-7b). Scenario S-context-2.
+- A stale read moved into an action the run calls was accepted: after `count := 1`, calling `record()` whose body
+  reads `count` sees the committed value, as an inline read does. `STALE_OWN_READ` (AC-1d) now follows actions called by
+  name and names the call; pass the value as an argument instead. In the same way, `add(issued + 1)` where `add` writes
+  its argument back to `issued` before its first `await` is now `STALE_NEXT_READ` (AC-1h) (#116).
+- On Solid 2.0.6 a store proxy answers `$TARGET` with `undefined` (solidjs/solid#4906), which the runtime used to
+  tell a store from a plain value and to compare through one. An effect over a store halted on mount (S-effect-store-1),
+  a field's cleanup no longer removed its row (S-region-7), and `latest` of a store kept a stale value (S-store-7). The
+  runtime now tells a store by `v[$PROXY] === v` and compares rows as the proxies they are (solidjs/solid#5512). A row
+  read from a store is not `==` to the record that was written in, so find a row you passed in by its key (06 ST-2d).
+  The reference now runs on Solid 2.0.6, where `pending?` under a new question under a guess reads `true` (DV-22 retired)
+  (#129).
+- Testing a list kept as a store as a whole, `!rows`, `rows ? … : …`, `rows && …`, `rows || …`, `rows ?? …` or
+  `if rows { … }`, never read it, so it showed before the answer (as if loaded) and did not fail when the question
+  failed. Each such test now reads a store, waiting for its answer and failing with its question, as `rows == null`
+  does since S-store-11; a handler's test still reads nothing (S-store-12).
+
 ## 0.4.0
 
 Built and tested against Solid 2.0.6 (the runtime's peer range, `^2.0.0-rc.23`, is unchanged).
