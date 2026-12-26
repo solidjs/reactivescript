@@ -5,4 +5,5 @@
 - Round 20 .rx apps (`grades/`): every result is the same as on the combined branch. Mean defects: board Opus 0.00, board Haiku 9.67, desk9 Opus 0.33, desk9 Haiku 5.33.
 - 36 extra apps (`extra/`): the g-board-rx-opus-3 crash (#5652) is gone.
 - Still failing because of Solid: g-board-rx-opus-6 seed 7, limit seeds 4 and 17. Cause: `../held-detail-in-errored.md`, filed as solidjs/solid#5682.
-- Not traced: g-desk9-rx-opus-1 seed 8, g-desk9-rx-opus-5 seed 7.
+- g-desk9-rx-opus-5 seed 7 (tab count): a Solid bug, `../removed-rows-return-blank.md`. The count is right; the list has a row with no text, which the fuzzer doesn't see. Starts with 4a36957fc (#5541).
+- g-desk9-rx-opus-1 seed 8 (row title): not a Solid bug. #1 is renamed while the closed list on screen doesn't have it, so there is no row to guess on. An answer from before the rename then brings #1 in with its old title, beside a heading that shows the new one. The next list answer has the new title, but it waits for the newly selected issue, which is a consistent hold. A replay of the same steps gives the same screens on 889e7688c and 0f7af14ff.
