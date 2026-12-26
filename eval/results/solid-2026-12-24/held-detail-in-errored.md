@@ -1,4 +1,4 @@
-Draft, not filed.
+Filed as solidjs/solid#5682.
 
 Title: Selecting another row through an action still shows the old detail in both lists when each detail has its own `<Errored>`
 
@@ -7,6 +7,8 @@ What is left of #5651 on main 0f7af14ff. The setup is the same: a guessed move i
 It takes two more things than #5651's test. Each detail sits in its own `<Errored>`, and the selection is written inside an `action`. With either one removed, the test passes.
 
 The test passes on 9f98d758a, before the fix for #5634 (#5645). It fails on current main, also with `<Show>` lowered. A real app from our evals shows the same thing.
+
+Correction to #5651: it says that its test failed on main 9f98d758a and on 889e7688c. That was wrong, the test had run against another build. It failed only with the fix for #5634. Main had the same bug when the second list's answer landed first, as the test in #5654 shows.
 
 ## Reproduction
 
