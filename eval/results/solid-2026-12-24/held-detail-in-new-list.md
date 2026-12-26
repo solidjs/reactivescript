@@ -6,7 +6,7 @@ A board shows the detail of the selected card through `<Show when={rows.some(r =
 
 The detail should stay on card 1 whole, or move to card 5 whole. Instead the page shows "#1 in todo & #1 in done": Done's `Show` opened for card 5, while the id inside it is still 1.
 
-Fails on main 9f98d758a, on 40947eeb0 (the seven fixes for #5633-#5639 together), and already on 889e7688c. Without the guess, or without re-asking Todo, a close variant of the test did not fail. The fix for #5634 lets one more of our apps reach this state.
+CORRECTED 2026-12-26: the filed text says this test fails on main 9f98d758a and 889e7688c. It doesn't: my web runs used the bundle built from 40947eeb0 for every commit. The test fails on 40947eeb0 (the seven fixes for #5633-#5639 together) and passes on 9f98d758a, 889e7688c and the six fixes without #5634's. The same tear does exist on 9f98d758a and 889e7688c when Done's re-ask lands first (6 of 24 cases of the test in #5654). Without the guess, or without re-asking Todo, a close variant of the test did not fail. The fix for #5634 lets one more of our apps reach this state.
 
 ## Reproduction
 

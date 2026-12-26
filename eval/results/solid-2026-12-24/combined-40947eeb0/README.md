@@ -8,7 +8,7 @@ Tested before merge, against main 9f98d758a and the older builds the apps were f
 - Round 20 .rx apps (`grades/`), mean defects, before -> now: board Opus 0.33 -> 0.00, board Haiku 9.67 -> 9.67, desk9 Opus 0.33 -> 0.33, desk9 Haiku 5.50 -> 5.33.
 - 36 apps from the error-advice runs, fuzz only (`extra/`, compared with 889e7688c in `extra-vs-889e7688c.out`).
 
-One regression: g-board-rx-opus-6 seed 7 and limit seeds 4 and 17 pass on main and fail here. Each fix was tested alone: only #5634's (5e4eef0f9) fails them. The other six merged without it pass. Steps for seed 7: land fetchCards:todo; up #2; select #1; land fetchCards:done; land moveCard:2,todo,0; select #5. The bug behind it is on main too: `../held-detail-in-new-list.md`.
+One regression: g-board-rx-opus-6 seed 7 and limit seeds 4 and 17 pass on main and fail here. Each fix was tested alone: only #5634's (5e4eef0f9) fails them. The other six merged without it pass. Steps for seed 7: land fetchCards:todo; up #2; select #1; land fetchCards:done; land moveCard:2,todo,0; select #5. Plain test: `../held-detail-in-new-list.md`. CORRECTED 2026-12-26: that test fails only with #5634's fix, not on main (see its note); main has the same tear only in another landing order.
 
 Also on main, not from this branch:
 
