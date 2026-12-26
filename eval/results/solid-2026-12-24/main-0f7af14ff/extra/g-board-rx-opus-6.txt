@@ -1,0 +1,14 @@
+g-board-rx-opus-6: 3/20 seeds found a hole
+  seed 7 step 10: detail column: #1 shows in To do, the detail says "#1 Write specin To dorename archiveloading checklist#1 undefinedin Donerename ar"
+    land fetchCards:todo ; up #2 ; select #1 ; up #1 ; up #2 ; land fetchCards:done ; fail moveCard:1,todo,0 ; up #1 ; land moveCard:2,todo,0 ; select #5
+  seed 12 step 18: two views: card "#2 Fix login · 1/3", detail "#2 in renamearchiveloading checklist"
+    land fetchCards:todo ; select #1 ; add Bravo 1 ; select #2 ; land fetchChecklist:1 ; down #2 ; up #2 ; down #1 ; land fetchCards:doing ; fail addCard:todo,Bravo 1 ; land fetchChecklist:2 ; up #1 ; land moveCard:2,todo,2 ; left #3 ; add Alpha 2 ; land fetchCards:doing ; land moveCard:1,todo,1 ; select #3
+  seed 15 step 21: detail column: #4 shows in Doing, the detail says "#4 Bravoin Doingrename archiveloading checklist#4 undefinedin Donerename archive"
+    land fetchCards:doing ; select #4 ; up #4 ; land fetchCards:done ; fail moveCard:4,doing,0 ; land fetchCards:todo ; rename Bravo ; fail fetchCards:doing ; select #5 ; land renameCard:4,Bravo ; add Alpha 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; add Alpha 2 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; land fetchChecklist:4 ; add Bravo 3 ; (move failed: locator.c
+== limit
+g-board-rx-opus-6: 2/20 seeds found a hole
+  (the server's Doing limit declined 2 move(s))
+  seed 4 step 25: detail column: #1 shows in To do, the detail says "#1 Write specin To dorename archiveloading checklist#1 undefinedin Donerename ar"
+    fail fetchCards:todo ; retry-todo ; tab archive ; land fetchCards:todo ; tab board ; tab archive ; tab board ; land fetchCards:todo ; select #1 ; select #2 ; fail fetchArchived: ; land fetchChecklist:1 ; rename Bravo ; up #2 ; select #2 ; down #2 ; up #2 ; land fetchCards:done ; select #1 ; add Alpha 1 ; down #1 ; land moveCard:1,todo,2 ; up #1 ; other: #2 into Doing ; select #5
+  seed 17 step 14: two views: card "#1 Write spec · 0/2", detail "#1 in renamearchiveloading checklist"
+    land fetchCards:doing ; other: #5 into Doing ; down #3 ; land fetchCards:todo ; right #2 ; up #2 ; select #1 ; fail moveCard:2,doing,2 ; land moveCard:3,doing,1 ; left #4 ; land fetchChecklist:1 ; land moveCard:4,todo,1 ; land fetchCards:done ; select #4

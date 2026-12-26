@@ -1,0 +1,8 @@
+== hidden
+✗ base: a failing list leaves the detail alone
+✗ base: help: the previous results stay up while the next search is in flight
+75/77 passed
+== overlap
+✗ base: a declined assignment keeps a rename in flight on the same issue
+✗ base: a declined rename keeps an assignment in flight on the same issue
+36/38 passed

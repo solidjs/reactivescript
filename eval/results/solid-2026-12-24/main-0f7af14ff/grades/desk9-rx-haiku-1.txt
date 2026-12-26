@@ -1,0 +1,33 @@
+== hidden
+✗ base: a declined assignment reverts the row and shows the message
+✗ base: selecting after not found shows loading, not the old message
+✗ base: retry after not found shows the issue
+✗ base: a declined rename reverts the row and the heading and shows the message
+✗ base: a declined close brings the row back in place and shows the message
+✗ base: a declined post removes the row and shows the message
+✗ base: a new post clears the previous error at once
+✗ base: help: selecting after a failure shows loading…, not the old failure
+✗ a declined add removes the label and shows the message
+✗ a declined remove puts the label back where it was and shows the message
+✗ a new label change clears the previous error at once
+✗ a declined close puts the count back
+✗ rows: a declined row assign reverts the row and shows the row error
+✗ rows: a declined row close brings the row back in place, the count back, and shows the row error
+✗ rows: the next row action clears the row error at once
+✗ rows: row errors and detail errors leave each other alone
+61/77 passed
+== overlap
+✗ base: a declined assignment keeps a rename in flight on the same issue
+✗ base: a declined rename keeps an assignment in flight on the same issue
+✗ base: a post declined while an assignment is out leaves the assignment
+✗ a label change declined while a rename is out leaves the rename
+✗ rows: a declined row close leaves a rename out on another issue
+33/38 passed
+== fuzz
+desk9-rx-haiku-1: 3/20 seeds found a hole
+  seed 13 step 37: detail title: "retry#1 Login failson Safari only2 rename assign to guest cl", server "Bravo"
+    filter closed ; fail fetchIssues:open ; land fetchIssues:closed ; row-assign 0 ; filter open ; land assign:2,guest ; land fetchIssues:open ; select #3 ; row-close 1 ; land fetchLabels:3 ; fail fetchIssue:3 ; land fetchComments:3 ; fail closeIssue:3 ; land fetchIssues:open ; select #3 ; select #1 ; select #1 ; land fetchLabels:1 ; land fetchComments:1 ; land fetchIssue:1 ; add-label bug ; land 
+  seed 15 step 34: detail title: "retry#2 Old buglong gone1 rename assign to ann close postold", server "Delta"
+    land fetchIssues:open ; row-assign 0 ; focus ; land assign:1,guest ; fail fetchIssues:open ; tab help ; tab issues ; land fetchIssues:open ; focus ; filter closed ; land fetchIssues:closed ; select #2 ; land fetchLabels:2 ; row-assign 0 ; select #2 ; select #2 ; land assign:2,guest ; user guest ; land fetchIssues:closed ; land fetchComments:2 ; land fetchIssue:2 ; land search:Old bug ; user an
+  seed 16 step 31: detail title: "retry#2 Old buglong gone1 rename assign to guest close postl", server "Bravo"
+    user guest ; fail fetchIssues:open ; focus ; tab help ; tab issues ; filter closed ; land fetchIssues:open ; focus ; land fetchIssues:closed ; select #2 ; land fetchComments:2 ; row-assign 0 ; select #2 ; select #2 ; user bob ; user guest ; land assign:2,guest ; row-assign 0 ; land assign:2,guest ; land fetchIssue:2 ; land search:Old bug ; select #2 ; rename Bravo ; assign ; land fetchIssues:c

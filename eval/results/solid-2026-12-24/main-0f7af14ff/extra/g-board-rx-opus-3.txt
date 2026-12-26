@@ -1,0 +1,4 @@
+g-board-rx-opus-3: 0/20 seeds found a hole
+== limit
+g-board-rx-opus-3: 0/20 seeds found a hole
+  (the server's Doing limit declined 3 move(s))
