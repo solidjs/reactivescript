@@ -43,7 +43,7 @@ AC-1…AC-5 (S-store-1…5, S-solid-8/9/15/20/26/32…35/37). Optimistic path wr
   (`[...x]`, `{ ...x }`). A source with a question (`source x = await …`,
   ST-5) is a store the same way (ST-5a): a saved `x` follows a refresh or
   a write, keyed or not, whatever else the program does with `x`. To keep
-  what it held, save a copy (S-store-13, S-store-16, #154, #157).
+  what it held, save a copy (S-store-13, S-store-17, #154, #157).
 - **ST-2b (Equation results).** A structured equation result is compared per
   path with its previous value (E-6): equal → cut, keep old identity;
   otherwise the root changed. With a key (ST-4) the result is reconciled
@@ -116,7 +116,8 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   replaced rather than matched. An answer of another shape replaces `v`. A
   first paint (`-> v`, R-7) is the seed, shown until the first answer
   (Solid's `seedLoadingValue`). A write `x := v` lands the same way; a
-  functional write's returned value too (W-6) (S-store-14, S-store-16).
+  functional write's returned value too (W-6) (S-store-13, S-store-14,
+  S-store-16, S-store-17).
 - **ST-5b.** Its question (V-9) is `e`'s inputs. `refresh x` re-asks it
   quietly; `affects x` declares that in-flight work will change it (H-9).
 - **ST-5c.** Any source, and an equation (V-2), are the legal targets of

@@ -393,19 +393,24 @@ function landBox(draft: any, v: unknown, key: string | undefined): unknown {
   landInto(cur, v as object);
   return undefined;
 }
-/** Both lists, or both records: an answer of the same shape lands inside the store's `v`, so whoever saved `x` sees it (#157). */
+
+/** ST-5a: two values that can land one inside the other: both lists, or both records. */
 const sameShape = (a: unknown, b: unknown): boolean => !!a && !!b && typeof a === "object" && typeof b === "object" && Array.isArray(a) === Array.isArray(b);
-/** Unkeyed: each slot takes the answer's value (a row is replaced, not matched); keys the answer lacks go, a list's length follows. */
-function landInto(cur: any, v: any) {
+/** An unkeyed value landed inside the one already there: slot by slot for a list (rows replaced, not matched), field by
+ *  field for a record; slots and fields it lacks are removed. */
+function landInto(cur: any, v: any): void {
   if (Array.isArray(cur)) { for (let i = 0; i < v.length; i++) if (cur[i] !== v[i]) cur[i] = v[i]; if (cur.length !== v.length) cur.length = v.length; return; }
   for (const k of Object.keys(cur)) if (!(k in v)) delete cur[k];
   for (const k of Object.keys(v)) if (cur[k] !== v[k]) cur[k] = v[k];
 }
-/** `x := v` on a source with a question (ST-5a): a function is W-6's draft writer over `v`; a value of the same shape lands inside `v`
- *  (by key when keyed, ST-4a), as an answer does; anything else replaces it. */
+/** ST-5a: a whole write `x := v` (or `x := f`) to a boxed source. A value of the same shape lands inside `v` — by key when
+ *  the source is keyed, slot by slot otherwise — and only a value of another shape replaces `v`. Solid 2.0.6 loops when
+ *  `v` is replaced under an optimistic layer that a `pending?` reads (fixed on Solid main by #5583); landing inside `v`
+ *  is also how Solid's own setter treats a returned list. A function may change its draft in place and return nothing. */
 const writeBox = (setStore: (f: (d: any) => unknown) => void, key: string | undefined) => (w: unknown) => setStore((d: any) => {
-  if (typeof w === "function") { const r = (w as (x: unknown) => unknown)(d.v); if (r === undefined) return; w = r; }   // W-6: a returned value lands like a written one, so rows it kept stay in their slots
+  if (typeof w === "function") { const r = (w as (x: unknown) => unknown)(d.v); if (r === undefined) return; w = r; }
+  if (w === d.v) return;
   if (!sameShape(d.v, w)) { d.v = w; return; }
-  if (key) { reconcile(w as object, key)(d.v); return; }
+  if (key) { reconcile(w, key)(d.v); return; }
   landInto(d.v, w);
 });

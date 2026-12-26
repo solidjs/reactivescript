@@ -192,7 +192,7 @@ export default component App() {
 ## Variant: a saved history is the same with or without a path write
 
 A history that saves `rows` itself holds the live store, so it follows a refresh, with or without an unused path write
-(ST-5a, #157). To keep each moment, save a copy (`[...rows]`, S-store-16).
+(ST-5a, #157). To keep each moment, save a copy (`[...rows]`, S-store-17).
 
 ```rx
 export default component App() {

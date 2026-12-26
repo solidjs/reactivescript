@@ -273,3 +273,76 @@ export default component App() {
 | 2 | handler `keep(rows)` | `1/1` |
 | 3 | handler `again()` | `1/1` |
 | 4 | resolve "l" [{"id":2},{"id":3}] | `2,3/2,3` |
+
+## Variant: a source with a question, guessed by path and written whole: a saved answer follows
+
+A whole write lands inside the answer the store holds, as a `:=` store's write does (#154), so a saved answer follows it. Before, the compiled app replaced the answer, and Solid 2.0.6 looped when a `pending?` read that source under its guess layer (S-store-16).
+
+```rx
+export default component App() {
+  source rows = await fetch("l")
+  source saved := []
+  action keep(r: string[]) { saved := [{ r: r }] }
+  action put() { rows := ["c"] }
+  action edit() { rows[0] := "z" }
+  action mark() { try { guess rows[0] := "g"; await fetch("m") } catch (e) {} }
+  shown = saved.length > 0 ? saved[0].r[0] : "-"
+  errored fallback(e) { <p>err</p> } {
+    loading fallback { <p>…</p> } { <p>{shown}/{rows[0]}</p> }
+  }
+}
+```
+
+| instant | action | frame |
+| ------- | ------ | ----- |
+| 0 | mount | `…` |
+| 1 | resolve "l" ["a"] | `-/a` |
+| 2 | handler `keep(rows)` | `a/a` |
+| 3 | handler `put()` | `c/c` |
+
+## Variant: written by path and whole, with no guess: a saved answer follows
+
+```rx
+export default component App() {
+  source rows = await fetch("l")
+  source saved := []
+  action keep(r: string[]) { saved := [{ r: r }] }
+  action put() { rows := ["c"] }
+  action edit() { rows[0] := "z" }
+  shown = saved.length > 0 ? saved[0].r[0] : "-"
+  errored fallback(e) { <p>err</p> } {
+    loading fallback { <p>…</p> } { <p>{shown}/{rows[0]}</p> }
+  }
+}
+```
+
+| instant | action | frame |
+| ------- | ------ | ----- |
+| 0 | mount | `…` |
+| 1 | resolve "l" ["a"] | `-/a` |
+| 2 | handler `keep(rows)` | `a/a` |
+| 3 | handler `put()` | `c/c` |
+
+## Variant: keyed, guessed by path and written whole: a saved answer follows
+
+```rx
+export default component App() {
+  source rows key id = await fetch("l")
+  source saved := []
+  action keep(r: { id: number }[]) { saved := [{ r: r }] }
+  action put() { rows := [{ id: 3 }] }
+  action edit() { rows[0].id := 9 }
+  action mark() { try { guess rows[0].id := 7; await fetch("m") } catch (e) {} }
+  shown = saved.length > 0 ? saved[0].r[0].id : "-"
+  errored fallback(e) { <p>err</p> } {
+    loading fallback { <p>…</p> } { <p>{shown}/{rows[0].id}</p> }
+  }
+}
+```
+
+| instant | action | frame |
+| ------- | ------ | ----- |
+| 0 | mount | `…` |
+| 1 | resolve "l" [{"id":1}] | `-/1` |
+| 2 | handler `keep(rows)` | `1/1` |
+| 3 | handler `put()` | `3/3` |
