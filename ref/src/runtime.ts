@@ -440,12 +440,13 @@ export class Runtime {
       if (!e.alive) continue;
       const settled = e.computes.every(c => !(c.value instanceof PendingVal) && ![...c.taint].some(t => this.openChanges.has(this.find(t))) && !this.laneHeld(c));   // E-12: an error is an answer; D-34: a corrected guess's effects wait for the commit, as its views do
       const differs = (c: Node, i: number) => { if (!e.ran) return true; const d = new Set<Path>(); diffPaths(e.last[i], c.value, "", d); return d.size > 0; };
-      const fire = settled && (!e.ran || e.computes.some((c, i) => c.changedSinceCommit && differs(c, i)));   // EF-2: a value differing from the one last received (pending → equal is not a change)
+      const live = (c: Node) => c.value !== null && typeof c.value === "object" && !(c.value instanceof ErrVal);   // a `:=` store is written in place (#154): its node keeps the same object, so only a comparison with the copy last received sees the write (#161)
+      const fire = settled && (!e.ran || e.computes.some((c, i) => (c.changedSinceCommit || live(c)) && differs(c, i)));   // EF-2: a value differing from the one last received (pending → equal is not a change)
       if (settled && e.computes.some(c => c.value instanceof ErrVal)) { if (fire) e.erred = true; continue; }   // EF-2a: a failed input doesn't fire the apply; the next answer does
       if (!fire && !(settled && e.erred)) continue;
       e.erred = false;
       for (const c of e.computes) c.changedSinceCommit = false;
-      e.last = e.computes.map(c => c.value);
+      e.last = e.computes.map(c => copyPlain(c.value));   // EF-2: what the apply received, kept apart from a store written in place later (#161)
       e.cleanup?.(); e.cleanup = undefined; e.ran = true;
       const r = this.runStmts(e.body, e.region, new Map(), e.computes.map(c => c.value));
       if (typeof r === "function") e.cleanup = r as () => void;
@@ -1367,4 +1368,14 @@ function freeVars(e: Expr, out: Set<string>) {
     case "use": break;
     case "draft": { freeVars(e.seed, out); for (const st of e.body) { if (st.k === "write" || st.k === "let" || st.k === "expr" || st.k === "optimistic") freeVars(st.e, out); if (st.k === "write") for (const p of st.target.path) if (typeof p !== "string") freeVars(p, out); } out.delete("d"); break; }
   }
+}
+
+/** A plain list or record copied all the way down (other values as they are): a `:=` store is written in place (#154), so the
+ *  value an effect last received must be kept apart from it for EF-2 to see the next write as a change (#161). */
+function copyPlain(v: unknown): unknown {
+  if (v === null || typeof v !== "object") return v;
+  if (Array.isArray(v)) return v.map(copyPlain);
+  const p = Object.getPrototypeOf(v);
+  if (p !== Object.prototype && p !== null) return v;
+  const o: Record<string, unknown> = {}; for (const k of Object.keys(v)) o[k] = copyPlain((v as Record<string, unknown>)[k]); return o;
 }

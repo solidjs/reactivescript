@@ -162,7 +162,8 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
     /** SV-2: the apply half runs on the client, after hydration. The compute half is reactive scope — Solid's server runs it;
      *  an input's failure is an answer (E-12), not a server error. */
     effect(_n: number, inputs: () => unknown[], _apply: (p: unknown[]) => unknown) {
-      createEffect((() => { try { return inputs(); } catch (e) { if (e instanceof NotReadyError) throw e; return ERR; } }) as any, { effect() {}, error() {} } as any);
+      const vals = createMemo((() => { try { return inputs(); } catch (e) { if (e instanceof NotReadyError) throw e; return ERR; } }) as any);   // the client's memo over the inputs (EF-2, #161), so the owner trees (and hydration keys) match
+      createEffect(vals as any, { effect() {}, error() {} } as any);
     },
     action(_gen: (...a: unknown[]) => Generator<unknown, unknown, unknown>) { return onServer("an action"); },
     awaited: (v: unknown) => v instanceof Flight ? v.first : v,
