@@ -48,3 +48,47 @@ and `x` lands at `2` (the later write, W-6).
 Both writes are one run's, so they are one instant (W-3): `x := 2` joins the
 hold, and `y := 1` waits with it until `save` answers. To let `y` show now,
 give it its own callback, as above.
+
+## Variant: two callbacks start two actions, which land apart
+
+```rx
+export default component App() {
+  source a := 0
+  source b := 0
+  action syncA() { try { let r = await fetch("a"); a := r } catch (e) {} }
+  action syncB() { try { let r = await fetch("b"); b := r } catch (e) {} }
+  <p>{a}/{b}</p>
+}
+```
+
+| instant | action                                                        | frame |
+| ------- | ------------------------------------------------------------- | ----- |
+| 0       | mount                                                         | `0/0` |
+| 1       | handler `onFlush(() => { syncA() }); onFlush(() => { syncB() })` | `0/0` |
+| 2       | resolve "b" 2                                                 | `0/2` |
+| 3       | resolve "a" 1                                                 | `1/2` |
+
+Each callback is a run of its own (EF-8), so each action it starts is its own change: `b` lands when its answer does,
+while `a` is still pending. Before, the interpreter gave both actions the change of whatever ran next, and `b` waited
+for `a`.
+
+## Variant: one callback starts both actions, which land together
+
+```rx
+export default component App() {
+  source a := 0
+  source b := 0
+  action syncA() { try { let r = await fetch("a"); a := r } catch (e) {} }
+  action syncB() { try { let r = await fetch("b"); b := r } catch (e) {} }
+  <p>{a}/{b}</p>
+}
+```
+
+| instant | action                                           | frame |
+| ------- | ------------------------------------------------ | ----- |
+| 0       | mount                                            | `0/0` |
+| 1       | handler `onFlush(() => { syncA(); syncB() })`    | `0/0` |
+| 2       | resolve "b" 2                                    | `0/0` |
+| 3       | resolve "a" 1                                    | `1/2` |
+
+Both actions start in one run, so they are one change (AC-1, H-2): `b`'s answer waits for `a`'s.
