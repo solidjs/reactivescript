@@ -84,7 +84,10 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   `k`: rows with the same key keep their object identity and receive
   per-key path updates (their readers run only for changed keys); new keys
   create, missing keys remove; a reorder moves rows (S-store-3). `pending?`
-  and `latest` on an element follow the key.
+  and `latest` on an element follow the key. A keyed equation's rows are its
+  own: a row that takes another source record's values under the same key
+  changes no source, nested records included (W-1), and a path write to a
+  source the equation shows still shows through it (#166, S-store-17).
   The key applies at any depth, as Solid's: on a record (`x key k = { a: …,
   b: … }`) every list inside it is reconciled by `k` (taken by default,
   2026-11-15).
