@@ -748,6 +748,7 @@ export class Runtime {
         if (n.screenFor || n.kind !== "eq" || ![...n.plainAhead].some(b => n.probed.has(b))) break;
         n.screenFor = new Set(n.probed); this.unsubscribe(n);
       }
+      if (n.kind === "eq" && n.keyBy && Array.isArray(v)) v = this.ownRows(v);   // #166: a keyed equation's rows are its own; copied while tracking, so a path write to a source still re-runs it
       this.tracking = prevTracking;
       const landed = n.landing && !(v instanceof PendingVal); n.landing = false;   // a new answer, even one equal to the truth the guess was made over: it is compared with the guess (D-34)
       this.subscribe(n);
@@ -784,6 +785,14 @@ export class Runtime {
     for (const o of old) if (isObj(o)) byKey.set(o[key], o);
     return nu.map(e => { if (!isObj(e)) return e; const o = byKey.get(e[key]); if (!o) return e; this.applyDiff(o, e); return o; });
   }
+  /** #166: a keyed equation's result copied all the way down, reading (and so tracking) every field it copies: reconciling
+   *  into these copies never writes into a source's records (W-1), and a path write to a source re-runs the equation. */
+  private ownRows(v: unknown): any {
+    if (!isObj(v)) return v;
+    if (Array.isArray(v)) { this.track(v, "*"); this.track(v, "length"); return v.map(x => this.ownRows(x)); }
+    const p = Object.getPrototypeOf(v); if (p !== Object.prototype && p !== null) return v;
+    const o: Record<string, unknown> = {}; for (const k of Object.keys(v)) { this.track(v, k); o[k] = this.ownRows(v[k]); } return o;
+  }
   private replaceTop(o: Record<string, unknown>, e: Record<string, unknown>) {
     for (const k of new Set([...Object.keys(o), ...Object.keys(e)])) {
       if (Object.is(o[k], e[k])) continue;
@@ -793,6 +802,7 @@ export class Runtime {
     if (Array.isArray(o) && Array.isArray(e) && o.length !== e.length) { o.length = e.length; this.notify(o, "length"); }
   }
   private applyDiff(o: Record<string, unknown>, e: Record<string, unknown>) {
+    const len = Array.isArray(o) ? o.length : -1;   // a list that grows by a new slot changes its length too: a reader of `.length` is told
     for (const k of new Set([...Object.keys(o), ...Object.keys(e)])) {
       const a = o[k], b = e[k];
       if (isObj(a) && isObj(b) && Array.isArray(a) === Array.isArray(b)) { this.applyDiff(a, b); continue; }
@@ -800,7 +810,8 @@ export class Runtime {
       if (!(k in e)) delete o[k]; else o[k] = b;
       this.notify(o, k);
     }
-    if (Array.isArray(o) && Array.isArray(e) && o.length !== e.length) { o.length = e.length; this.notify(o, "length"); }
+    if (Array.isArray(o) && Array.isArray(e) && o.length !== e.length) o.length = e.length;
+    if (Array.isArray(o) && o.length !== len) this.notify(o, "length");
   }
   private transient(n: Node): unknown {                                // imperative reads see σ (H-10)
     if (n.hasCommitted) return n.committed;
