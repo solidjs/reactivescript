@@ -24,6 +24,10 @@ Actions started together can finish their requests at different times and still 
 clicks usually start two instants. One click that calls two actions starts them in the same instant. The same
 can happen when several effects react to one change.
 
+Usually landing together is right: the screen changes in one frame. Split off only what makes sense on its own, such
+as a cleared input, a closed menu or an unrelated sync. The compiler can't tell a reset from a write that should wait
+with the rest, such as a tab highlight that moves with its page, so decide it for each write or action.
+
 Each `onFlush(() => { … })` callback starts a **new instant** (EF-8). Callbacks run in registration order,
 even while the original change is held. If each action should show its result as soon as it finishes, give
 each action its own callback.
