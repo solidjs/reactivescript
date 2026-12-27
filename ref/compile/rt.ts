@@ -259,8 +259,9 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
     /** `effect (…) { … }`: compute, then apply; fires on a differing value (EF-2); an input that failed doesn't fire it (EF-2a: the failure shows where it's read), and the next answer does; a store enters whole, as a snapshot. */
     effect(n: number, inputs: () => unknown[], apply: (p: unknown[]) => unknown) {
       const run = (vals: unknown[]) => { const r = apply(vals); return typeof r === "function" ? (r as () => void) : undefined; };
-      let last: unknown[] | null = null;
-      createEffect((() => inputs().map(latestWhole)) as any, { effect: (vals: unknown[]) => { if (last && last.length === vals.length && vals.every((v, i) => sameInput(v, last![i]))) return; last = vals; return run(vals); }, error: () => { last = null; } } as any);
+      let failed = false;
+      const vals = createMemo((() => inputs().map(latestWhole)) as any, { equals: (a: unknown[], b: unknown[]) => !failed && a.length === b.length && a.every((v, i) => sameInput(v, b[i])) } as any) as () => unknown[];
+      createEffect(vals as any, { effect: (v: unknown[]) => { failed = false; return run(v); }, error: () => { failed = true; } } as any);
     },
     /** `action f(…) { … }` (AC-1): a generator; a statement-level `await` is a hold-safe yield. */
     action(gen: (...a: unknown[]) => Generator<unknown, unknown, unknown>) {

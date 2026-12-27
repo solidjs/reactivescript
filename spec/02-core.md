@@ -299,9 +299,14 @@ Function application `f(e…)` covers both language functions and FFI imports;
 - **EF-2 (When).** `B` runs in an instant iff at least one `eᵢ`'s value
   differs from the value `B` last received for it, or it is the instant in
   which the effect was declared. A value that was pending and lands equal to
-  the last received value is not a change (ruled 2026-10-23 with the oracle:
-  Solid's effect compares values; E-8's "absent counts as changed" governs
-  readers, not applies). It runs after every equation the instant reaches
+  the last received value is not a change (ruled 2026-10-23; E-8's "absent
+  counts as changed" governs readers, not applies). An input that re-runs to
+  an equal value (`n > 0` as `n` goes from 1 to 2) does not run `B` and does
+  not run its cleanup (EF-5). A store input is compared by its contents, so
+  a path write that changes it is a change. Solid's `createEffect` compares
+  nothing and runs the last cleanup before each callback, so the comparison
+  is a `createMemo` over the inputs, whose `equals` compares them by value,
+  feeding the effect (#161; S-effect-equal-1). It runs after every equation the instant reaches
   has settled (§4). An `eᵢ` that derives from a guess or a lane value
   (H-7, H-11) fires with the lane's reveal — now, not at the hold's commit —
   and again when the guess reverts (S-ai-feed instant 4; both runners).
@@ -310,7 +315,8 @@ Function application `f(e…)` covers both language functions and FFI imports;
   not run `B`: the failure is shown by the region that reads it (R-f-5), and an
   apply has nothing to show it with. The next instant in which every `eᵢ` has a
   value runs `B`, even if the values equal the last ones it received. Lowered as
-  Solid's `createEffect` with an `error` arm that only forgets the last value.
+  an `error` arm on Solid's `createEffect` that marks the inputs failed, so the
+  inputs' memo (EF-2) lets the next value through even when it is equal.
 - **EF-3 (Once, completely).** `B` runs at most once per instant and is never
   interrupted by that instant's settling; its writes begin a new instant.
 - **EF-4 (No inputs).** `effect () B` runs once, in the instant the effect is

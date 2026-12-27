@@ -378,10 +378,16 @@ export class Oracle {
         case "effect": {                                                // EF: createEffect(compute, apply)
           const inputs = d.inputs; for (const e of inputs) this.hoistAwaits(null, e, scope, false);
           const apply = (vals: unknown[]) => { const env = new Map<string, unknown>(); vals.forEach((v, i) => env.set(`$${i}`, v)); const r = this.runStmts(d.body, scope, env); return typeof r === "function" ? (r as () => void) : undefined; };
-          let last: unknown[] | null = null;
-          createEffect(() => inputs.map(e => { const v = this.ev(e, scope); return isStore(v) ? readCopy(v) : v; }), {   // a store enters whole, as a snapshot
-            effect: (vals: unknown[]) => { if (last && last.length === vals.length && vals.every((v, i) => sameInput(v, last![i]))) return; last = vals; return apply(vals); },   // EF-3: fires when an input changed (an error in between is a change)
-            error: () => { last = null; },   // EF-2a: a failed input doesn't fire the apply; the next answer does
+          // EF-2: Solid's createEffect runs the last cleanup before every callback and compares nothing, so the value check sits in a
+          // memo over the inputs: an equal value stops there and neither cleans up nor fires. EF-2a: after a failed input the next
+          // value always fires, even if it equals the one before the failure.
+          let failed = false;
+          const vals = createMemo(() => inputs.map(e => { const v = this.ev(e, scope); return isStore(v) ? readCopy(v) : v; }), {   // a store enters whole, as a snapshot
+            equals: (a: unknown[], b: unknown[]) => !failed && a.length === b.length && a.every((v, i) => sameInput(v, b[i])),
+          } as any) as () => unknown[];
+          createEffect(vals as any, {
+            effect: (v: unknown[]) => { failed = false; return apply(v); },   // EF-3: fires when an input changed (an error in between is a change)
+            error: () => { failed = true; },   // EF-2a: a failed input doesn't fire the apply; the next answer does
           } as any);
           break;
         }
