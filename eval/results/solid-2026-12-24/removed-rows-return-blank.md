@@ -1,4 +1,4 @@
-Draft, not filed.
+Filed as solidjs/solid#5701.
 
 Title: Optimistically removed rows come back blank when another row is removed
 
@@ -8,7 +8,7 @@ Expected: only "row 4" is on screen. Got: "row ", "row ", "row 4".
 
 It needs `onSettled`: with `refresh(answer)` called directly in the action, the test passes. It happens with `createOptimistic` and `createOptimisticStore`, keyed or not, and also when a write is declined.
 
-Fails on main 46286ec03 and on 0f7af14ff, also with production `solid-js`. The blank rows start with 4a36957fc (#5541). Before that, the removed rows came back earlier, when the writes were answered, but with their text.
+Fails on main a32408845 and on 0f7af14ff, also with production `solid-js`. The blank rows start with 4a36957fc (#5541). Before that, the removed rows came back earlier, when the writes were answered, but with their text.
 
 ## Reproduction
 
