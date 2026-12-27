@@ -67,8 +67,10 @@ Expr      ::= TypeScript's, without assignment, `this`, `function`, `new` on rea
 - `refresh x`: asks `x` again, quietly (no `pending?`; the old value stays up until the new one lands). Inside an
   action, the answer lands with the action's commit (AC-4).
 - `affects x`: `pending? x` is true until this change commits (AC-5).
-- `onFlush(() => { … })`: runs right after this run's instant, even while the action holds it. Use it for a write
-  that must land now, such as clearing an input (EF-8). `onSettled(() => { … })` runs when the change commits (EF-7).
+- `onFlush(() => { … })` schedules a **new instant** for each callback, in registration order, even while the
+  current change is held (EF-8). Use it to clear an input or to start actions that should settle independently.
+  Give each such action its own callback. Shared dependencies can still join their holds (H-3).
+- `onSettled(() => { … })` runs when the change commits (EF-7).
 - An action's error: `err := ""` and `guess err := ""` at the start, `err := e.message` in the catch. The plain writes land
   when the action ends, so without the guess (AC-3) the old error stays up until the server answers. Don't clear after the
   `await`: that can wipe a later try's error. If two tries both fail, the last failure to arrive shows.

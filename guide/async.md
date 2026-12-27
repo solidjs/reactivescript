@@ -18,10 +18,26 @@ waits, or is **held**, while anything downstream of it is still loading (H-2). Y
 across its awaits, and the handler that launches it joins it (AC-1). Then every other write in that instant waits
 too, so `open := false; page := 2` closes the menu only when page 2 arrives (S-flush-1).
 
-Usually that's right: the screen changes in one frame. When a write must not wait (clear the input you just
-submitted, close a menu), give it its own instant: `onFlush(() => { text := "" })` (EF-8). The
-compiler can't tell a reset from a write that should wait with the rest, such as a tab highlight that moves with its
-page, so it's your call. Decide it for each write that sits next to work that loads.
+### Start a new instant with `onFlush`
+
+Actions started together can finish their requests at different times and still land together. Two separate
+clicks usually start two instants. One click that calls two actions starts them in the same instant. The same
+can happen when several effects react to one change.
+
+Each `onFlush(() => { … })` callback starts a **new instant** (EF-8). Callbacks run in registration order,
+even while the original change is held. If each action should show its result as soon as it finishes, give
+each action its own callback.
+
+```rx
+onFlush(() => { syncContacts() })
+onFlush(() => { syncCalendar() })
+```
+
+Both requests can be in flight at once. Putting both calls in **one** callback gives them one new instant
+together. For an action started by an effect, wrap the call inside the effect body.
+
+The same rule lets you clear an input while its submission is pending. Capture the text before scheduling
+the reset.
 
 ```rx
 // submit a todo: the input clears now, the row shows as a guess until the server answers
@@ -139,6 +155,7 @@ by what the screen should do:
 | --- | --- |
 | Show a value now, and take it back if the action fails | `guess x := v` (x is a source or an equation) |
 | `pending? x` true while the action runs | `affects x` |
+| Let actions settle independently | One `onFlush(() => { syncContacts() })` per action start (EF-8) |
 | Land a UI write now and keep it (close a menu, clear an input) | `onFlush(() => { x := v })` (EF-8) |
 | Record the server's answer | `x := answer` after the `await` |
 | Handle a failure | `try { … } catch (e) { … }`: the catch's writes and the revert are one frame (AC-7) |
