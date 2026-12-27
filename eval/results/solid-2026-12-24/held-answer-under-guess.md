@@ -1,3 +1,5 @@
+Filed as solidjs/solid#5703.
+
 Title: A guess on a list shows the held selection's answer beside the old selection
 
 A detail pane says which list the selected card is in. Card 4 is selected and is in Doing. Doing and Done are asked for again, then the user selects card 5, which is in Done. That selection is held, because Doing's answer is still out, so the page keeps card 4. Now a drag guesses card 3 from Doing to Done. The page then says "4 is in Done". Card 4 was never in Done: the condition ran with the held selection (5), but its content shows the old one (4).

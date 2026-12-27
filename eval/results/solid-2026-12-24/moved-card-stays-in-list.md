@@ -1,3 +1,5 @@
+Filed as solidjs/solid#5704.
+
 Title: A moved card stays in its old list while a selection is held, when the detail's rows contain a `<Show>`
 
 A card is added to To do and the server accepts it, so To do is asked for again. While that answer is out, the user selects another card, whose items are being asked for, so the selection is held. Then the user moves card 1 from To do to Doing, which guesses both lists. Doing shows card 1 at once. To do still shows it too, so the card is on the page twice until the selection's items arrive.

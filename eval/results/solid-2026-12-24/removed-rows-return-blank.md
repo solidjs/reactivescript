@@ -1,4 +1,4 @@
-Filed as solidjs/solid#5701.
+Filed as solidjs/solid#5701. Fixed by solidjs/solid#5702, with another end state than this draft expects: the rows are never blank, but they come back with their text when the actions end, until the list answers. A `refresh` in `onSettled` runs after the action's hold has ended, so it can't keep the guess. In the action itself it does. The test below therefore still fails there, by design.
 
 Title: Optimistically removed rows come back blank when another row is removed
 
