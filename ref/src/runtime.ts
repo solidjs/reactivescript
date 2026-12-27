@@ -802,6 +802,7 @@ export class Runtime {
     if (Array.isArray(o) && Array.isArray(e) && o.length !== e.length) { o.length = e.length; this.notify(o, "length"); }
   }
   private applyDiff(o: Record<string, unknown>, e: Record<string, unknown>) {
+    const len = Array.isArray(o) ? o.length : -1;   // a list that grows by a new slot changes its length too: a reader of `.length` is told
     for (const k of new Set([...Object.keys(o), ...Object.keys(e)])) {
       const a = o[k], b = e[k];
       if (isObj(a) && isObj(b) && Array.isArray(a) === Array.isArray(b)) { this.applyDiff(a, b); continue; }
@@ -809,7 +810,8 @@ export class Runtime {
       if (!(k in e)) delete o[k]; else o[k] = b;
       this.notify(o, k);
     }
-    if (Array.isArray(o) && Array.isArray(e) && o.length !== e.length) { o.length = e.length; this.notify(o, "length"); }
+    if (Array.isArray(o) && Array.isArray(e) && o.length !== e.length) o.length = e.length;
+    if (Array.isArray(o) && o.length !== len) this.notify(o, "length");
   }
   private transient(n: Node): unknown {                                // imperative reads see σ (H-10)
     if (n.hasCommitted) return n.committed;
