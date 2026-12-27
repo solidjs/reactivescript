@@ -92,3 +92,87 @@ export default component App() {
 | 3       | resolve "a" 1                                    | `1/2` |
 
 Both actions start in one run, so they are one change (AC-1, H-2): `b`'s answer waits for `a`'s.
+
+## Variant: a callback's action guesses
+
+```rx
+export default component App() {
+  source a := 0
+  action syncA() { try { guess a := 7; let r = await fetch("a"); a := r } catch (e) {} }
+  <p>{a}</p>
+}
+```
+
+| instant | action                                  | frame |
+| ------- | --------------------------------------- | ----- |
+| 0       | mount                                   | `0`   |
+| 1       | handler `onFlush(() => { syncA() })`    | `0`    |
+| 2       | (flush)                                 | `7`    |
+| 3       | resolve "a" 1                           | `1`    |
+
+The callback's run guesses, so it is an instant of its own (EF-8) and the guess shows from it (AC-3); before, the
+interpreter kept it out of sight until something else ran.
+
+## Variant: two callbacks guess, and settle apart
+
+```rx
+export default component App() {
+  source a := 0
+  source b := 0
+  action syncA() { try { guess a := 7; let r = await fetch("a"); a := r } catch (e) {} }
+  action syncB() { try { guess b := 8; let r = await fetch("b"); b := r } catch (e) {} }
+  <p>{a}/{b}</p>
+}
+```
+
+| instant | action                                                           | frame |
+| ------- | ---------------------------------------------------------------- | ----- |
+| 0       | mount                                                            | `0/0` |
+| 1       | handler `onFlush(() => { syncA() }); onFlush(() => { syncB() })` | `0/0`  |
+| 2       | (flush)                                                          | `7/0`  |
+| 3       | (flush)                                                          | `7/8`  |
+| 4       | resolve "b" 2                                                    | `7/2`  |
+| 5       | reject "a" "no"                                                  | `0/2`  |
+
+Each guess shows from its own callback's instant, and each action settles with its own answer: `b` lands at `2`
+while `a` still shows its guess, and `a`'s rejection reverts only `a`.
+
+## Variant: a callback's action refreshes
+
+```rx
+export default component App() {
+  x = await fetch("x")
+  action again() { refresh x }
+  errored fallback(e) { <p>err</p> } { loading fallback { <p>w</p> } { <p>{x}/{pending? x ? "p" : ""}</p> } }
+}
+```
+
+| instant | action                                  | frame |
+| ------- | --------------------------------------- | ----- |
+| 0       | mount                                   | `w`   |
+| 1       | resolve "x" 1                           | `1/`   |
+| 2       | handler `onFlush(() => { again() })`    | `1/`   |
+| 3       | (flush)                                 | `1/`   |
+| 4       | resolve "x" 2                           | `2/`   |
+
+The refresh is a change of the callback's run, so the re-ask starts at its instant (AC-4); before, it waited for
+something else to run. A refresh inside an action is quiet, so the old answer shows until the new one lands.
+
+## Variant: a callback's action declares what it affects
+
+```rx
+export default component App() {
+  source a := 0
+  action save() { affects a; try { let r = await fetch("s"); a := r } catch (e) {} }
+  <p>{a}/{pending? a ? "p" : ""}</p>
+}
+```
+
+| instant | action                                  | frame |
+| ------- | --------------------------------------- | ----- |
+| 0       | mount                                   | `0/`  |
+| 1       | handler `onFlush(() => { save() })`     | `0/`   |
+| 2       | (flush)                                 | `0/p`  |
+| 3       | resolve "s" 1                           | `1/`   |
+
+`affects a` marks `a` pending from the callback's instant (AC-5, H-9) until the action's write lands.

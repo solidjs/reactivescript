@@ -290,7 +290,8 @@ export class Runtime {
       for (const f of fs) {                                              // EF-8 (#121): the flush is done; each onFlush callback, in call order, is a run of its own and its own instant, as Solid flushes them
         f();
         const cw = this.pendingWrites; this.pendingWrites = [];
-        if (!cw.length || !cw.some(x => this.effective(x))) { if (this.started.length) { const own = ++this.instant; for (const r of this.started) r.change = own; this.started = []; } continue; }   // a callback that only starts actions is still its own run: they take a change of their own, not the next run's (EF-8)
+        const marks = this.pendingGuesses.length > 0 || this.pendingRefresh.length > 0 || this.pendingAffects.length > 0;   // a guess, a refresh or an `affects` is a change of this run's too (AC-3, AC-4, AC-5)
+        if (!marks && (!cw.length || !cw.some(x => this.effective(x)))) { if (this.started.length) { const own = ++this.instant; for (const r of this.started) r.change = own; this.started = []; } continue; }   // a callback that only starts actions is still its own run: they take a change of their own, not the next run's (EF-8)
         out[out.length - 1].effects.push(...this.log.slice(from));
         out.push(...this.step(cw)); from = this.log.length;
       }
