@@ -21,3 +21,10 @@ replayed, cut down, and rewritten in plain Solid.
 
 `pending-after-guess` (solidjs/solid#5621) came from checking the new briefs. Each `.md` is an issue draft and each test
 beside it fails on `ebf96ff50`. #5633-#5639 also fail on `a362d58b8`, where #5621 and #5622 are fixed, and on solidjs/solid#5619 (`e760ab546`).
+
+Found later, on main `a32408845`, both from board-rx-opus-6 (not filed yet):
+
+| run | cause |
+|---|---|
+| board-rx-opus-6 15 | Solid: `held-answer-under-guess`, since solidjs/solid#5596 |
+| board-rx-opus-6 12 | Solid: `moved-card-stays-in-list`, also on `889e7688c` |
