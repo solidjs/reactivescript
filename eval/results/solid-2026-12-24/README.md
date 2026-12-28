@@ -6,8 +6,8 @@ replayed, cut down, and rewritten in plain Solid.
 | steps | cause |
 | --- | --- |
 | board-rx-opus-6 12 | Solid: `second-guess-held-selection` (solidjs/solid#5622) |
-| board-rx-opus-4 11, limit 8 | Solid: `opened-content-old-answer` (solidjs/solid#5635) |
-| board-rx-haiku-1 limit 15 | Solid: `projection-misses-guess` (solidjs/solid#5636), then `rows-beside-answer` (solidjs/solid#5723) for seed 15 |
+| board-rx-opus-4 11, limit 8 | Solid: `opened-content-old-answer` (solidjs/solid#5635), then `opened-detail-old-items` (solidjs/solid#5721), then `old-items-new-card` for limit 8 |
+| board-rx-haiku-1 limit 15 | Solid: `projection-misses-guess` (solidjs/solid#5636), then `rows-beside-answer` (solidjs/solid#5723), then `rows-beside-failed-answer` for seed 15 |
 | board-rx-haiku-2 limit 12 | Solid: `guess-over-failed-value` (solidjs/solid#5639), then `failed-list-asked-again` (solidjs/solid#5722) |
 | desk9-rx-haiku-4 1 | Solid: `effect-misses-guess` (solidjs/solid#5637) |
 | board-rx-haiku-6 17, limit 5 | Solid: `placeholder-beside-answer` (solidjs/solid#5638), then `old-id-new-title` (solidjs/solid#5724) for limit 5 |
