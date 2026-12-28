@@ -240,13 +240,17 @@ which showed `A 0` where Solid shows `A 1` — S-hold-3.)
   D-25 and S-33 say otherwise). It lives as long as the hold it was made
   over: the hold's commit ends it and reveals the truth in the same frame;
   the hold ending without a commit reverts it. Two actions' guesses at one
-  slot (the same key or field; on a plain value, the whole value) are a
+  slot (the same key or field; on a plain value or an unkeyed list, the
+  whole value) are a
   second proposal for it, as two writes are (H-2): their holds are one, and
   neither action's writes reveal until both have returned (S-action-4; #33).
   On a keyed list a guess that replaces the whole list is reconciled by key
   (ST-4a), so it guesses only the rows and fields it changes: two actions'
-  whole-list guesses that change different rows stay apart
-  (S-guess-keyed-rows-2). A guess that changes
+  whole-list guesses that change fields of different rows stay apart
+  (S-guess-keyed-rows-2), and so does a field guess beside another row's
+  removal. Which rows the list has is one slot, though: two guesses that
+  both add, remove or replace rows hold together, as in Solid
+  (S-guess-keyed-rows-3). A guess that changes
   nothing is no guess, as in Solid (taken by default 2026-12-28, S-guess-noop):
   on a list or record, no key differs from what shows; on a plain value, it
   equals the truth and no other guess on the source is live. It shows
