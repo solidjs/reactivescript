@@ -47,7 +47,7 @@ content whole (U1/U2), a failed product list leaves the cart working (U4). The b
 Six, as decided after round 20: `.rx`, React (TanStack Query available), Exact 3, XState, Effect UI, vanilla. Every
 arm's reference must be idiomatic and grade 0 before any run.
 
-References (`reference/shop/<arm>`), graded on Solid main 8ec25a7 where it matters: visible 22/22, hidden 40/40,
+References (`reference/shop/<arm>`), graded on Solid main 8ec25a7 (rx since 6276fca, with solidjs/solid#5773 fixed) where it matters: visible 22/22, hidden 40/40,
 fuzz 0/20 each.
 
 - `.rx`: the cart is a module (app lifetime): `cartAns` asked once, lines and promo derived from it, every change an

@@ -6,7 +6,7 @@ import { cartAns, lines, placing, change, usd } from "./cart.rx"
 
 export component ShopPage() {
   source aisle: string := "fruit"
-  products = await fetchProducts(aisle)
+  products key sku = await fetchProducts(aisle)
 
   action retry() {
     affects products
