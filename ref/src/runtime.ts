@@ -105,6 +105,7 @@ export class Node {
   guess: unknown = undefined; hasGuess = false; guessBy: number | null = null; corrected = false; guessPaths: Path[] = [];
   shownGuess: unknown = undefined; guessShown = false; answerCorrected = false;   // D-22/D-34 (Solid decision 3, #4695): the guess as the screen last showed it; `latest x` keeps it after an answer corrects the graph, until the hold commits
   guessEntries: { path: Path; by: number; value: unknown; spent?: boolean; run?: object }[] = [];   // H-11: each guess with the hold it was made over ("" = the root); `guess` is the truth with the live ones applied in order; `spent`: a new answer corrected it (D-34) — it shows the truth now but still belongs to its action, so the action's re-ask still holds it (D-34) and its end still ends it   // guessPaths: the keys guessed ("" = the root; AC-3 path targets)   // AC-3 / H-11: a guess over the hold `guessBy`; corrected: the truth differed, display keeps what it showed
+  pendingProbe = false;                                // reads `pending? …`: a verdict, which a frozen guess does not freeze (D-34)
   quiet = false; refreshBy: number | null = null; refreshInAction = false;      // AC-4: a quiet re-ask; its landing belongs to the change that asked (D-31)
   affectedBy: number | null = null;                    // AC-5: declared pending until that change lands
   heldKeys = new Map<string, number>();                // ST-2c: held path writes, per key ("" = the root)
@@ -387,7 +388,7 @@ export class Runtime {
     this.pendingGuesses = [];
     for (const n of this.pendingRefresh) { n.quiet = true; n.refreshBy = this.instant; if (n.flight) this.flights.delete(n.flight.key); this.markDirty(n); }   // AC-4: re-ask quietly
     this.pendingRefresh = [];
-    for (const n of this.pendingAffects) n.affectedBy = this.instant;                                        // AC-5
+    for (const n of this.pendingAffects) { n.affectedBy = this.instant; this.notifyDeep(n); }                // AC-5: every probe of x re-runs, a row's field's too
     this.pendingAffects = [];
     if (this.instant === 0) for (const n of this.allNodes()) if (n.kind === "source") { n.changed = true; n.evaluated = true; }
 
@@ -404,7 +405,7 @@ export class Runtime {
       for (const n of holding) if (n.heldOn !== null) heldRoots.add(this.find(n.heldOn));
       for (const r of this.allNodes()) if (r.kind === "reader" && r.demanded) for (const b of r.served) if (b.value instanceof PendingVal) { if (b.heldBy !== null) heldRoots.add(this.find(b.heldBy)); for (const t of b.taint) heldRoots.add(this.find(t)); }   // a flight a display still waits on keeps every change in its question open (F-2)
       for (const a of this.openActions) if (a.change !== null) heldRoots.add(this.find(a.change));          // AC-1: an action holds its change until its body returns
-      for (const n of this.allNodes()) if (n.quiet && n.refreshInAction && n.refreshBy !== null && n.flight?.state === "pending" && this.allNodes().some(m => this.guessedBy(m, this.find(n.refreshBy!)))) heldRoots.add(this.find(n.refreshBy));   // D-34, AC-4: a re-ask issued by an action that guessed is authoritative work in flight — the change waits for its answer, so every guess of the action (on that source or another) stays until the truth that confirms or corrects it lands
+      for (const n of this.allNodes()) if (n.quiet && n.refreshInAction && n.refreshBy !== null && n.flight?.state === "pending") heldRoots.add(this.find(n.refreshBy));   // D-34, AC-4: a re-ask issued by an action that guessed is authoritative work in flight — the change waits for its answer, so every guess of the action (on that source or another) stays until the truth that confirms or corrects it lands
       for (const l of this.heldLanes) { if (l.heldBy !== null) heldRoots.add(this.find(l.heldBy)); for (const t of l.taint) heldRoots.add(this.find(t)); }   // H-7: a held lane keeps its change staged (S-solid-33: the landing stays uncommitted)
       let any = false;
       if (process.env.RS_TRACE) console.log(`[instant ${this.instant} pass ${pass}] holding=${holding.map(h => h.name + "@" + h.heldOn).join(",")} heldRoots=${[...heldRoots]} roots=${[...roots()]} parent=${[...this.parent.entries()].map(e => e.join(">"))} actions=${[...this.openActions].map(a => a.change)} lanes=${[...this.heldLanes].map(l => l.name + ":" + l.heldBy + "/" + [...l.taint])}`);
@@ -478,7 +479,7 @@ export class Runtime {
         this.notify(n, "");
       }
       for (const [k, c] of n.heldKeys) if (this.find(c) === g) n.heldKeys.delete(k);
-      if (n.affectedBy !== null && this.find(n.affectedBy) === g) n.affectedBy = null;
+      if (n.affectedBy !== null && this.find(n.affectedBy) === g) { n.affectedBy = null; this.notifyDeep(n); }
       if (n.refreshBy !== null && this.find(n.refreshBy) === g) { n.refreshBy = null; n.refreshInAction = false; if (!(n.value instanceof PendingVal)) n.quiet = false; }
     }
     this.commit(this.view, g);
@@ -639,7 +640,7 @@ export class Runtime {
         const val = i.node.value;
         if (val instanceof ViewValue) { this.commit(val, g); i.shown = null; return; }
         if (i.node.heldOn !== null) return;                             // still held on another group: keeps what it showed
-        if (i.node.lane && this.laneHeld(i.node)) return;   // H-7: its lane is held: keeps what it showed
+        if (i.node.lane && this.readerHeld(i.node)) return;   // H-7: its lane is held: keeps what it showed
         if (val instanceof PendingVal) { i.shown = i.shown ?? ""; } else i.shown = fmt(val); return;
       }
       case "el": { for (const c of i.children) this.commitItem(c, g); return; }
@@ -692,7 +693,7 @@ export class Runtime {
   private patchItem(i: VItem) {
     switch (i.k) {
       case "read": { if (i.node.value instanceof ViewValue) return this.patchLanes(i.node.value);   // children rendered by a component (found by S-app-shop)
-        if (i.node.lane && i.node.heldOn === null && !(i.node.value instanceof PendingVal) && !this.laneHeld(i.node)) i.shown = fmt(i.node.value); return; }
+        if (i.node.lane && i.node.heldOn === null && !(i.node.value instanceof PendingVal) && !this.readerHeld(i.node)) i.shown = fmt(i.node.value); return; }
       case "el": { for (const c of i.children) this.patchItem(c); return; }
       case "comp": return this.patchLanes(i.inst);
       case "mif": {
@@ -719,6 +720,12 @@ export class Runtime {
   }
 
   // ---- invalidation / pull (E-3, E-6, E-8) ----
+  /** Every reader of `n`, at any key of its value (AC-5: `affects` changes the verdict of all of them). */
+  private notifyDeep(n: Node) {
+    this.notify(n, "");
+    const seen = new Set<object>(); const walk = (o: unknown) => { if (!isObj(o) || seen.has(o)) return; seen.add(o); for (const k of Object.keys(o)) { this.notify(o, k); walk(o[k]); } if (Array.isArray(o)) this.notify(o, "length"); };
+    walk(n.value); if (n.hasCommitted) walk(n.committed);
+  }
   private notify(t: Target, key: string) { for (const s of this.subs.get(t)?.get(key) ?? []) this.markDirty(s); if (Array.isArray(t) && key !== "*") for (const s of this.subs.get(t)?.get("*") ?? []) this.markDirty(s); }
   unsubscribe(n: Node, clear = true) { for (const [t, ks] of n.deps) for (const k of ks) this.subs.get(t)?.get(k)?.delete(n); if (clear) n.deps.clear(); }
   private subscribe(n: Node) { for (const [t, ks] of n.deps) for (const k of ks) { let m = this.subs.get(t); if (!m) this.subs.set(t, (m = new Map())); let st = m.get(k); if (!st) m.set(k, (st = new Set())); st.add(n); } }
@@ -750,7 +757,7 @@ export class Runtime {
       let v: unknown;
       n.screenFor = null;
       for (;;) {
-        n.lane = false; n.lanes = new Set(); n.inLanes = new Set(); n.flight = null; n.taint = new Set(); n.plainTaint = new Set(); n.taintFrom = new Set(); n.served = new Set(); n.probed = new Set(); n.plainAhead = new Set();
+        n.lane = false; n.pendingProbe = false; n.lanes = new Set(); n.inLanes = new Set(); n.flight = null; n.taint = new Set(); n.plainTaint = new Set(); n.taintFrom = new Set(); n.served = new Set(); n.probed = new Set(); n.plainAhead = new Set();
         try { v = n.compute!(this); } catch (e) { if (e instanceof RuleError) throw e; v = new ErrVal(e); }
         // R-11 (Solid D-25, decision 1 of #4695): posture is per read. A plain read of a node this same pass also read ahead is
         // the screen's (`[x, pending? x]` in an equation is `[committed, true]` now, either order: Solid S-27's memo case). The pass
@@ -848,6 +855,9 @@ export class Runtime {
     return ![...n.taint].some(t => t === this.instant || this.groupOpen(t));
   }
   /** H-7: a reader keeps what it showed while one of the lanes it is in is held or frozen. */
+  /** A lane reader keeps what it showed while its lane is held (H-7) or its guess is frozen (D-34). A verdict (`pending?`) is
+   *  frozen only by a held lane: D-34 keeps a corrected guess's value on screen, and Solid's isPending reads the held write. */
+  private readerHeld(n: Node) { return n.pendingProbe ? [...n.inLanes].some(l => this.heldLanes.has(l)) : this.laneHeld(n); }
   private laneHeld(n: Node) { return [...n.inLanes].some(l => this.heldLanes.has(l) || this.frozen(l)); }
   /** A tracked read of a reactive node from reactive scope: guesses (H-11), lanes (R-10), serving (D-3), taint. */
   /** ST-2a: a structured source's value is its store. Whoever saved it holds the store, not a copy: a read that
@@ -937,14 +947,19 @@ export class Runtime {
         return v;
       }
       case "pending": {                                                // R-9 / H-9 verdict
-        if (this.tracking) this.tracking.lane = true;
+        if (this.tracking) { this.tracking.lane = true; this.tracking.pendingProbe = true; }
         const n = this.nodeOf(e.e, region, env);
         if (!n) {                                                      // composite: the verdict of the reads inside it (Solid S-29)
           const prev = this.probeReads; const reads = new Set<Node>(); this.probeReads = reads;
           this.probing++; let v: unknown; try { v = this.ev(e.e, region, env); } finally { this.probing--; this.probeReads = prev; }
           if (this.tracking) for (const r of reads) this.addLane(r);
           if (v instanceof PendingVal) return true;
-          return [...reads].some(r => r.value instanceof PendingVal || (r.heldBy !== null && (r.heldBy === this.instant || this.groupOpen(r.heldBy))));
+          const open = (c: number | null) => c !== null && (c === this.instant || this.groupOpen(c));
+          if ([...reads].some(r => r.value instanceof PendingVal || open(r.heldBy) || open(r.affectedBy))) return true;
+          let root: Expr = e.e; while (root.k === "member" || root.k === "index") root = root.o;   // a row of a list (`for r in items`, `pending? r.t`): the list's `affects` pends it too (AC-5)
+          const row = root.k === "id" ? (env?.has(root.name) ? env.get(root.name) : (region.lookup(root.name) as { constant?: unknown } | undefined)?.constant) : undefined;
+          if (isObj(row)) for (const n of this.allNodes()) if (open(n.affectedBy) && (n.value === row || (Array.isArray(n.value) && n.value.includes(row)))) { this.track(n, ""); return true; }
+          return false;
         }
         if (this.tracking) { this.addLane(n); this.tracking.probed.add(n); }
         this.track(n, ""); if (n.kind !== "source") this.pull(n);     // a probe is a (lane) dependency
