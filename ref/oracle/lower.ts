@@ -18,7 +18,7 @@ import { makeErrorClass, isA, PANIC, wireCopy, wireFailure } from "../src/failur
 import { singleModule, type ModuleSet } from "../src/modules.ts";
 import { heldAnswers, nonTailAwaits, viewReaders } from "../src/awaits.ts";
 import { holds, reportLine } from "../compile/holds.ts";
-import { unwrapServer } from "../src/check.ts";
+import { freeNames, unwrapServer } from "../src/check.ts";
 import { primsSolid, isPrims } from "../src/prims.ts";
 import type { Shape } from "../src/parse.ts";
 /** 12 SF-1d: Solid's server-function wrappers (\`GET\`, \`live\`, …) where there is no network: the function as it is (SF-7b). */
@@ -572,14 +572,21 @@ export class Oracle {
         if (!b) throw new Error(`unbound ${s.target.name}`);
         if (b.k === "sig") { if (s.target.path.length) throw new Unsupported("path write to a signal"); (s.k === "optimistic" ? (b.setGuess ?? b.set) : b.set)(v); return; }
         if (b.k === "store") {
-          const path = s.target.path.map(p => typeof p === "string" ? p : String(untrack(() => this.ev(p, scope, env))));
+          const name = s.target.name, ctx = s.target.ctx;
+          const keys = s.target.path.map(p => {                   // W-7: a key that reads the written source is found on the draft, at the write
+            if (typeof p === "string") return p;
+            const ns = new Set<string>(); freeNames(p, new Set(), ns);
+            if (ctx || !ns.has(name)) { const k = String(untrack(() => this.ev(p, scope, env))); return k; }
+            return (d: unknown) => String(this.ev(p, scope, new Map(env).set(name, d)));
+          });
+          const at = (d: unknown) => keys.map(k => typeof k === "function" ? k(d) : k);
           if (s.k === "optimistic") {
             if (!b.setGuess) throw new Error(`a guess on ${s.target.name}, which the oracle did not mark as guessed`);
-            b.setGuess((d: any) => { if (path.length === 0) return typeof v === "function" ? (v as (x: unknown) => unknown)(d) : v; /* a whole guess is the setter\'s return, which Solid diffs shallowly against the view as guesses */ let o = d; for (const k of path.slice(0, -1)) o = o[k]; const last = path[path.length - 1]; if (typeof v !== "function") o[last] = v; else { const r = (v as (x: unknown) => unknown)(o[last]); if (r !== undefined) o[last] = r; } });   // W-6 per key
+            b.setGuess((d: any) => { const path = at(d); if (path.length === 0) return typeof v === "function" ? (v as (x: unknown) => unknown)(d) : v; /* a whole guess is the setter\'s return, which Solid diffs shallowly against the view as guesses */ let o = d; for (const k of path.slice(0, -1)) o = o[k]; const last = path[path.length - 1]; if (typeof v !== "function") o[last] = v; else { const r = (v as (x: unknown) => unknown)(o[last]); if (r !== undefined) o[last] = r; } });   // W-6 per key
             return;
           }
-          if (path.length === 0) b.set(v);
-          else b.setPath((d: any) => { let o = d; for (const k of path.slice(0, -1)) o = o[k]; const last = path[path.length - 1]; if (typeof v !== "function") o[last] = v; else { const r = (v as (x: unknown) => unknown)(o[last]); if (r !== undefined) o[last] = r; } });   // W-6 per key
+          if (keys.length === 0) b.set(v);
+          else b.setPath((d: any) => { const path = at(d); let o = d; for (const k of path.slice(0, -1)) o = o[k]; const last = path[path.length - 1]; if (typeof v !== "function") o[last] = v; else { const r = (v as (x: unknown) => unknown)(o[last]); if (r !== undefined) o[last] = r; } });   // W-6 per key
           return;
         }
         throw new Error(`W-1: write to non-source ${s.target.name}`);
@@ -762,6 +769,7 @@ const BUILTINS: Record<string, unknown> = {
   sum: (xs: number[]) => xs.reduce((a, b) => a + b, 0),
   fail: (msg: string) => { throw Object.assign(new Error(msg), { panic: true }); },   // R-f-3: a JS throw — a panic, not in the failure row
   every: (xs: unknown[], f: (x: unknown) => unknown) => xs.every(f),
+  indexOf: (xs: unknown[], f: (x: unknown) => unknown) => xs.findIndex(f),
   fetch: (key: string) => key,
 };
 export { flush, NotReadyError, resetErrorHalt };

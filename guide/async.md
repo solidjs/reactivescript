@@ -224,7 +224,10 @@ export action rename(id: number, title: string, i: number) {    // i: the row's 
 - **After the `await`, take only what is the server's.** A plain write into an answer after the server answered
   takes its answer and the answer's own value at the write (`x := rs => …`, rows found by id), never a row the handler
   saw or one read from another source: by then it may have changed, or be held with this write. Pass actions plain
-  values (ids, titles, indexes), not rows. The compiler flags the rest (`STALE_CAPTURE`, AC-1g).
+  values (ids, titles, indexes), not rows. The compiler flags the rest (`STALE_CAPTURE`, AC-1g). A write by path
+  after the `await` looks its row up inside the brackets, `xs[indexOf(xs, r => r.id == id)].f := v`: a read of `xs`
+  there is taken at the write (W-7), so a move another action holds can't send it to another row. An index found
+  earlier is `STALE_INDEX` (AC-1k).
 - **A failure is the client's, not a guess.** A guess reverts when its action ends; a failure must outlast it, so it
   is a plain source, and a successful retry removes it.
 - **Generate ids on the client** in the handler, before calling the action, so a declined add can be shown again

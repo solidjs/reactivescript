@@ -236,6 +236,25 @@ Function application `f(e…)` covers both language functions and FFI imports;
   action around the write (#113). (Found by S-region-7: two fields registering with their
   form in the same instant each read σ and the second value write erased
   the first.)
+- **W-7 (A key is found at the write).** [ruled 2026-12-28, Ryan] In a
+  path write `x.p[k]… := e` (or a guess, `guess x.p[k]… := e`), a key
+  expression that reads `x`, the source written, reads it as the write
+  finds it: the value the write lands on, not the run's snapshot (W-4).
+  `issues.list[indexOf(issues.list, i => i.id == id)].who := owner`
+  writes the row with that id even when another change holds a move of
+  the list: the run's reads see the committed order, the write lands on
+  the held one (H-10), and a key found on the snapshot would name
+  another row there. Reads of `x` elsewhere in the statement, and of any
+  other source in the key, stay snapshots, and so does a read of `x`
+  inside a `fn` the key calls (a `fn` reads its own scope's names, which
+  a write cannot rebind): that key is `STALE_INDEX` after an `await` (06
+  AC-1k); pass the list in, `at(x.list, id)`, to keep the read in the key. Solid: the key is looked up
+  on the setter's draft, `setIssues(d => { d.list[d.list.findIndex(…)]
+  .who = owner })`; nothing runs that Solid does not (the key is lowered
+  as a function of the draft). An index found earlier and kept in a
+  local is not moved: after an `await` it is `STALE_INDEX` (06 AC-1k).
+  Found by Dev Agrawal's Clots tracker: Take on #1, Move to top on #3
+  before the reply, and the reply set the owner of #3 (S-store-19).
 
 ### IO — Effectful functions
 

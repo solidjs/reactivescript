@@ -21,7 +21,7 @@ const readWhole = (v: unknown) => { if (v !== null && typeof v === "object") Ref
  *  field outside `latest` would be a tracked read of the store (found by desk9-rx-7: `len(latest rows)` held a `loading on`). */
 const latestWhole = (v: unknown) => v !== null && typeof v === "object" && (v as any)[$PROXY] === v ? deep(v) : v;
 export type Acc = () => unknown;
-export type Writer = { set: (v: unknown) => void; path: (keys: (string | number)[], v: unknown) => void; guess: (v: unknown, keys?: (string | number)[]) => void };
+export type Writer = { set: (v: unknown) => void; path: (keys: unknown[], v: unknown) => void; guess: (v: unknown, keys?: unknown[]) => void };
 export type Entry = { get?: Acc; w?: Writer; value?: unknown };
 export { generateHydrationScript };
 

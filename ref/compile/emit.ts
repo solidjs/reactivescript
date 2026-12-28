@@ -8,7 +8,7 @@ import { singleModule, type ModuleSet } from "../src/modules.ts";
 import { heldAnswers, innerCatches, nonTailAwaits, viewReaders } from "../src/awaits.ts";
 import { inferredAction } from "../src/infer.ts";
 import { transform } from "@solidjs/compiler";
-import { unwrapServer } from "../src/check.ts";
+import { freeNames, unwrapServer } from "../src/check.ts";
 import { isPrims } from "../src/prims.ts";
 import type { Shape } from "../src/parse.ts";
 
@@ -306,6 +306,15 @@ class Gen {
     out.push(exportsTail ? `${pad}return ${exportsTail};` : `${pad}return ${this.markup(view, env, ind)};`);
     return out.join("\n");
   }
+  /** W-7: a key of a write's path that reads the written source is found at the write, on the source as the write finds
+   *  it (the setter's draft), not on the run's snapshot: `x.list[indexOf(x.list, r => r.id == id)].f := v` writes the row
+   *  with that id even when another change holds a move of the list (S-store-19). Lowered as a function of the draft. */
+  private keyAtWrite(p: Expr, name: string, isCtx: boolean, env: Env, ctx: Ctx): string {
+    const ns = new Set<string>(); freeNames(p, new Set(), ns);
+    if (isCtx || !ns.has(name)) return this.expr(p, env, ctx);
+    const inner = new Env(env); inner.vars.set(name, { kind: "val", js: "__d" });
+    return `(__d) => ${this.expr(p, inner, ctx)}`;
+  }
   private params(env: Env, ps: string[]) { const e = new Env(env); for (const p of ps) e.vars.set(p, { kind: "val", js: mg(p) }); return e; }
 
   private value(d: Decl, env: Env, ind: number): string {
@@ -563,7 +572,7 @@ class Gen {
         case "return": out.push(`${pad}return${s.e ? " " + e(s.e) : ""};`); break;
         case "throw": out.push(`${pad}throw ${e(s.e)};`); break;
         case "write": case "optimistic": {
-          const keys = `[${s.target.path.map(p => typeof p === "string" ? J(p) : e(p)).join(", ")}]`;
+          const keys = `[${s.target.path.map(p => typeof p === "string" ? J(p) : this.keyAtWrite(p, s.target.name, !!s.target.ctx, env, ctx)).join(", ")}]`;
           const v = e(s.e);
           if (ctx.dyn && !s.target.ctx && !env.lookup(s.target.name)) { out.push(`${pad}__rt.dset(${J(s.target.name)}, ${keys}, ${v}, ${s.k === "optimistic"});`); break; }
           let w: string;
