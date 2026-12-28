@@ -246,8 +246,12 @@ which showed `A 0` where Solid shows `A 1` — S-hold-3.)
   nothing is no guess, as in Solid (taken by default 2026-12-28, S-guess-noop):
   on a list or record, no key differs from what shows; on a plain value, it
   equals the truth and no other guess on the source is live. It shows
-  nothing and joins no hold, so `guess err := ""` while `err` is already
-  `""` leaves two saves apart. A path guess's hold is its own action's
+  nothing and joins no hold of its own, so `guess err := ""` while `err` is
+  already `""` leaves two saves apart. One exception, also Solid's (D-33,
+  store/optimistic.ts `settle`): a list or record guess that changes nothing
+  but read another action's live guess joins that action, since what it
+  computed depends on that guess (a filter that removes nothing, over a
+  list another add is still guessing a row into). A path guess's hold is its own action's
   (per key), except that a keyed source with a question is a projection of
   its answer: while an action's re-ask of it is in flight, every reader of
   it waits for that action, a declined guess's revert included (ruled
