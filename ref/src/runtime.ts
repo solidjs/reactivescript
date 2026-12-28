@@ -7,7 +7,7 @@ import type { Decl, Expr, Markup, Program, Stmt } from "./ast.ts";
 type FnDecl = Extract<Decl, { k: "fn" }>; type CompDecl = Extract<Decl, { k: "component" }>; type ActionDecl = Extract<Decl, { k: "action" }>; type ServerDecl = Extract<Decl, { k: "server" }>;
 
 import { RuleError, CheckError } from "./errors.ts";
-import { checkModules, unwrapServer } from "./check.ts";
+import { checkModules, freeNames, unwrapServer } from "./check.ts";
 /** W-6: a functional write gets the slot as a draft, as Solid's store setter does: it may change it in place and return
  *  nothing, and the changed value is written; a value it returns is written instead. It runs on the slot's own objects
  *  (so `x != r` still finds a row), and σ is put back afterwards: what changed is copied out, what didn't keeps its
@@ -137,7 +137,10 @@ export class Region {
   }
 }
 type EffectRec = { computes: Node[]; body: Stmt[]; region: Region; ran: boolean; alive: boolean; cleanup?: () => void; last: unknown[]; erred?: boolean };
-type Write = { node: Node; path: (string | number)[]; value: unknown };
+/** W-7: a key that reads the written source is found at the write, on the source as the write finds it. */
+type Key = string | number | ((root: unknown) => string);
+const keysAt = (path: Key[], root: unknown): string[] => path.map(k => typeof k === "function" ? k(root) : String(k));
+type Write = { node: Node; path: Key[]; value: unknown };
 
 // view instances: structure has a committed and an in-flight version (H-2, H-8)
 type ViewInst = { region: Region; items: VItem[] };
@@ -192,7 +195,7 @@ export class Runtime {
   private pendingJoin: number[] = []; private pendingBodyEnds: number[] = [];
   private pendingFlush: (() => unknown)[] = [];                 // EF-8: onFlush callbacks; one run after the flush that registered them
   private pendingSettled: { f: () => unknown; change: number | null }[] = [];   // EF-7: onSettled callbacks, by the change their run belongs to (null: the next instant opened)
-  private pendingGuesses: { node: Node; path: string[]; value: unknown }[] = []; private pendingRefresh: Node[] = []; private pendingAffects: Node[] = [];
+  private pendingGuesses: { node: Node; path: Key[]; value: unknown }[] = []; private pendingRefresh: Node[] = []; private pendingAffects: Node[] = [];
   program: Program;
 
   /** 09 MO-1: each imported module's region, instantiated once, dependencies first; its state is app state. */
@@ -302,7 +305,8 @@ export class Runtime {
     return out;
   }
   /** Whether a write would change its slot (E-6 per path; a functional write is applied to the current value, W-6). */
-  private effective(w: Write): boolean {
+  private effective(w0: Write): boolean {
+    const w = { ...w0, path: keysAt(w0.path, w0.node.value) };
     let cur: unknown = w.node.value; for (const k of w.path) cur = isObj(cur) ? cur[String(k)] : undefined;
     const v = typeof w.value === "function" ? applyDraft(w.value as (x: unknown) => unknown, cur) : w.value;
     const d = new Set<Path>(); diffPaths(cur, v, "", d); return d.size > 0;
@@ -333,7 +337,7 @@ export class Runtime {
         queue.push(...this.pendingWrites); this.pendingWrites = [];
         if (qi >= queue.length) break;
       }
-      let w = queue[qi];
+      let w = queue[qi]; w = { ...w, path: keysAt(w.path, w.node.value) };
       if (w.node.heldBy !== null && w.node.heldBy !== this.instant && this.groupOpen(w.node.heldBy)) this.union(this.instant, w.node.heldBy);   // D-8: a second proposal for a held slot joins its hold
       if (typeof w.value === "function") {                                                                 // W-6: a functional write applies to the slot as it stands at the instant — writes compose in run order
         let cur: unknown = w.node.value; for (const k of w.path) cur = isObj(cur) ? cur[String(k)] : undefined;
@@ -368,13 +372,14 @@ export class Runtime {
         if (Array.isArray(o)) this.notify(o, "length");
       }
     }
-    for (const { node, path, value: v0 } of this.pendingGuesses) {   // AC-3: a guess shows from this instant's settle
+    for (const { node, path: p0, value: v0 } of this.pendingGuesses) {   // AC-3: a guess shows from this instant's settle
       const at0 = node.hasGuess ? node.guess : node.demanded ? node.value : this.pull(node);   /* a guess over a source nothing on screen reads (found by S-app-notes: the list was unmounted) */
       const open = (c: number | null) => c !== null && (c === this.instant || this.groupOpen(c));
       const held = !node.hasGuess && node.hasCommitted && (open(node.heldBy) || [...node.taint].some(open));
       // H-11: a functional guess builds on the displayed value. A partial reply can
       // correct the graph while the screen still shows the shared preview.
       const base = node.guessShown && this.frozen(node) ? node.shownGuess : held ? node.committed : at0;
+      const path = keysAt(p0, base);
       let cur: unknown = base; for (const k of path) cur = isObj(cur) ? cur[k] : undefined;
       const value = typeof v0 === "function" ? applyDraft(v0 as (x: unknown) => unknown, cur) : v0;   // W-6 applies to guesses too
       const at = path.join(".");
@@ -1201,15 +1206,22 @@ export class Runtime {
       if (!run.action) throw new RuleError("GUESS_OUTSIDE_HOLD", "a guess outside an action body");
       const n = this.nodeNamed(s.target.name, region);
       if (!n || !(n.kind === "source" || n.question || (n.kind === "eq" && !n.deferred && n.compute))) throw new RuleError("W-1", `guess on ${s.target.name}, which is neither a source nor an equation`);
-      const path = s.target.path.map(p => typeof p === "string" ? p : String(this.ev(p, region, env)));
+      const path = s.target.path.map(p => typeof p === "string" ? p : this.keyAt(p, s.target, region, env));
       this.pendingGuesses.push({ node: n, path, value: this.ev(s.e, region, env) });
     } else if (s.k === "write") {
       let b: Binding | undefined = region.lookup(s.target.name);
       if (s.target.ctx) b = this.provisionOf(s.target.name, region);
       if (!b || !(b instanceof Node) || !(b.kind === "source" || b.question)) throw new RuleError("W-1", `write to non-source ${s.target.name}`);
-      const path = s.target.path.map(p => typeof p === "string" ? p : String(this.ev(p, region, env)));
+      const path = s.target.path.map(p => typeof p === "string" ? p : this.keyAt(p, s.target, region, env));
       this.pendingWrites.push({ node: b, path, value: this.ev(s.e, region, env) });
     }
+  }
+  /** W-7: a key of a write's path that reads the written source is found at the write (on the value the write lands
+   *  on), not on the run's snapshot: another change may hold a move of the list meanwhile. */
+  private keyAt(p: Expr, t: { name: string; ctx?: boolean }, region: Region, env: Map<string, unknown>): Key {
+    const ns = new Set<string>(); freeNames(p, new Set(), ns);
+    if (t.ctx || !ns.has(t.name)) return String(this.ev(p, region, env));
+    return (root: unknown) => String(this.ev(p, region, new Map(env).set(t.name, root)));
   }
   private endRun(run: Run, rejected: boolean, err?: unknown) {
     if (run.settle) {                                                        // SF-6: the call's answer, across the wire

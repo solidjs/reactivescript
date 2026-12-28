@@ -139,6 +139,7 @@ pub enum Code {
     StaleWriteBack,
     StaleCapture,
     StaleNextRead,
+    StaleIndex,
 }
 pub struct Finding {
     pub code: Code,
@@ -607,9 +608,16 @@ impl<'o> Walker<'o> {
                     }
                 }
                 StmtKind::Write { target, e } | StmtKind::Optimistic { target, e } => {
-                    for p in &target.path {
-                        if let PathSeg::Expr(p) = p {
-                            self.read(p, &mut st, &sh, &local, depth);
+                    {
+                        // W-7: a key's read of the written source is found at the write, not on the run's snapshot
+                        let mut ksh = sh.clone();
+                        if !target.is_ctx() {
+                            ksh.insert(target.name.clone());
+                        }
+                        for p in &target.path {
+                            if let PathSeg::Expr(p) = p {
+                                self.read(p, &mut st, &ksh, &local, depth);
+                            }
                         }
                     }
                     if !matches!(e.k, ExprKind::Fn { .. }) {
@@ -630,6 +638,25 @@ impl<'o> Walker<'o> {
                         }
                         st.written.entry(k.clone()).or_default().push(path);
                         continue;
+                    }
+                    if matches!(s.k, StmtKind::Write { .. }) && st.epoch > 0 {
+                        // AC-1k: an index kept in a local, from a read of the written source, used after an `await`
+                        let mut via = None;
+                        'segs: for p in &target.path {
+                            if let PathSeg::Expr(p) = p {
+                                let mut ns = IndexSet::new();
+                                crate::check::free_names(p, &HashSet::new(), &mut ns);
+                                for n in ns.iter().filter(|n| sh.contains(*n)) {
+                                    if st.taint.get(n).map_or(false, |t| t.iter().any(|d| d.0 == k)) {
+                                        via = Some(n.clone());
+                                        break 'segs;
+                                    }
+                                }
+                            }
+                        }
+                        if via.is_some() {
+                            self.report_via(Code::StaleIndex, k.clone(), via);
+                        }
                     }
                     if matches!(s.k, StmtKind::Write { .. }) && !matches!(e.k, ExprKind::Fn { .. }) {
                         let mut d = vec![];

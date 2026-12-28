@@ -2934,6 +2934,10 @@ impl<'a> Checker<'a> {
                     };
                     self.err("STALE_NEXT_READ", "AC-1h", format!("{n} := … is computed from {n}, and it is held: {held} until the change settles (AC-1). Until then the next run reads the committed {n}, not this write, and computes the same value again (a counter mints one id twice). For the next run to build on the held value while the screen waits, read it with `latest {n}` (R-9), or write functionally (`{n} := v => …`, W-6) when this run doesn't need the value; for the write to show now, give it its own instant, `onFlush(() => {{ {n} := … }})` (EF-8)"))
                 }
+                Code::StaleIndex => {
+                    let v = f.via.clone().unwrap_or_default();
+                    self.err("STALE_INDEX", "AC-1k", format!("a write into {n} after an `await` finds its row by {v}, an index this run read from {n}: another change may hold a move of {n} by now, and the write lands on the held order, so it can hit another row — look the row up inside the brackets, where a read of {n} is taken at the write (`{n}…[indexOf({n}…, r => r.id == id)]`, W-7), or write functionally by id (`{n} := v => …`, W-6)"))
+                }
                 Code::StaleWriteBack => self.err("STALE_WRITE_BACK", "AC-1e", format!("{n} := … after an `await` is computed from {n} as it was read before that `await`: whatever changed {n} in between (another action, a reload) is overwritten — write functionally (`{n} := v => …`, W-6), which applies to {n} as it stands at the write, or guess it (`guess`, AC-3) and let the answer replace the guess")),
             }
         }

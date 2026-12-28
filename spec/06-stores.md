@@ -4,7 +4,7 @@
 question, drafts, keys, streams, and the imperative forms that tie writes to
 async work: `action`, `guess`, `refresh`, `affects`. Rules cite Solid's
 F-9, F-11 and the derived rules they restate. In `ref/`: ST-1…ST-6,
-AC-1…AC-5 (S-store-1…5, S-solid-8/9/15/20/26/32…35/37). Optimistic path writes: S-store-6. AC-6 `until`: S-action-2. AC-7 try/catch: S-action-1. A functional guess over a held input, and two actions guessing one slot (H-11): S-action-3, S-action-4. AC-1b…AC-1d (inferred actions, held writes, stale own reads): S-infer-1…5. AC-1e (stale write-back): S-infer-6. AC-1g (an answer takes only what is the server's): S-infer-7.
+AC-1…AC-5 (S-store-1…5, S-solid-8/9/15/20/26/32…35/37). Optimistic path writes: S-store-6. AC-6 `until`: S-action-2. AC-7 try/catch: S-action-1. A functional guess over a held input, and two actions guessing one slot (H-11): S-action-3, S-action-4. AC-1b…AC-1d (inferred actions, held writes, stale own reads): S-infer-1…5. AC-1e (stale write-back): S-infer-6. AC-1g (an answer takes only what is the server's): S-infer-7. W-7 and AC-1k (a key found at the write; a stale index): S-store-19.
 
 ---
 
@@ -265,7 +265,8 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   lost update. Keys count as in AC-1d: a read of `x.a` or `x` and a write
   of `x.a` or `x` overlap; a read of `x.b` and a write of `x.a` do not; an
   index computed from `x` (`let i = indexOf(x, …); … x[i].f := v`) is not
-  the written value and does not count. The fix is the functional write
+  the written value and does not count here (AC-1k reports it after an
+  `await`; inside the brackets it is found at the write, W-7). The fix is the functional write
   (`x := v => …`, W-6), which applies to `x` as it stands at the write, or
   a guess (`guess`, AC-3) that the answer replaces. A guess or a write
   before the `await` is the change's own and is not checked; nor is an
@@ -400,6 +401,24 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   outside closures, snapshots and probes. It does not infer when a
   reset should land. For instance, clearing an error on submit can
   legitimately wait for the response or use `onFlush` to show now (EF-8).
+- **AC-1k (Stale index).** [taken by default 2026-12-28] In any
+  imperative run, a plain path write `x…[k]… := e` after an `await`,
+  where the key `k` names a local computed from a read of `x` (before
+  the `await` or after it, directly or through other locals), is a
+  compile error (`STALE_INDEX`). The local holds a place found on `x` as
+  the run read it, the committed value (W-4); the write lands on `x` as
+  it stands, which another change may hold in another order (a move, a
+  reload, H-10), so the place can name another row there. The fix is to
+  look the row up inside the brackets, where a read of `x` is found at
+  the write (02 W-7), or a functional write that finds it by id (`x := v
+  => …`, W-6). Not checked: a guess (it shows over the list the screen
+  shows), a write before the first `await`, and a key from a parameter
+  (an index the handler passed is what the user picked). Principle: a
+  write must not read stale state; it is the index case AC-1e leaves
+  out. On the eval's .rx apps, the references, the examples and the
+  guide it fires on none (their writes by index are all guesses); Dev
+  Agrawal's Clots tracker wrote the shape and set the wrong row
+  (S-store-19).
 - **AC-2 (Not special).** An action is only a way to tie writes to async
   work; the hold is the thing (H-2). `refresh`, `affects` and probes behave
   the same inside and outside one.
@@ -542,6 +561,7 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
 | `STALE_OWN_READ` (new)          | S   | AC-1d: a read of the change's own write          |
 | `STALE_WRITE_BACK` (new)        | S   | AC-1e: a pre-`await` read written back after it  |
 | `STALE_CAPTURE` (new)           | S   | AC-1g: after an `await`, an answer written with anything but the server's |
+| `STALE_INDEX` (new)             | S   | AC-1k: after an `await`, a write at an index kept from a read of its source |
 | `GUESS_NO_QUESTION` (retired 2026-11-20) | S | AC-3 / ST-5c: any source takes a guess |
 | `GUESS_ON_DEFERRED` (new)  | S   | AC-3 / ST-5c: a deferred equation lags its truth |
 | `GUESS_WHILE_LOADING` (new) | S | AC-3a: a guess a click can make while its value loads a new question (D-34) |
