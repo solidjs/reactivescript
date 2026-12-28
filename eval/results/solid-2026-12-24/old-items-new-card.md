@@ -10,7 +10,7 @@ Where it fails (main 8ec25a73b):
 - with the dev builds the pick stays held one answer longer, and then heading and items change together
 - it needs `<Show>` as a component. A production compile turns a plain `<Show>` into a ternary, and then the test passes. The `.rx` compiler keeps the component, and so does JSX that uses `Show` through another name
 
-It is not a regression: it also fails on da97ee490, 0f7af14ff and ebf96ff50.
+It is not a regression: it also fails on 80303fe5 (December 18), where the wrong items stay up longer. The symptom is close to #5735, but that one starts with 4a36957fc, and this fails on the commit before it.
 
 What matters, from cutting the test down: both guesses of the move, the guess of the archive, clearing `selected` in `onFlush`, `<Errored>` around the detail, and picks stored as `{ id }` and read through a memo. Without any one of them the test passes. I don't know the cause.
 
