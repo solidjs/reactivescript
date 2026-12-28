@@ -386,10 +386,9 @@ export class Runtime {
       const at = path.join(".");
       { const d = new Set<Path>(); diffPaths(cur, value, "", d);   // AC-3 (Solid): a guess that changes nothing is no guess — it shows nothing, joins no change and ends with nothing. A store's (a list or record's) per key against what shows; a plain value's only while no other guess is live on the source
         if (d.size === 0 && (isObj(value) || !node.guessEntries.some(e => !e.spent && this.groupOpen(e.by)))) {
-          // D-33 (Solid store/optimistic.ts `settle`): a list or record guess that changed nothing but read another action's live
-          // guess still joins that action. Read here = the guesses it built on moved the slot's own rows (added, removed or
-          // replaced one: what any pass over the list reads); a guess on a row's field is read only through that field, which
-          // the interpreter does not track, so it is left apart (fuzzer seed 44)
+          // D-33 (Solid store/optimistic.ts `settle`): a list or record guess that changed nothing joins an open action whose live
+          // guess added, removed or replaced the slot's own rows. A live guess on one row's field joins nothing this way, even
+          // when this guess reads that field (fuzzer seed 44; S-guess-noop)
           if (isObj(value) && typeof v0 === "function") {
             let tr: unknown = node.value; for (const k of path) tr = isObj(tr) ? tr[k] : undefined;
             const moved = new Set<Path>(); diffPaths(tr, cur, "", moved);

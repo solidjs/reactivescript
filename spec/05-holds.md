@@ -249,9 +249,10 @@ which showed `A 0` where Solid shows `A 1` — S-hold-3.)
   nothing and joins no hold of its own, so `guess err := ""` while `err` is
   already `""` leaves two saves apart. One exception, also Solid's (D-33,
   store/optimistic.ts `settle`): a list or record guess that changes nothing
-  but read another action's live guess joins that action, since what it
-  computed depends on that guess (a filter that removes nothing, over a
-  list another add is still guessing a row into). A path guess's hold is its own action's
+  joins an open action whose live guess added, removed or replaced the
+  list's rows (a filter that removes nothing, over a list another add is
+  still guessing a row into). A live guess on one row's field joins nothing
+  this way, even when the no-op guess reads that field. A path guess's hold is its own action's
   (per key), except that a keyed source with a question is a projection of
   its answer: while an action's re-ask of it is in flight, every reader of
   it waits for that action, a declined guess's revert included (ruled
