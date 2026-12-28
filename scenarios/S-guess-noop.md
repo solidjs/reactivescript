@@ -5,8 +5,9 @@ nothing), AC-3, AC-1, H-2, D-33. Found by the compiler-vs-interpreter fuzzer
 (`ref/fuzz/`, 2026-12-28).
 
 A guess that changes nothing is no guess of its own. On a list or record it
-still joins another action whose live guess it read (Solid's
-store/optimistic.ts `settle`, D-33): the last variant.
+still joins an open action whose live guess added, removed or replaced the
+list's rows (Solid's store/optimistic.ts `settle`, D-33). A live guess on one
+row's field joins nothing this way. The last three variants.
 
 ## Program
 
@@ -147,3 +148,43 @@ export default component App() {
 The other order: when the delete ran there was no other guess to read, so it
 joined nothing, and it lands on its own at instant 3 while the add's guess
 still shows.
+
+## Variant program: a list guess that removes nothing, beside a guess on one row's field
+
+```rx
+export default component App() {
+  source items := [{ id: 1, t: "a" }]
+  source n := 0
+  action ren(k) {
+    guess items[0].t := "g"
+    try {
+      await fetch(k)
+    } catch (e) {
+    }
+    n := 1
+  }
+  action noop(k) {
+    guess items := xs => xs.filter(x => x.t != "zz")
+    try {
+      await fetch(k)
+    } catch (e) {
+    }
+    n := 2
+  }
+
+  <p>{items.map(r => r.id + r.t).join(",")} {n}</p>
+}
+```
+
+| instant | action           | frame  |
+| ------- | ---------------- | ------ |
+| 0       | mount            | `1a 0` |
+| 1       | handler `ren("a")`  | `1g 0` |
+| 2       | handler `noop("b")` | `1g 0` |
+| 3       | resolve "a" 0    | `1a 1` |
+| 4       | resolve "b" 0    | `1a 2` |
+
+The filter reads every row's `t`, the guessed one included, and removes
+nothing. The rename's guess is on one row's field, not on the list's rows, so
+the two actions stay apart: the rename lands alone at instant 3, and its
+guess ends because it never wrote `t`.
