@@ -385,7 +385,19 @@ export class Runtime {
       const value = typeof v0 === "function" ? applyDraft(v0 as (x: unknown) => unknown, cur) : v0;   // W-6 applies to guesses too
       const at = path.join(".");
       { const d = new Set<Path>(); diffPaths(cur, value, "", d);   // AC-3 (Solid): a guess that changes nothing is no guess — it shows nothing, joins no change and ends with nothing. A store's (a list or record's) per key against what shows; a plain value's only while no other guess is live on the source
-        if (d.size === 0 && (isObj(value) || !node.guessEntries.some(e => !e.spent && this.groupOpen(e.by)))) continue; }
+        if (d.size === 0 && (isObj(value) || !node.guessEntries.some(e => !e.spent && this.groupOpen(e.by)))) {
+          // D-33 (Solid store/optimistic.ts `settle`): a list or record guess that changed nothing but read another action's live
+          // guess still joins that action. Read here = the guesses it built on moved the slot's own rows (added, removed or
+          // replaced one: what any pass over the list reads); a guess on a row's field is read only through that field, which
+          // the interpreter does not track, so it is left apart (fuzzer seed 44)
+          if (isObj(value) && typeof v0 === "function") {
+            let tr: unknown = node.value; for (const k of path) tr = isObj(tr) ? tr[k] : undefined;
+            const moved = new Set<Path>(); diffPaths(tr, cur, "", moved);
+            if ([...moved].some(m => !m.includes(".")))
+              for (const e of node.guessEntries) if (!e.spent && this.groupOpen(e.by) && this.find(e.by) !== this.find(this.instant) && guessedAt({ guessPaths: [e.path] }, new Set([at]))) this.union(this.instant, e.by);
+          }
+          continue;
+        } }
       for (const e of node.guessEntries) if (!e.spent && this.groupOpen(e.by) && guessedAt({ guessPaths: [e.path] }, new Set([at]))) this.union(this.instant, e.by);   // H-2 / D-8: a guess on a slot another open change guesses is a second proposal for it — the two holds are one (#33 U2)
       node.guessEntries.push({ path: at, by: this.instant, value, run });   // its own hold's, per key (H-11): two actions' guesses on one row live and end apart
       node.corrected = false; this.rebuildGuess(node); this.notify(node, "");
