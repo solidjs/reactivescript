@@ -1,0 +1,125 @@
+// The cart: app data. It is the server's, every call that changes it answers the whole cart, and every page shows it,
+// so it is declared here, in a module, and loaded once when the app starts.
+//
+// `cartAns` is the server's last answer, `null` until the first one, so nothing that reads the cart waits for it.
+// `lines` is the store over it that the pages read, keyed by product, and the store every change guesses on: a path
+// guess for a new quantity, a function guess for a line that comes or goes. A change's answer is the new cart, so the
+// action records it (`cartAns := c`) and re-asks nothing; its guess ends with it, in the same frame.
+//
+// The totals are the server's and can't be guessed. Every change `affects cartAns`, so `pending? cartAns` is true
+// while any change is out, and the totals say `updating…` until the last one is answered.
+
+import pure { fetchCart } from "./api"
+import { setQuantity, applyPromo, removePromo, placeOrder, reorder, Line } from "./api"
+
+export fn usd(c: number): string => "$" + (c / 100).toFixed(2)
+
+export source cartAns = await fetchCart() -> null
+export lines key sku = cartAns == null ? [] : cartAns.lines
+// the applied promo as shown: a removal guesses it away
+export promo = cartAns == null ? null : cartAns.promo
+
+// The cart page's own state lives with the cart: that page shows only the cart.
+export source changeError: string := ""
+export source promoError: string := ""
+export source promoInput: string := ""
+export source applying: string := ""
+export source placing: boolean := false
+export source orderError: string := ""
+export source orderStatus: string := ""
+
+export action typePromo(code: string) {
+  promoInput := code
+}
+
+// One product's quantity, worked out by the click from the cart as shown: `i` is its line's index (-1: not in the
+// cart yet), `qty` the quantity it asks for.
+export action change(sku: string, name: string, price: number, i: number, qty: number) {
+  affects cartAns
+  try {
+    if (i < 0) {
+      guess lines := ls => [...ls, { sku: sku, name: name, price: price, qty: qty }]
+    } else if (qty == 0) {
+      guess lines := ls => ls.filter(l => l.sku != sku)
+    } else {
+      guess lines[i].qty := qty
+    }
+    changeError := ""
+    guess changeError := ""
+    let c = await setQuantity(sku, qty)
+    cartAns := c
+  } catch (e) {
+    changeError := e.message
+  }
+}
+
+export action apply(code: string) {
+  affects cartAns
+  try {
+    guess applying := code
+    promoError := ""
+    guess promoError := ""
+    let c = await applyPromo(code)
+    cartAns := c
+    promoInput := ""
+  } catch (e) {
+    promoError := e.message
+  }
+}
+
+export action unapply() {
+  affects cartAns
+  try {
+    guess promo := null
+    promoError := ""
+    guess promoError := ""
+    let c = await removePromo()
+    cartAns := c
+  } catch (e) {
+    promoError := e.message
+  }
+}
+
+export action order() {
+  try {
+    guess placing := true
+    orderError := ""
+    guess orderError := ""
+    let r = await placeOrder()
+    orderStatus := `order #${r.id} placed · ${usd(r.total)}`
+  } catch (e) {
+    orderError := e.message
+  }
+  // accepted, the server emptied the cart; declined, it may say why
+  refresh cartAns
+}
+
+fn merged(ls: Line[], add: Line[]): Line[] =>
+  [...ls.map(l => ({ ...l, qty: l.qty + add.filter(a => a.sku == l.sku).reduce((n, a) => n + a.qty, 0) })),
+   ...add.filter(a => !ls.some(l => l.sku == a.sku))]
+
+// Ordering again, from the orders page: its error is that page's, so the page passes the writer.
+export type Failed = (m: string) => void
+export action again(id: number, add: Line[], failed: Failed) {
+  affects cartAns
+  try {
+    guess lines := ls => merged(ls, add)
+    let c = await reorder(id)
+    cartAns := c
+  } catch (e) {
+    failed(e.message)
+  }
+}
+
+// The badge, on every page.
+export component CartCount() {
+  <span data-testid="cart-count">
+    {errored fallback(e) { <span>cart</span> } {
+      {if cartAns == null {
+        <span>cart</span>
+      } else {
+        <span>cart ({lines.reduce((n, l) => n + l.qty, 0)})</span>
+      }}
+    }}
+  </span>
+}

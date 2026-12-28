@@ -54,8 +54,8 @@ written `$` and the cents as dollars with two decimals: `$4.50`, `$12.00`.
 1. Three buttons, `tab-shop`, `tab-cart` and `tab-orders`, always on screen. The app opens on the shop page.
 2. Only the open page is on screen. Leaving the shop or orders page discards it: opening it again starts it as it starts
    when the app opens (it loads again, nothing selected, inputs at their starting values).
-3. **The cart belongs to the whole app.** It is asked with `fetchCart()` once, when the app opens. Switching pages keeps
-   it as it is, changes still waiting for the server included. Every page shows the same cart.
+3. **The cart belongs to the whole app.** It is loaded with `fetchCart()` when the app opens, not each time a page opens.
+   Switching pages keeps it as it is, changes still waiting for the server included. Every page shows the same cart.
 4. `cart-count`, always on screen, reads `cart (<n>)`, where `<n>` adds up the quantities of the cart as shown. While
    the cart loads, or if it failed, it reads `cart`.
 
@@ -90,9 +90,7 @@ follow at once.
    (`Apples × 2 · $1.00`), each with buttons `minus`, `plus` and `remove` next to it. With no lines: `empty`, reading
    `your cart is empty`.
    - `plus` and `minus` call `setQuantity(sku, qty)` with the quantity as shown plus or minus one; `remove` with `0`.
-     A line whose quantity reaches 0 goes away.
-   - `plus` is disabled while the line holds the product's `stock`, when the app knows it (it knows it once the
-     product's aisle has been shown on the shop page). Otherwise the server's decline is enough.
+     A line whose quantity reaches 0 goes away. (The server declines a quantity above the product's stock.)
 3. **Totals.** Four elements: `subtotal`, `discount`, `delivery`, `total`, reading `subtotal $<n>`, `discount -$<n>`,
    `delivery $<n>` and `total $<n>` (`discount` only while a promo is applied). These are the server's numbers. Every
    amount shown must be the server's amount for the cart exactly as it is on screen. While the cart on screen has a

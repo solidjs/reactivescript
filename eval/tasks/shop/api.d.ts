@@ -1,0 +1,15 @@
+export type Aisle = "fruit" | "bakery" | "dairy";
+export type Product = { sku: string; name: string; price: number; stock: number };
+export type Line = { sku: string; name: string; price: number; qty: number };
+export type Cart = { lines: Line[]; promo: string | null; subtotal: number; discount: number; delivery: number; total: number };
+export type Order = { id: number; items: number; total: number; status: "placed" | "cancelled" };
+export function fetchProducts(aisle: Aisle): Promise<Product[]>;
+export function fetchCart(): Promise<Cart>;
+export function setQuantity(sku: string, qty: number): Promise<Cart>;
+export function applyPromo(code: string): Promise<Cart>;
+export function removePromo(): Promise<Cart>;
+export function placeOrder(): Promise<{ id: number; total: number }>;
+export function fetchOrders(): Promise<Order[]>;
+export function fetchOrder(id: number): Promise<{ id: number; lines: Line[] }>;
+export function cancelOrder(id: number): Promise<{ id: number; status: "cancelled" }>;
+export function reorder(id: number): Promise<Cart>;

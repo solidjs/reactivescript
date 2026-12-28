@@ -37,8 +37,8 @@ content whole (U1/U2), a failed product list leaves the cart working (U4). The b
   them. Both are accepted, as for the switch rule. Showing a real but outdated server amount with no sign fails.
 - **`place-order` locks the cart while it is out.** Otherwise "the cart the server ordered" and "the cart on screen"
   can differ with no rule to say which is right. It is a product rule like the WIP limit, not a race named.
-- **`plus` on the cart page is disabled at stock only when the app knows the stock** (the aisle was shown). Not making
-  the cart page fetch products keeps the brief from prescribing a fetch.
+- **`plus` on the cart page is not disabled at stock**; the server's decline is enough. Disabling it would make
+  the cart page fetch products or keep stock app-wide, which the brief would then be prescribing.
 - **Out-of-order answers to one line:** the server's last answer wins at rest (Ryan 2026-11-14), as on board.
 - **Queued writes are fine** (Ryan 2026-12-22): an app may send cart changes one at a time.
 
@@ -55,7 +55,7 @@ arm's reference must be idiomatic and grade 0 before any run.
   line, totals still `updating`, `place-order` still disabled); three quick `add`s ask 1, 2, 3; a change started on
   the shop page, answered while the cart page is open; a change declined after the page that started it was left;
   promo applied while a quantity change is out (either order of answers); `remove-promo` declined after a quantity
-  change was accepted; `plus` at stock; reorder while a change to one of its lines is out; reorder declined after a
+  change was accepted; `add` at stock while an add is out; reorder while a change to one of its lines is out; reorder declined after a
   later change was accepted; place order declined; cart load failure and retry with `add` disabled meanwhile; aisle
   switch while an add from the old aisle is out; orders answer landing after the page was left (doesn't show next
   visit).

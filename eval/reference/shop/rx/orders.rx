@@ -1,0 +1,79 @@
+// The orders page: this visit's list of orders and the selected order's lines. Cancelling guesses on the list;
+// ordering again guesses on the app's cart (cart.rx), and its error is this page's.
+
+import pure { fetchOrders, fetchOrder } from "./api"
+import { cancelOrder } from "./api"
+import { again, cartAns, placing, usd } from "./cart.rx"
+
+export component OrdersPage() {
+  source ordersAns = await fetchOrders()
+  orders key id = ordersAns
+  source selected: number | null := null
+  detail = selected == null ? null : await fetchOrder(selected)
+  source cancelError: string := ""
+  source reorderError: string := ""
+
+  action pick(id: number) {
+    selected := id
+    cancelError := ""
+    reorderError := ""
+  }
+
+  action cancel(i: number, id: number) {
+    try {
+      guess orders[i].status := "cancelled"
+      cancelError := ""
+      guess cancelError := ""
+      await cancelOrder(id)
+    } catch (e) {
+      cancelError := e.message
+    }
+    refresh ordersAns
+  }
+
+  action failed(m: string) {
+    reorderError := m
+  }
+
+  <section>
+    <div data-testid="orders">
+      {loading fallback { <p>loading orders</p> } {
+        {errored fallback(e) { <p>orders error: {e.message}</p> } {
+          <ul>
+            {for o in orders {
+              <li><button data-testid="order" onClick={() => { pick(o.id) }}>#{o.id} · {o.items} items · {usd(o.total)} · {o.status}</button></li>
+            }}
+          </ul>
+        }}
+      }}
+    </div>
+    <div data-testid="order-detail">
+      {errored fallback(e) { <p>can't show this order right now</p> } {
+        {if selected == null {
+          <p>select an order</p>
+        } else {
+          {loading on(selected) fallback { <p>loading order</p> } {
+            {errored fallback(e) { <p>order error: {e.message}</p> } {
+              <h2>order #{detail.id}</h2>
+              <p>{orders.find(o => o.id == detail.id)?.status ?? ""}</p>
+              <ul>
+                {for l in detail.lines {
+                  <li data-testid="order-line">{l.name} × {l.qty}</li>
+                }}
+              </ul>
+              {if orders.some(o => o.id == detail.id && o.status == "placed") {
+                <button data-testid="cancel" onClick={() => { cancel(orders.findIndex(o => o.id == detail.id), detail.id) }}>cancel</button>
+              }}{" "}
+              <button data-testid="reorder" disabled={cartAns == null || placing} onClick={() => {
+                reorderError := ""
+                again(detail.id, detail.lines, failed)
+              }}>reorder</button>
+            }}
+          }}
+          {if cancelError != "" { <p>cancel error: {cancelError}</p> }}
+          {if reorderError != "" { <p>reorder error: {reorderError}</p> }}
+        }}
+      }}
+    </div>
+  </section>
+}
