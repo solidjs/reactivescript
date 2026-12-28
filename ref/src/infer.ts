@@ -51,7 +51,7 @@ export type Finding = { code: "HELD_WRITE" | "STALE_OWN_READ" | "STALE_WRITE_BAC
 export type Callee = { params: string[]; body: Stmt[]; callee?: (name: string) => Callee | undefined };
 /** A parameter type that names a plain value (an id, a title, a position), not a row: `number`, `string`, `boolean`, literals, `null`. */
 export const scalarType = (t?: string): boolean => !!t && t.split("|").every(m => /^\s*(number|string|boolean|null|undefined|"[^"]*"|'[^']*'|-?\d+(\.\d+)?)\s*$/.test(m));
-export type RunOpts = { ptypes?: (string | undefined)[]; answered?: (name: string) => boolean; stateful?: (name: string) => boolean; isAction?: (name: string) => boolean; callee?: (name: string) => Callee | undefined };
+export type RunOpts = { ptypes?: (string | undefined)[]; answered?: (name: string) => boolean; stateful?: (name: string) => boolean; isAction?: (name: string) => boolean; callee?: (name: string) => Callee | undefined; reaches?: (fn: string, source: string) => boolean };   // reaches: AC-1k, a fn named in the run's scope reads the source, through the fns it calls
 type Path = string[];                                                   // keys from the source; "*" a computed key
 type Dep = { k: string; path: Path; epoch: number; caller?: boolean };   // caller: reached a called action through its argument (#116)                    // AC-1e: a source read, and the awaits passed when it was read
 // taint: the source reads each local's value was computed from; epoch: the awaits passed on this path (the most, after a merge)
@@ -184,6 +184,11 @@ export function runFindings(stmts: Stmt[], action: boolean, bound: string[] = []
           if (s.k === "write" && st.epoch > 0) {                          // AC-1k: an index kept in a local, from a read of the written source, used after an `await`
             const ix = s.target.path.flatMap(p => typeof p === "string" ? [] : caps(p)).find(c => c.d.k === k);
             if (ix) report("STALE_INDEX", k, ix.via);
+            else if (!s.target.ctx && opts.reaches) {                     // a fn the key calls reads the source: its read is a snapshot, not found at the write (W-7 moves only the key's own reads)
+              const ns = new Set<string>(); for (const p of s.target.path) if (typeof p !== "string") freeNames(p, new Set(), ns);
+              const f = [...ns].find(n => !sh.has(n) && opts.reaches!(n, s.target.name));
+              if (f) report("STALE_INDEX", k, `${f}(…)`);
+            }
           }
           const back = s.k === "write" && s.e.k !== "fn" && deps(s.e).some(d => d.k === k && d.epoch < st.epoch && overlaps(d.path, wpath));
           if (back) report("STALE_WRITE_BACK", k);

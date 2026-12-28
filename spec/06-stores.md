@@ -404,13 +404,15 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
 - **AC-1k (Stale index).** [taken by default 2026-12-28] In any
   imperative run, a plain path write `x…[k]… := e` after an `await`,
   where the key `k` names a local computed from a read of `x` (before
-  the `await` or after it, directly or through other locals), is a
-  compile error (`STALE_INDEX`). The local holds a place found on `x` as
-  the run read it, the committed value (W-4); the write lands on `x` as
+  the `await` or after it, directly or through other locals), or calls a
+  `fn` that reads `x` (directly or through the `fn`s it calls), is a
+  compile error (`STALE_INDEX`). The local, or the `fn`'s read, holds a
+  place found on `x` as the run read it, the committed value (W-4); the write lands on `x` as
   it stands, which another change may hold in another order (a move, a
   reload, H-10), so the place can name another row there. The fix is to
   look the row up inside the brackets, where a read of `x` is found at
-  the write (02 W-7), or a functional write that finds it by id (`x := v
+  the write (02 W-7; for a `fn`, pass the list in: `x.list[at(x.list,
+  id)]`), or a functional write that finds it by id (`x := v
   => …`, W-6). Not checked: a guess (it shows over the list the screen
   shows), a write before the first `await`, and a key from a parameter
   (an index the handler passed is what the user picked). Principle: a
@@ -418,7 +420,7 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   out. On the eval's .rx apps, the references, the examples and the
   guide it fires on none (their writes by index are all guesses); Dev
   Agrawal's Clots tracker wrote the shape and set the wrong row
-  (S-store-19).
+  (S-store-19). The `fn` case was found in review of #169.
 - **AC-2 (Not special).** An action is only a way to tie writes to async
   work; the hold is the thing (H-2). `refresh`, `affects` and probes behave
   the same inside and outside one.

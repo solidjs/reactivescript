@@ -245,7 +245,10 @@ Function application `f(e…)` covers both language functions and FFI imports;
   the list: the run's reads see the committed order, the write lands on
   the held one (H-10), and a key found on the snapshot would name
   another row there. Reads of `x` elsewhere in the statement, and of any
-  other source in the key, stay snapshots. Solid: the key is looked up
+  other source in the key, stay snapshots, and so does a read of `x`
+  inside a `fn` the key calls (a `fn` reads its own scope's names, which
+  a write cannot rebind): that key is `STALE_INDEX` after an `await` (06
+  AC-1k); pass the list in, `at(x.list, id)`, to keep the read in the key. Solid: the key is looked up
   on the setter's draft, `setIssues(d => { d.list[d.list.findIndex(…)]
   .who = owner })`; nothing runs that Solid does not (the key is lowered
   as a function of the draft). An index found earlier and kept in a

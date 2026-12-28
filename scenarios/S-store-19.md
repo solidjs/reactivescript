@@ -79,3 +79,37 @@ export default component App() {
 
 The same index found before the `await`: the guess may use it (it shows
 now, over the list the screen shows), the write after the `await` may not.
+
+```rx
+-- reject: STALE_INDEX
+export default component App() {
+  source s := { list: [{ id: 1, w: "" }, { id: 2, w: "" }, { id: 3, w: "" }] }
+  fn at(id: number) => s.list.findIndex(x => x.id == id)
+  action own(id: number) {
+    try { let r = await fetch("own"); s.list[at(id)].w := r } catch (e) {}
+  }
+  <p>{len(s.list)}</p>
+}
+```
+
+The lookup moved into a `fn`: the key's own text no longer names `s`, so
+nothing in it can be found at the write (W-7 moves only the key's own reads
+of the source), and `at` reads `s` as the run read it. A `fn` the key calls
+that reads the written source, directly or through the `fn`s it calls, is
+`STALE_INDEX` too (AC-1k). Passing the list in, `at(s.list, id)`, puts the
+read back in the key, where it is found at the write.
+
+```rx
+-- reject: STALE_INDEX
+export default component App() {
+  source s := { list: [{ id: 1, w: "" }] }
+  fn at(id: number) => s.list.findIndex(x => x.id == id)
+  fn find(id: number) => at(id)
+  action own(id: number) {
+    try { let r = await fetch("own"); s.list[find(id)].w := r } catch (e) {}
+  }
+  <p>{len(s.list)}</p>
+}
+```
+
+Through another `fn`, the same.

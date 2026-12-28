@@ -180,6 +180,8 @@ pub struct RunOpts<'o> {
     pub is_action: Option<&'o dyn Fn(&str) -> bool>,
     /// #116: the action a name resolves to, in the run's scope (`None`) or a called action's
     pub callee: Option<&'o CalleeFn<'o>>,
+    /// AC-1k: whether a fn named in the run's scope reads the source, through the fns it calls
+    pub reaches: Option<&'o dyn Fn(&str, &str) -> bool>,
 }
 
 /// AC-1h: whether an action's change can outlast its call — its body (not a closure's) awaits, re-asks, or declares `affects`.
@@ -258,6 +260,7 @@ struct Walker<'o> {
     answered: Option<&'o dyn Fn(&str) -> bool>,
     stateful: Option<&'o dyn Fn(&str) -> bool>,
     is_action: Option<&'o dyn Fn(&str) -> bool>,
+    reaches: Option<&'o dyn Fn(&str, &str) -> bool>,
     /// AC-1h: plain writes computed from their own source in this change, and the action a plain run's stretch calls
     next: Vec<String>,
     joins: Option<String>,
@@ -654,6 +657,18 @@ impl<'o> Walker<'o> {
                                 }
                             }
                         }
+                        if via.is_none() && !target.is_ctx() {
+                            // a fn the key calls reads the source: its read is a snapshot, not found at the write (W-7 moves only the key's own reads)
+                            if let Some(reaches) = self.reaches {
+                                let mut ns = IndexSet::new();
+                                for p in &target.path {
+                                    if let PathSeg::Expr(p) = p {
+                                        crate::check::free_names(p, &HashSet::new(), &mut ns);
+                                    }
+                                }
+                                via = ns.iter().find(|n| !sh.contains(*n) && reaches(n, &target.name)).map(|f| format!("{f}(…)"));
+                            }
+                        }
                         if via.is_some() {
                             self.report_via(Code::StaleIndex, k.clone(), via);
                         }
@@ -737,7 +752,7 @@ impl<'o> Walker<'o> {
 /// its awaits (AC-1); a plain run's change ends at each `await`. `inferred`: an action by AC-1b, the only kind HELD_WRITE
 /// applies to. `bound`: the run's parameters. Each finding once per name, in source order.
 pub fn run_findings(stmts: &[Stmt], action: bool, bound: &[String], inferred: bool, opts: &RunOpts) -> Vec<Finding> {
-    let mut w = Walker { out: vec![], said: HashSet::new(), action, inferred, answered: opts.answered, stateful: opts.stateful, is_action: opts.is_action, next: vec![], joins: None, local_actions: HashSet::new(), seen: HashSet::new(), callee: opts.callee, entry: None, in_call: None, cscope: None, visiting: vec![], next_call: HashMap::new(), callee_awaited: false };
+    let mut w = Walker { out: vec![], said: HashSet::new(), action, inferred, answered: opts.answered, stateful: opts.stateful, is_action: opts.is_action, reaches: opts.reaches, next: vec![], joins: None, local_actions: HashSet::new(), seen: HashSet::new(), callee: opts.callee, entry: None, in_call: None, cscope: None, visiting: vec![], next_call: HashMap::new(), callee_awaited: false };
     let sh: IndexSet<String> = bound.iter().cloned().collect();
     let mut taint: IndexMap<String, Vec<Dep>> = IndexMap::new();
     for (i, p) in bound.iter().enumerate() {
