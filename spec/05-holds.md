@@ -242,7 +242,12 @@ which showed `A 0` where Solid shows `A 1` — S-hold-3.)
   the hold ending without a commit reverts it. Two actions' guesses at one
   slot (the same key, or the whole value) are a second proposal for it, as
   two writes are (H-2): their holds are one, and neither action's writes
-  reveal until both have returned (S-action-4; #33). A path guess's hold is its own action's
+  reveal until both have returned (S-action-4; #33). A guess that changes
+  nothing is no guess, as in Solid (taken by default 2026-12-28, S-guess-noop):
+  on a list or record, no key differs from what shows; on a plain value, it
+  equals the truth and no other guess on the source is live. It shows
+  nothing and joins no hold, so `guess err := ""` while `err` is already
+  `""` leaves two saves apart. A path guess's hold is its own action's
   (per key), except that a keyed source with a question is a projection of
   its answer: while an action's re-ask of it is in flight, every reader of
   it waits for that action, a declined guess's revert included (ruled
