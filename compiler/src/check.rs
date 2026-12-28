@@ -2548,6 +2548,41 @@ impl<'a> Checker<'a> {
             );
         }
     }
+    /// AC-1k: whether a value fn reads the symbol `t`, through the fns it calls.
+    fn reaches_sym(&self, f: SId, t: SId, seen: &mut HashSet<SId>) -> bool {
+        if seen.contains(&f) {
+            return false;
+        }
+        let (Some(d), Some(denv)) = (self.syms[f].fn_decl, self.syms[f].decl_env) else { return false };
+        seen.insert(f);
+        let Decl::Fn { params, decls, tail, .. } = d else { return false };
+        let mut bound: HashSet<String> = params.iter().map(|p| p.name.clone()).collect();
+        for x in decls {
+            if let Some(n) = x.name() {
+                bound.insert(n.to_string());
+            }
+        }
+        let mut names = IndexSet::new();
+        for x in decls {
+            match x {
+                Decl::Eq { e, .. } => free_names(e, &bound, &mut names),
+                Decl::Source { init, .. } => free_names(init, &bound, &mut names),
+                _ => {}
+            }
+        }
+        free_names(tail, &bound, &mut names);
+        for n0 in names {
+            let n = strip_pre(&n0);
+            let Some(s) = self.lookup(denv, n) else { continue };
+            if s == t {
+                return true;
+            }
+            if self.syms[s].kind == SymKind::Fn && self.reaches_sym(s, t, seen) {
+                return true;
+            }
+        }
+        false
+    }
     /// SF-3: the reactive state a value fn reads, through the fns it calls; `None` if none.
     fn reach(&self, f: SId, seen: &mut HashSet<SId>) -> Option<String> {
         if seen.contains(&f) {
@@ -2907,7 +2942,14 @@ impl<'a> Checker<'a> {
                 _ => None,
             }
         };
-        let found = run_findings(stmts, action, bound, inferred, &RunOpts { ptypes, answered: if answers_in.is_some() { Some(&answered) } else { None }, stateful: if answers_in.is_some() { Some(&stateful) } else { None }, is_action: if actions_in.is_some() { Some(&is_action) } else { None }, callee: if callees_in.is_some() { Some(&callee) } else { None } });
+        let reaches = |f: &str, source: &str| -> bool {
+            let Some(env) = callees_in else { return false };
+            match (self.lookup(env, f), self.lookup(env, source)) {
+                (Some(f), Some(t)) if self.syms[f].kind == SymKind::Fn => self.reaches_sym(f, t, &mut HashSet::new()),
+                _ => false,
+            }
+        };
+        let found = run_findings(stmts, action, bound, inferred, &RunOpts { ptypes, answered: if answers_in.is_some() { Some(&answered) } else { None }, stateful: if answers_in.is_some() { Some(&stateful) } else { None }, is_action: if actions_in.is_some() { Some(&is_action) } else { None }, callee: if callees_in.is_some() { Some(&callee) } else { None }, reaches: if callees_in.is_some() { Some(&reaches) } else { None } });
         for f in found {
             let n = &f.name;
             match f.code {
@@ -2933,6 +2975,10 @@ impl<'a> Checker<'a> {
                         None => "an action holds its writes".into(),
                     };
                     self.err("STALE_NEXT_READ", "AC-1h", format!("{n} := … is computed from {n}, and it is held: {held} until the change settles (AC-1). Until then the next run reads the committed {n}, not this write, and computes the same value again (a counter mints one id twice). For the next run to build on the held value while the screen waits, read it with `latest {n}` (R-9), or write functionally (`{n} := v => …`, W-6) when this run doesn't need the value; for the write to show now, give it its own instant, `onFlush(() => {{ {n} := … }})` (EF-8)"))
+                }
+                Code::StaleIndex => {
+                    let v = f.via.clone().unwrap_or_default();
+                    self.err("STALE_INDEX", "AC-1k", format!("a write into {n} after an `await` finds its row by {v}, which reads {n} as this run read it: another change may hold a move of {n} by now, and the write lands on the held order, so it can hit another row — look the row up inside the brackets, where a read of {n} is taken at the write (`{n}…[indexOf({n}…, r => r.id == id)]`, W-7), or write functionally by id (`{n} := v => …`, W-6)"))
                 }
                 Code::StaleWriteBack => self.err("STALE_WRITE_BACK", "AC-1e", format!("{n} := … after an `await` is computed from {n} as it was read before that `await`: whatever changed {n} in between (another action, a reload) is overwritten — write functionally (`{n} := v => …`, W-6), which applies to {n} as it stands at the write, or guess it (`guess`, AC-3) and let the answer replace the guess")),
             }

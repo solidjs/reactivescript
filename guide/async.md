@@ -224,7 +224,10 @@ export action rename(id: number, title: string, i: number) {    // i: the row's 
 - **After the `await`, take only what is the server's.** A plain write into an answer after the server answered
   takes its answer and the answer's own value at the write (`x := rs => …`, rows found by id), never a row the handler
   saw or one read from another source: by then it may have changed, or be held with this write. Pass actions plain
-  values (ids, titles, indexes), not rows. The compiler flags the rest (`STALE_CAPTURE`, AC-1g).
+  values (ids, titles, indexes), not rows. The compiler flags the rest (`STALE_CAPTURE`, AC-1g). A write by path
+  after the `await` looks its row up inside the brackets, `xs[indexOf(xs, r => r.id == id)].f := v`: a read of `xs`
+  there is taken at the write (W-7), so a move another action holds can't send it to another row. An index found
+  earlier is `STALE_INDEX` (AC-1k).
 - **A failure is the client's, not a guess.** A guess reverts when its action ends; a failure must outlast it, so it
   is a plain source, and a successful retry removes it.
 - **Generate ids on the client** in the handler, before calling the action, so a declined add can be shown again
@@ -311,6 +314,20 @@ Read the value the next run builds on with `latest`, which sees a write still wa
 `let n = latest seq + 1; seq := n; add(n)`. If the run doesn't need the value, a functional write does the same
 (`seq := v => v + 1`). If the write should show now instead (a reset), give it its own instant with `onFlush`. The
 compiler flags the plain read (`STALE_NEXT_READ`).
+
+### When several updates can arrive together
+
+Two callbacks can run before either write commits. If each reads `items` and replaces the list, the second
+can erase the first edit even when they change different rows. Use the functional write's parameter for the
+list you transform (W-6).
+
+```rx
+action rename(id: number, title: string) {
+  items := xs => xs.map(x => x.id === id ? { ...x, title } : x)
+}
+```
+
+If the server sends a complete replacement, `items := answer` is enough.
 
 ## 6. Effects: acting on a value as it changes
 

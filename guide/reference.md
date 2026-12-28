@@ -52,6 +52,8 @@ Expr      ::= TypeScript's, without assignment, `this`, `function`, `new` on rea
   is an action too (AC-1b).
 - An action with no `await` (`select(id) { selected := id }`) is an ordinary instant.
 - A call passes one argument per parameter (AC-1f, `ARGUMENT_COUNT`).
+- Assign a known replacement directly (`title := newTitle`). To transform a value, prefer a functional write
+  (`items := xs => [...xs, item]`). Use the parameter for the current value so updates in one instant compose (W-4, W-6).
 - `push`, `splice`, `sort` and the other in-place array methods are refused on a source's, an equation's, props' or a
   context's value. A functional write's parameter is a draft you may change in a block: `xs := v => { v.push(x) }`
   writes the changed draft; `xs := v => v.push(x)` would write push's result and is refused. In an equation compute a

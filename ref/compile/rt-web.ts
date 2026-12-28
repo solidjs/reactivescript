@@ -36,7 +36,7 @@ const sameInput = (a: unknown, b: unknown): boolean => {
 };
 export { flush };
 export type Acc = () => unknown;
-export type Writer = { set: (v: unknown) => void; path: (keys: (string | number)[], v: unknown) => void; guess: (v: unknown, keys?: (string | number)[]) => void };
+export type Writer = { set: (v: unknown) => void; path: (keys: unknown[], v: unknown) => void; guess: (v: unknown, keys?: unknown[]) => void };
 export type Entry = { get?: Acc; w?: Writer; value?: unknown };
 
 // ---------------------------------------------------------------- values
@@ -167,7 +167,7 @@ export function createApp(opts: { root: any; api?: Record<string, (...a: any[]) 
     reg(name: string, e: Entry) { let l = registry.get(name); if (!l) registry.set(name, (l = [])); l.push(e); const h = hoistedBy.get(name); if (h && e.get) { hoistedOf.set(e.get, h); hoistedBy.delete(name); } },
     lookup(name: string): Entry { const l = registry.get(name); if (!l?.length) throw new Error(`unbound ${name}`); for (let i = l.length - 1; i >= 0; i--) if (l[i].w) return l[i]; return l[l.length - 1]; },
     dget(name: string, live = false) { const e = app.lookup(name); return e.get ? (live ? e.get() : app.snapshot(e.get)) : e.value; },   // live: inside a probe (R-12), the read itself
-    dset(name: string, keys: (string | number)[], v: unknown, guess = false) { const w = app.lookup(name).w; if (!w) throw new Error(`W-1: write to non-source ${name}`); if (guess) w.guess(v, keys); else if (keys.length) w.path(keys, v); else w.set(v); },
+    dset(name: string, keys: unknown[], v: unknown, guess = false) { const w = app.lookup(name).w; if (!w) throw new Error(`W-1: write to non-source ${name}`); if (guess) w.guess(v, keys); else if (keys.length) w.path(keys, v); else w.set(v); },
 
     // ---- declarations ----
     /** `source x := e`: atomic → a signal; structured → a store behind a signal slot, so the root can be replaced (ST-1, ST-2a). */
@@ -371,10 +371,12 @@ export type App = ReturnType<typeof createApp>;
 
 /** A path write `x.a.b := v` as a store setter's mutation. A function is applied to the path's value as Solid's setter
  *  form: it may change the draft in place, and returns the new value or nothing (W-6). */
-const pathWrite = (setStore: (f: (d: any) => unknown) => void) => (keys: (string | number)[], v: unknown) => setStore((d: any) => { let o = d; for (const k of keys.slice(0, -1)) o = o[k]; const last = keys[keys.length - 1]; if (typeof v !== "function") o[last] = v; else { const r = (v as (x: unknown) => unknown)(o[last]); if (r !== undefined) o[last] = r; } });   // W-6: a function is applied to the path's value
+/** W-7: a key lowered as a function of the draft (it reads the written source) is found on the draft, at the write. */
+const atWrite = (keys: unknown[], d: unknown): (string | number)[] => keys.map(k => typeof k === "function" ? k(d) : k) as (string | number)[];
+const pathWrite = (setStore: (f: (d: any) => unknown) => void) => (keys0: unknown[], v: unknown) => setStore((d: any) => { const keys = atWrite(keys0, d); let o = d; for (const k of keys.slice(0, -1)) o = o[k]; const last = keys[keys.length - 1]; if (typeof v !== "function") o[last] = v; else { const r = (v as (x: unknown) => unknown)(o[last]); if (r !== undefined) o[last] = r; } });   // W-6: a function is applied to the path's value
 /** A guess through an optimistic store's setter: per key, or whole — a whole guess is the setter's return, which Solid
  *  diffs shallowly against the view as guesses. */
-const guessInto = (setStore: (f: (d: any) => unknown) => void) => (v: unknown, keys: (string | number)[] = []) => setStore((d: any) => { if (keys.length === 0) return typeof v === "function" ? (v as (x: unknown) => unknown)(d) : v; let o = d; for (const k of keys.slice(0, -1)) o = o[k]; const last = keys[keys.length - 1]; if (typeof v !== "function") o[last] = v; else { const r = (v as (x: unknown) => unknown)(o[last]); if (r !== undefined) o[last] = r; } });
+const guessInto = (setStore: (f: (d: any) => unknown) => void) => (v: unknown, keys0: unknown[] = []) => setStore((d: any) => { const keys = atWrite(keys0, d); if (keys.length === 0) return typeof v === "function" ? (v as (x: unknown) => unknown)(d) : v; let o = d; for (const k of keys.slice(0, -1)) o = o[k]; const last = keys[keys.length - 1]; if (typeof v !== "function") o[last] = v; else { const r = (v as (x: unknown) => unknown)(o[last]); if (r !== undefined) o[last] = r; } });
 
 /** ST-5: a setter on a boxed store (`{ v }`) as a setter on its answer: a function's draft is `d.v`, and what it returns replaces it. */
 const inBox = (setStore: (f: (d: any) => unknown) => void) => (f: (d: any) => unknown) => setStore((d: any) => { const r = f(d.v); if (r !== undefined) d.v = r; });

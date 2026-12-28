@@ -1759,7 +1759,18 @@ impl<'p> Gen<'p> {
                     for p in &target.path {
                         keys.push(match p {
                             PathSeg::Name(n) => str(n.clone()),
-                            PathSeg::Expr(x) => self.expr(x, env, &sub)?,
+                            PathSeg::Expr(x) => {
+                                // W-7: a key that reads the written source is found at the write, on the setter's draft
+                                let mut ns = IndexSet::new();
+                                crate::check::free_names(x, &HashSet::new(), &mut ns);
+                                if !target.is_ctx() && ns.contains(&target.name) {
+                                    let inner = self.new_env(Some(env));
+                                    self.set(inner, &target.name, val("__d"));
+                                    E::Arrow { params: vec![P::Id("__d".into())], body: Body::Expr(Box::new(self.expr(x, inner, &sub)?)), is_async: false }
+                                } else {
+                                    self.expr(x, env, &sub)?
+                                }
+                            }
                         });
                     }
                     let has_path = !keys.is_empty();
