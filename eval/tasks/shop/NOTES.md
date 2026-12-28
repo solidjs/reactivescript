@@ -64,3 +64,12 @@ arm's reference must be idiomatic and grade 0 before any run.
   without `updating` equals the server's amount for the lines on screen; `place-order` never enabled while something
   is `updating`; at rest everything matches the server. A re-ask of `fetchCart()` after any change is answered like
   the server, as board v2's tests do.
+
+## Does the task separate? (2026-12-28)
+
+`mutants/shop/react-cache-optimistic.cart.ts` is the React reference with its cart changes written the way TanStack
+Query's docs show optimistic updates "via the cache" (`onMutate` writes the guess into the query, snapshots the
+previous cart, `onError` restores the snapshot, `onSuccess` writes the answer). It passes all 22 visible tests and fails
+12 of 40 hidden ones: every overlap of two changes (an answer erases the other change's guess, a rollback restores a
+snapshot that predates an accepted change), add at stock, and reorder beside a change. The React reference uses
+TanStack's other documented pattern ("via the UI": pending mutations' variables laid over the query) and grades 0.

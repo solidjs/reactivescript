@@ -66,8 +66,9 @@ follow at once.
 
 - If the server declines a change, what it changed goes back, and `change-error`, on whichever page is open, shows
   `change error: <message>`.
-- Once a later change is accepted, an earlier change's error is gone. If the later change is declined, its error shows
-  instead. Until the later change is answered, the old error may stay or go.
+- A declined change's error shows from the decline on. Once a change made after that decline is accepted, the error is
+  gone; if that change is declined, its error shows instead. Until that change is answered, the old error may stay or
+  go.
 - While the cart has not loaded, nothing can change it: every button that would is disabled.
 
 ### The shop page
@@ -102,16 +103,16 @@ follow at once.
    - Declined: `promo-error` shows `promo error: <message>`, and the input keeps the code.
    - `remove-promo` takes the promo away straight away (`promo` reads `no promo`, and the totals are `updating`) and
      calls `removePromo()`. Declined: the promo comes back and `promo-error` shows `promo error: <message>`.
-   - With no promo applied and none being applied, `promo` reads `no promo`. Once a later promo call is accepted,
-     an earlier promo error is gone; until it is answered, the old error may stay or go.
+   - With no promo applied and none being applied, `promo` reads `no promo`. A promo error goes away as a change's
+     error does, with a later `apply` or `remove-promo`.
 5. **Placing the order.** A button `place-order`. It is enabled only while the cart has lines, every amount shown is
    known (nothing `updating`) and no order is being placed. Clicking it calls `placeOrder()`. Until it is answered,
    `order-status` reads `placing order…` and nothing can change the cart (every button that would is disabled, on every
    page).
    - Accepted: the cart is empty (`cart (0)`, `your cart is empty`), and `order-status` reads
      `order #<id> placed · $<total>`.
-   - Declined: the cart stays as it was, and `order-error` shows `order error: <message>`. It is gone once a later order
-     is accepted.
+   - Declined: the cart stays as it was, and `order-error` shows `order error: <message>`. It goes away as a change's
+     error does, with a later order.
 
 ### The orders page
 
@@ -130,5 +131,5 @@ follow at once.
 4. **Ordering again.** Once the selected order's lines are on screen, a button `reorder`. Clicking it adds those lines
    to the cart straight away (the badge counts them, and the cart page shows them) and calls `reorder(id)`. Declined:
    the cart goes back and the detail shows `reorder error: <message>`. Accepted: the cart is the server's answer.
-5. A later accepted cancel or reorder clears an earlier one's error, as for the cart's changes. Both errors are cleared
+5. A cancel or reorder error goes away as a change's error does, with a later cancel or reorder. Both errors are cleared
    when another order is selected: they never show beside another order.
