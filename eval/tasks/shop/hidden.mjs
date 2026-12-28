@@ -469,4 +469,21 @@ export default withServer([
     await app.rows("line", lineRows(CART));
     await totals(app, CART);
   } },
+  { name: "applying the code that is already applied reads applying", async run(app) {
+    await opened(app, cartOf([["apple", 2]], "SAVE10")); await cartPage(app);
+    await applyCode(app, "SAVE10"); await updating(app);
+    await app.see("promo", "applying SAVE10…");
+  } },
+  { name: "remove-promo out, then the same code applied again reads applying", async run(app) {
+    await opened(app, cartOf([["apple", 2]], "SAVE10")); await cartPage(app);
+    await app.click("remove-promo"); await app.see("promo", "no promo");
+    await applyCode(app, "SAVE10");
+    await app.see("promo", "applying SAVE10…");
+  } },
+  { name: "a code typed while another is applied survives its answer", async run(app) {
+    await opened(app); await cartPage(app);
+    await applyCode(app, "SAVE10"); await app.type("promo-input", "ONEOFF");
+    await app.land("applyPromo:SAVE10", cartOf([["apple", 2]], "SAVE10"));
+    await app.hasValue("promo-input", "ONEOFF");
+  } },
 ]);

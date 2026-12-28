@@ -19,7 +19,8 @@ export lines key sku = cartAns == null ? [] : cartAns.lines
 // the promo as shown: applying a code guesses it, a removal guesses it away. While a guessed code isn't the server's,
 // it is being applied.
 export promo = cartAns == null ? null : cartAns.promo
-export applying = cartAns != null && promo != null && promo != cartAns.promo
+// the code being applied: only ever a guess, so it ends with its action
+export source applying: string | null := null
 
 // The cart page's own state lives with the cart: that page shows only the cart.
 export source changeError: string := ""
@@ -36,15 +37,15 @@ export action typePromo(code: string) {
 
 // One product's quantity, worked out by the click from the cart as shown: `i` is its line's index (-1: not in the
 // cart yet), `qty` the quantity it asks for.
-export action change(sku: string, name: string, price: number, i: number, qty: number) {
+export action change(sku: string, name: string, price: number, qty: number) {
   affects cartAns
   try {
-    if (i < 0) {
+    if (!lines.some(l => l.sku == sku)) {
       guess lines := ls => [...ls, { sku: sku, name: name, price: price, qty: qty }]
     } else if (qty == 0) {
       guess lines := ls => ls.filter(l => l.sku != sku)
     } else {
-      guess lines[i].qty := qty
+      guess lines[lines.findIndex(l => l.sku == sku)].qty := qty
     }
     changeError := ""
     guess changeError := ""
@@ -59,11 +60,12 @@ export action apply(code: string) {
   affects cartAns
   try {
     guess promo := code
+    guess applying := code
     promoError := ""
     guess promoError := ""
     let c = await applyPromo(code)
     cartAns := c
-    promoInput := ""
+    promoInput := s => s == code ? "" : s
   } catch (e) {
     promoError := e.message
   }
@@ -73,6 +75,7 @@ export action unapply() {
   affects cartAns
   try {
     guess promo := null
+    guess applying := null
     promoError := ""
     guess promoError := ""
     let c = await removePromo()

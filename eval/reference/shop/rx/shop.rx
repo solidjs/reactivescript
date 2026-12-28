@@ -37,8 +37,7 @@ export component ShopPage() {
                   <button data-testid="add"
                     disabled={cartAns == null || placing || lines.some(l => l.sku == p.sku && l.qty >= p.stock)}
                     onClick={() => {
-                      let i = lines.findIndex(l => l.sku == p.sku)
-                      change(p.sku, p.name, p.price, i, (i < 0 ? 0 : lines[i].qty) + 1)
+                      change(p.sku, p.name, p.price, (lines.find(l => l.sku == p.sku)?.qty ?? 0) + 1)
                     }}>add</button>
                 }}
               </li>

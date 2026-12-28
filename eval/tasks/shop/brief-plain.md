@@ -66,9 +66,9 @@ follow at once.
 
 - If the server declines a change, what it changed goes back, and `change-error`, on whichever page is open, shows
   `change error: <message>`.
-- A declined change's error shows from the decline on. Once a change made after that decline is accepted, the error is
-  gone; if that change is declined, its error shows instead. Until that change is answered, the old error may stay or
-  go.
+- A declined change's error shows from the decline on. Once a quantity change (an add, `+`, `−` or `remove`) made after
+  that decline is accepted, the error is gone; if that change is declined, its error shows instead. Until that change
+  is answered, the old error may stay or go. Promo, order and reorder answers don't touch `change-error`.
 - While the cart has not loaded, nothing can change it: every button that would is disabled.
 
 ### The shop page
@@ -99,7 +99,8 @@ follow at once.
    previous amount with the word `updating` beside it.
 4. **Promo code.** A text input `promo-input` and a button `apply`. Clicking `apply` while `promo-input` holds a code
    calls `applyPromo(code)`. Until it is answered, `promo` reads `applying <code>…` and the totals are `updating`.
-   - Accepted: `promo` reads `promo <code>` with a button `remove-promo` next to it, and the input empties.
+   - Accepted: `promo` reads `promo <code>` with a button `remove-promo` next to it, and the input empties, unless a
+     different code has been typed into it meanwhile: that newer code stays.
    - Declined: `promo-error` shows `promo error: <message>`, and the input keeps the code.
    - `remove-promo` takes the promo away straight away (`promo` reads `no promo`, and the totals are `updating`) and
      calls `removePromo()`. Declined: the promo comes back and `promo-error` shows `promo error: <message>`.
