@@ -236,6 +236,25 @@ Function application `f(e…)` covers both language functions and FFI imports;
   action around the write (#113). (Found by S-region-7: two fields registering with their
   form in the same instant each read σ and the second value write erased
   the first.)
+- **W-7 (A key is found at the write).** [ruled 2026-12-28, Ryan] In a
+  path write `x.p[k]… := e` (or a guess, `guess x.p[k]… := e`), a key
+  expression that reads `x`, the source written, reads it as the write
+  finds it: the value the write lands on, not the run's snapshot (W-4).
+  `issues.list[indexOf(issues.list, i => i.id == id)].who := owner`
+  writes the row with that id even when another change holds a move of
+  the list: the run's reads see the committed order, the write lands on
+  the held one (H-10), and a key found on the snapshot would name
+  another row there. Reads of `x` elsewhere in the statement, and of any
+  other source in the key, stay snapshots, and so does a read of `x`
+  inside a `fn` the key calls (a `fn` reads its own scope's names, which
+  a write cannot rebind): that key is `STALE_INDEX` after an `await` (06
+  AC-1k); pass the list in, `at(x.list, id)`, to keep the read in the key. Solid: the key is looked up
+  on the setter's draft, `setIssues(d => { d.list[d.list.findIndex(…)]
+  .who = owner })`; nothing runs that Solid does not (the key is lowered
+  as a function of the draft). An index found earlier and kept in a
+  local is not moved: after an `await` it is `STALE_INDEX` (06 AC-1k).
+  Found by Dev Agrawal's Clots tracker: Take on #1, Move to top on #3
+  before the reply, and the reply set the owner of #3 (S-store-19).
 
 ### IO — Effectful functions
 
@@ -299,9 +318,14 @@ Function application `f(e…)` covers both language functions and FFI imports;
 - **EF-2 (When).** `B` runs in an instant iff at least one `eᵢ`'s value
   differs from the value `B` last received for it, or it is the instant in
   which the effect was declared. A value that was pending and lands equal to
-  the last received value is not a change (ruled 2026-10-23 with the oracle:
-  Solid's effect compares values; E-8's "absent counts as changed" governs
-  readers, not applies). It runs after every equation the instant reaches
+  the last received value is not a change (ruled 2026-10-23; E-8's "absent
+  counts as changed" governs readers, not applies). An input that re-runs to
+  an equal value (`n > 0` as `n` goes from 1 to 2) does not run `B` and does
+  not run its cleanup (EF-5). A store input is compared by its contents, so
+  a path write that changes it is a change. Solid's `createEffect` compares
+  nothing and runs the last cleanup before each callback, so the comparison
+  is a `createMemo` over the inputs, whose `equals` compares them by value,
+  feeding the effect (#161; S-effect-equal-1). It runs after every equation the instant reaches
   has settled (§4). An `eᵢ` that derives from a guess or a lane value
   (H-7, H-11) fires with the lane's reveal — now, not at the hold's commit —
   and again when the guess reverts (S-ai-feed instant 4; both runners).
@@ -310,7 +334,8 @@ Function application `f(e…)` covers both language functions and FFI imports;
   not run `B`: the failure is shown by the region that reads it (R-f-5), and an
   apply has nothing to show it with. The next instant in which every `eᵢ` has a
   value runs `B`, even if the values equal the last ones it received. Lowered as
-  Solid's `createEffect` with an `error` arm that only forgets the last value.
+  an `error` arm on Solid's `createEffect` that marks the inputs failed, so the
+  inputs' memo (EF-2) lets the next value through even when it is equal.
 - **EF-3 (Once, completely).** `B` runs at most once per instant and is never
   interrupted by that instant's settling; its writes begin a new instant.
 - **EF-4 (No inputs).** `effect () B` runs once, in the instant the effect is

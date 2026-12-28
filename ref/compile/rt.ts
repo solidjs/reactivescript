@@ -9,7 +9,7 @@ import { holds, reportLine } from "./holds.ts";
 import { getObserver } from "@solidjs/signals";
 import { Show, For, Loading, Errored, dynamicComponent } from "solid-js";
 import {
-  createSignal, createMemo, createEffect, createRenderEffect, createRoot, createOptimistic, createOptimisticStore, createStore, createProjection, createDeferred,
+  createSignal, createMemo, createEffect, createRenderEffect, createRoot, createOptimistic, createOptimisticStore, createStore, reconcile, createProjection, createDeferred,
   flush, untrack, latest, isPending, action, refresh, affects, until, onSettled, onFlush, NotReadyError, createContext, getContext, setContext, getOwner, runWithOwner, $PROXY, $RECORD, createErrorBoundary, omit,
 } from "@solidjs/signals";
 
@@ -35,7 +35,7 @@ const sameInput = (a: unknown, b: unknown): boolean => {
 };
 export { flush };
 export type Acc = () => unknown;
-export type Writer = { set: (v: unknown) => void; path: (keys: (string | number)[], v: unknown) => void; guess: (v: unknown, keys?: (string | number)[]) => void };
+export type Writer = { set: (v: unknown) => void; path: (keys: unknown[], v: unknown) => void; guess: (v: unknown, keys?: unknown[]) => void };
 export type Entry = { get?: Acc; w?: Writer; value?: unknown };
 
 // ---------------------------------------------------------------- values
@@ -129,6 +129,8 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
   const registry = new Map<string, Entry[]>();
   const contexts = new Map<string, ReturnType<typeof createContext<Entry | undefined>>>();
   const storeAccs = new WeakSet<object>();
+  const innerOf = new WeakMap<object, () => unknown>();            // AC-5: a `:=` record or list source's accessor (a signal holding a store) -> that store: `affects` pends its fields too
+  const rootOf = new WeakMap<object, () => unknown>();             // ST-5: a boxed question store's accessor (`store.v`) -> its store, which `refresh`/`affects` take
   const modules = new Map<unknown, Record<string, unknown>>();
   // An equation's hoisted awaits, re-asked with it by `refresh`. They are emitted just before the equation and claimed
   // by its accessor when it registers, so a refresh reaches only its own instance's (never a disposed mount's).
@@ -177,7 +179,7 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
     reg(name: string, e: Entry) { let l = registry.get(name); if (!l) registry.set(name, (l = [])); l.push(e); const h = hoistedBy.get(name); if (h && e.get) { hoistedOf.set(e.get, h); hoistedBy.delete(name); } },
     lookup(name: string): Entry { const l = registry.get(name); if (!l?.length) throw new Error(`unbound ${name}`); for (let i = l.length - 1; i >= 0; i--) if (l[i].w) return l[i]; return l[l.length - 1]; },
     dget(name: string, live = false) { const e = app.lookup(name); return e.get ? (live ? e.get() : app.snapshot(e.get)) : e.value; },   // live: inside a probe (R-12), the read itself
-    dset(name: string, keys: (string | number)[], v: unknown, guess = false) { const w = app.lookup(name).w; if (!w) throw new Error(`W-1: write to non-source ${name}`); if (guess) w.guess(v, keys); else if (keys.length) w.path(keys, v); else w.set(v); },
+    dset(name: string, keys: unknown[], v: unknown, guess = false) { const w = app.lookup(name).w; if (!w) throw new Error(`W-1: write to non-source ${name}`); if (guess) w.guess(v, keys); else if (keys.length) w.path(keys, v); else w.set(v); },
 
     // ---- declarations ----
     /** `source x := e`: atomic → a signal; structured → a store behind a signal slot, so the root can be replaced (ST-1, ST-2a). */
@@ -197,6 +199,7 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
           const acc = () => view; storeAccs.add(acc);
           return [acc, { ...w, guess: guessInto(setView) }];
         }
+        innerOf.set(get, () => store);
         return [get, w];
       }
       const [get, set] = createSignal(init);
@@ -207,23 +210,25 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
       return [get, { set: set as (v: unknown) => void, path: () => { throw new Error("a path write to an atomic source"); }, guess: () => { throw new Error("a guess on a := source that the compiler did not mark as guessed"); } }];
     },
     /** `source x = e` (ST-5): createSignal(fn); with a guess written to it, a createOptimistic layer over that truth (AC-3);
-     *  written or probed by path, createStore(fn, {}) whose derive writes its draft. */
+     *  written or probed by path, createStore(fn, { v: undefined }) whose derive lands the answer in `v`. */
     question(name: string, compute: (prev: unknown) => unknown, opts: { loadingValue?: unknown } | undefined, mode: { optimistic: boolean; structured: boolean; derived?: boolean; record?: boolean; plain?: boolean }, key?: string): [Acc, Writer] {
       const fn = named(name, compute);
-      const derive = (draft: any) => { const r = fn(draft); if (r instanceof Flight || r instanceof Promise) return (async () => landDraft(draft, r instanceof Flight ? await r.first : await r, key))(); return landDraft(draft, r, key); };
-      const seed = () => key && !mode.record ? [] : {};
+      // ST-5: a structured question's store holds its answer one level down, `{ v }`: Solid fixes a store's root as a list or a
+      // record when it is made, before the answer lands, and `v` can be either (or null). Path writes and guesses go to `d.v[…]`.
+      const derive = (draft: any) => { const r = fn(draft.v); if (r instanceof Flight || r instanceof Promise) return (async () => landBox(draft, r instanceof Flight ? await r.first : await r, key))(); return landBox(draft, r, key); };
+      const seed = () => ({ v: undefined });
       if (mode.optimistic && mode.structured && mode.plain && !mode.derived) {   // AC-3 with plain writes too: createOptimisticStore(() => truth) over createStore(fn) — writes go to the truth, guesses to the layer
         const [truth, setTruth] = (createStore as any)(derive, seed(), key ? { key } : undefined);
         const tacc = () => truth; storeAccs.add(tacc);
         const [view, setView] = (createOptimisticStore as any)(() => truth, seed(), key ? { key } : undefined);
-        const get = () => view; storeAccs.add(get); truthOf.set(get, tacc);   // AC-4: `refresh x` re-asks the truth
-        return [get, { set: v => setTruth((d: any) => typeof v === "function" ? (v as (x: unknown) => unknown)(d) : v), path: pathWrite(setTruth), guess: guessInto(setView) }];
+        const get = () => view.v; rootOf.set(get, () => view); truthOf.set(get, tacc);   // AC-4: `refresh x` re-asks the truth
+        return [get, { set: writeBox(setTruth, key), path: pathWrite(inBox(setTruth)), guess: guessInto(inBox(setView)) }];
       }
       if (mode.optimistic && mode.structured) {                        // AC-3 path targets: createOptimisticStore(fn, seed) — the derive writes its draft; the setter guesses per key
         const [store, setStore] = (createOptimisticStore as any)(derive, seed(), key ? { key } : undefined);
-        const get = () => store; storeAccs.add(get);
+        const get = () => store.v; rootOf.set(get, () => store);
         const plain = () => { throw new Error("a plain write to an equation"); };
-        return [get, { set: plain, path: plain, guess: guessInto(setStore) }];
+        return [get, { set: plain, path: plain, guess: guessInto(inBox(setStore)) }];
       }
       if (mode.optimistic && mode.derived) {                             // AC-3 over an equation: createOptimistic(fn), whose setter only guesses
         const plain = () => { throw new Error("a plain write to an equation"); };
@@ -237,9 +242,9 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
         return [get, { set: setTruth as any, path: () => { throw new Error("optimistic path writes are not lowered yet"); }, guess: setGuess as any }];
       }
       if (mode.structured) {
-        const [store, setStore] = (createStore as any)(async (draft: Record<string, unknown>) => { const r = fn(draft); const v = r instanceof Flight ? await r.first : await r; if (v && typeof v === "object") { for (const k of Object.keys(draft)) if (!(k in (v as object))) delete draft[k]; Object.assign(draft, v); } }, {});
-        const get = () => store; storeAccs.add(get);
-        return [get, { set: () => { throw new Error("a root write to a derived store is not lowered yet"); }, path: pathWrite(setStore), guess: () => { throw new Error("optimistic over a structured question source is not lowered yet"); } }];
+        const [store, setStore] = (createStore as any)(derive, seed(), key ? { key } : undefined);
+        const get = () => store.v; rootOf.set(get, () => store);
+        return [get, { set: writeBox(setStore, key), path: pathWrite(inBox(setStore)), guess: () => { throw new Error("optimistic over a structured question source is not lowered yet"); } }];
       }
       const [get, set] = createSignal(fn as any, opts as any);
       return [get, { set: set as any, path: () => { throw new Error("a path write to an atomic source"); }, guess: () => { throw new Error("GUESS_NO_QUESTION"); } }];
@@ -256,8 +261,9 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
     /** `effect (…) { … }`: compute, then apply; fires on a differing value (EF-2); an input that failed doesn't fire it (EF-2a: the failure shows where it's read), and the next answer does; a store enters whole, as a snapshot. */
     effect(n: number, inputs: () => unknown[], apply: (p: unknown[]) => unknown) {
       const run = (vals: unknown[]) => { const r = apply(vals); return typeof r === "function" ? (r as () => void) : undefined; };
-      let last: unknown[] | null = null;
-      createEffect((() => inputs().map(latestWhole)) as any, { effect: (vals: unknown[]) => { if (last && last.length === vals.length && vals.every((v, i) => sameInput(v, last![i]))) return; last = vals; return run(vals); }, error: () => { last = null; } } as any);
+      let failed = false;
+      const vals = createMemo((() => inputs().map(latestWhole)) as any, { equals: (a: unknown[], b: unknown[]) => !failed && a.length === b.length && a.every((v, i) => sameInput(v, b[i])) } as any) as () => unknown[];
+      createEffect(vals as any, { effect: (v: unknown[]) => { failed = false; return run(v); }, error: () => { failed = true; } } as any);
     },
     /** `action f(…) { … }` (AC-1): a generator; a statement-level `await` is a hold-safe yield. */
     action(gen: (...a: unknown[]) => Generator<unknown, unknown, unknown>) {
@@ -310,8 +316,8 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
     until: (p: () => unknown) => until(p),                                   // AC-6
     onSettled: (f: () => void) => onSettled(f),                             // EF-7
     onFlush: (f: () => void) => onFlush(f),                                 // EF-8
-    refresh(name: string, get: Acc) { const key = lastKey.get(name); if (key) flights.delete(key); for (const h of hoistedOf.get(get) ?? []) refresh(h as any); const t = truthOf.get(get) ?? caughtOf.get(get) ?? get; refresh((storeAccs.has(t) ? t() : t) as any); },
-    affects: (get0: Acc) => { const get = caughtOf.get(get0) ?? get0; affects((storeAccs.has(get) ? get() : get) as any); },   // a structured source's accessor wraps its store: Solid takes the store (#50), as `refresh` above
+    refresh(name: string, get: Acc) { const key = lastKey.get(name); if (key) flights.delete(key); for (const h of hoistedOf.get(get) ?? []) refresh(h as any); const t = truthOf.get(get) ?? caughtOf.get(get) ?? get; refresh((rootOf.get(t)?.() ?? (storeAccs.has(t) ? t() : t)) as any); },
+    affects: (get0: Acc) => { const get = caughtOf.get(get0) ?? get0; affects((rootOf.get(get)?.() ?? (storeAccs.has(get) ? get() : get)) as any); const inner = innerOf.get(get); if (inner) affects(inner() as any); },   // a structured source's accessor wraps its store: Solid takes the store (#50), as `refresh` above
     preOr: (v: unknown, init: () => unknown) => v === undefined ? init() : v,
 
     // ---- modules (09 MO-1): a dependency's factory runs once per app; its exports are shared by every importer ----
@@ -371,23 +377,42 @@ export type App = ReturnType<typeof createApp>;
 
 /** A path write `x.a.b := v` as a store setter's mutation. A function is applied to the path's value as Solid's setter
  *  form: it may change the draft in place, and returns the new value or nothing (W-6). */
-const pathWrite = (setStore: (f: (d: any) => unknown) => void) => (keys: (string | number)[], v: unknown) => setStore((d: any) => { let o = d; for (const k of keys.slice(0, -1)) o = o[k]; const last = keys[keys.length - 1]; if (typeof v !== "function") o[last] = v; else { const r = (v as (x: unknown) => unknown)(o[last]); if (r !== undefined) o[last] = r; } });   // W-6: a function is applied to the path's value
+/** W-7: a key lowered as a function of the draft (it reads the written source) is found on the draft, at the write. */
+const atWrite = (keys: unknown[], d: unknown): (string | number)[] => keys.map(k => typeof k === "function" ? k(d) : k) as (string | number)[];
+const pathWrite = (setStore: (f: (d: any) => unknown) => void) => (keys0: unknown[], v: unknown) => setStore((d: any) => { const keys = atWrite(keys0, d); let o = d; for (const k of keys.slice(0, -1)) o = o[k]; const last = keys[keys.length - 1]; if (typeof v !== "function") o[last] = v; else { const r = (v as (x: unknown) => unknown)(o[last]); if (r !== undefined) o[last] = r; } });   // W-6: a function is applied to the path's value
 /** A guess through an optimistic store's setter: per key, or whole — a whole guess is the setter's return, which Solid
  *  diffs shallowly against the view as guesses. */
-const guessInto = (setStore: (f: (d: any) => unknown) => void) => (v: unknown, keys: (string | number)[] = []) => setStore((d: any) => { if (keys.length === 0) return typeof v === "function" ? (v as (x: unknown) => unknown)(d) : v; let o = d; for (const k of keys.slice(0, -1)) o = o[k]; const last = keys[keys.length - 1]; if (typeof v !== "function") o[last] = v; else { const r = (v as (x: unknown) => unknown)(o[last]); if (r !== undefined) o[last] = r; } });
+const guessInto = (setStore: (f: (d: any) => unknown) => void) => (v: unknown, keys0: unknown[] = []) => setStore((d: any) => { const keys = atWrite(keys0, d); if (keys.length === 0) return typeof v === "function" ? (v as (x: unknown) => unknown)(d) : v; let o = d; for (const k of keys.slice(0, -1)) o = o[k]; const last = keys[keys.length - 1]; if (typeof v !== "function") o[last] = v; else { const r = (v as (x: unknown) => unknown)(o[last]); if (r !== undefined) o[last] = r; } });
 
-/** A keyed answer is returned from the derive, and Solid reconciles it by key at any depth (ST-4a): a row whose key is
- *  still there keeps its object and takes the new leaves, so an equal answer changes nothing (#51, #64). Any other
- *  answer is assigned to the draft. */
-function landDraft(draft: any, v: unknown, key: string | undefined): unknown {
-  if (key && v && typeof v === "object") return v;
-  assignDraft(draft, v);
+/** ST-5: a setter on a boxed store (`{ v }`) as a setter on its answer: a function's draft is `d.v`, and what it returns replaces it. */
+const inBox = (setStore: (f: (d: any) => unknown) => void) => (f: (d: any) => unknown) => setStore((d: any) => { const r = f(d.v); if (r !== undefined) d.v = r; });
+/** ST-5: an answer lands in a boxed store (`{ v }`). A keyed answer over a value of the same shape is returned as `{ v }`, and
+ *  Solid reconciles it by key at any depth (ST-4a): a row whose key is still there keeps its object and takes the new leaves,
+ *  so an equal answer changes nothing (#51, #64). Any other answer replaces `v`, so a list can follow null or a record. */
+function landBox(draft: any, v: unknown, key: string | undefined): unknown {
+  const cur = draft.v;
+  if (key && v && typeof v === "object" && cur && typeof cur === "object" && Array.isArray(cur) === Array.isArray(v)) return { v };
+  draft.v = v;
   return undefined;
 }
-/** A store draft becomes `v`: keys `v` lacks are removed, the rest assigned (an array's length follows). */
-function assignDraft(draft: any, v: unknown) {
-  if (!v || typeof v !== "object") return;
-  if (Array.isArray(draft) && Array.isArray(v)) { draft.length = v.length; v.forEach((x, i) => { draft[i] = x; }); return; }
-  for (const k of Object.keys(draft)) if (!(k in (v as object))) delete draft[k];
-  Object.assign(draft, v);
+
+/** ST-5a: two values that can land one inside the other: both lists, or both records. */
+const sameShape = (a: unknown, b: unknown): boolean => !!a && !!b && typeof a === "object" && typeof b === "object" && Array.isArray(a) === Array.isArray(b);
+/** An unkeyed value landed inside the one already there: slot by slot for a list (rows replaced, not matched), field by
+ *  field for a record; slots and fields it lacks are removed. */
+function landInto(cur: any, v: any): void {
+  if (Array.isArray(cur)) { for (let i = 0; i < v.length; i++) if (cur[i] !== v[i]) cur[i] = v[i]; if (cur.length !== v.length) cur.length = v.length; return; }
+  for (const k of Object.keys(cur)) if (!(k in v)) delete cur[k];
+  for (const k of Object.keys(v)) if (cur[k] !== v[k]) cur[k] = v[k];
 }
+/** ST-5a: a whole write `x := v` (or `x := f`) to a boxed source. A value of the same shape lands inside `v` — by key when
+ *  the source is keyed, slot by slot otherwise — and only a value of another shape replaces `v`. Solid 2.0.6 loops when
+ *  `v` is replaced under an optimistic layer that a `pending?` reads (fixed on Solid main by #5583); landing inside `v`
+ *  is also how Solid's own setter treats a returned list. A function may change its draft in place and return nothing. */
+const writeBox = (setStore: (f: (d: any) => unknown) => void, key: string | undefined) => (w: unknown) => setStore((d: any) => {
+  if (typeof w === "function") { const r = (w as (x: unknown) => unknown)(d.v); if (r === undefined) return; w = r; }
+  if (w === d.v) return;
+  if (!sameShape(d.v, w)) { d.v = w; return; }
+  if (key) { reconcile(w, key)(d.v); return; }
+  landInto(d.v, w);
+});

@@ -757,6 +757,7 @@ function parseMarkup(c: Cursor, closeTag: string | null): Markup[] {
     if (closeTag !== null && closeTag !== "}" && c.startsWith(`</${closeTag}>`)) { c.i += closeTag.length + 3; return out; }   // `""` is a fragment's close tag
     if (closeTag === "}" && c.startsWith("}")) { c.i++; return out; }
     const line = c.line;                                             // for diagnostics: the line a reader or an application is on
+    const start = c.i;                                               // a stray `}` reads as nothing: fail rather than loop
     if (c.startsWith("<")) { out.push({ ...parseElement(c), line }); continue; }
     if (c.startsWith("{")) {
       c.i++; c.ws();
@@ -772,12 +773,13 @@ function parseMarkup(c: Cursor, closeTag: string | null): Markup[] {
     if (c.peek() === "\n" || c.eof()) s = s.replace(/[ \t\r]+$/, "");
     if (!inElement) {
       // outside an element, bare text is not markup: a block is declarations, then markup
-      if (s.trim() === "") { if (c.peek() === "\n") c.i++; continue; }
+      if (s.trim() === "") { if (c.peek() === "\n") c.i++; if (c.i === start) c.fail("expected a declaration or markup"); continue; }
       if (s.includes(":=")) c.fail("W-2: write in reactive scope (no statement position)");
       c.fail("expected a declaration or markup");
     }
     if (broke && out.length && out[out.length - 1].k === "text") out.push({ k: "text", s: " " });   // text on two lines: one space between
     if (s) out.push({ k: "text", s });
+    if (c.i === start) c.fail("expected a declaration or markup");
   }
 }
 /** Control forms of a view: `if c { … } else if d { … } else { … }`, `for x in e { … }`, `loading … { … }`. Bare at block level, braced inside elements. */

@@ -93,19 +93,25 @@ component IssueList(props: { issues: Issue[] }) {
 Handlers, `action` bodies and `effect` apply blocks:
 
 ```rx
-<button onClick={() => { count := count + 1 }}>+</button>
+<button onClick={() => { count := n => n + 1 }}>+</button>
 
 effect (count) { log($0) }   // runs after `count` changes; `$0` is its value (async.md §6)
 ```
 
-- A write is `x := v`, `x.field := v`, `xs[i].done := v`, or functional `x := old => …` (applied to the slot as it
-  stands at the write).
+- **Replacing a value?** Assign it directly with `x := v`, `x.field := v` or `xs[i].done := v`.
+- **Transforming existing state?** Prefer a functional write like `count := n => n + 1` or
+  `items := xs => xs.filter(x => x.id !== id)`. The parameter includes earlier writes in the same instant (W-6).
+  An ordinary read still sees the committed value (W-4).
 - `let`/`const` (destructuring too: `let { a, b } = pair` takes snapshots), `if`, `try`/`catch`/`finally`, `return`, `throw` work as in TypeScript (no `for`/`while` loops:
   use array methods).
 - Browser and JS globals (`console`, `document`, `window`) are not in scope. `log(…)` prints; anything else from
   JS comes in through an import from a `.js` module.
 - Reading a source gives its value at the start of the run: after `x := v`, `x` still reads the old value. Keep the
   new value in a local (`let n = count + 1; count := n`).
+- A list or record `:=` source is a store, and passing it hands over the live store: `submit(selected)` that saves
+  `ids` sees every later `selected := …`. To record what was selected at that moment, pass a copy:
+  `submit([...selected])`. For a source loaded with `await`, what a saved reference sees after a refresh isn't
+  settled yet, so pass a copy there too when you need to keep what was there.
 - `await` is a statement: `await save(x)` or `let r = await load(x)`. A handler that writes and awaits is an action,
   with the rules in `async.md`.
 

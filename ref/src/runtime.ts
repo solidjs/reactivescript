@@ -7,7 +7,7 @@ import type { Decl, Expr, Markup, Program, Stmt } from "./ast.ts";
 type FnDecl = Extract<Decl, { k: "fn" }>; type CompDecl = Extract<Decl, { k: "component" }>; type ActionDecl = Extract<Decl, { k: "action" }>; type ServerDecl = Extract<Decl, { k: "server" }>;
 
 import { RuleError, CheckError } from "./errors.ts";
-import { checkModules, unwrapServer } from "./check.ts";
+import { checkModules, freeNames, unwrapServer } from "./check.ts";
 /** W-6: a functional write gets the slot as a draft, as Solid's store setter does: it may change it in place and return
  *  nothing, and the changed value is written; a value it returns is written instead. It runs on the slot's own objects
  *  (so `x != r` still finds a row), and σ is put back afterwards: what changed is copied out, what didn't keeps its
@@ -104,7 +104,8 @@ export class Node {
   question = false;                                    // ST-5: `source x = e` — an equation until written
   guess: unknown = undefined; hasGuess = false; guessBy: number | null = null; corrected = false; guessPaths: Path[] = [];
   shownGuess: unknown = undefined; guessShown = false; answerCorrected = false;   // D-22/D-34 (Solid decision 3, #4695): the guess as the screen last showed it; `latest x` keeps it after an answer corrects the graph, until the hold commits
-  guessEntries: { path: Path; by: number; value: unknown; spent?: boolean }[] = [];   // H-11: each guess with the hold it was made over ("" = the root); `guess` is the truth with the live ones applied in order; `spent`: a new answer corrected it (D-34) — it shows the truth now but still belongs to its action, so the action's re-ask still holds it (D-34) and its end still ends it   // guessPaths: the keys guessed ("" = the root; AC-3 path targets)   // AC-3 / H-11: a guess over the hold `guessBy`; corrected: the truth differed, display keeps what it showed
+  guessEntries: { path: Path; by: number; value: unknown; spent?: boolean; run?: object }[] = [];   // H-11: each guess with the hold it was made over ("" = the root); `guess` is the truth with the live ones applied in order; `spent`: a new answer corrected it (D-34) — it shows the truth now but still belongs to its action, so the action's re-ask still holds it (D-34) and its end still ends it   // guessPaths: the keys guessed ("" = the root; AC-3 path targets)   // AC-3 / H-11: a guess over the hold `guessBy`; corrected: the truth differed, display keeps what it showed
+  pendingProbe = false;                                // reads `pending? …`: a verdict, which a frozen guess does not freeze (D-34)
   quiet = false; refreshBy: number | null = null; refreshInAction = false;      // AC-4: a quiet re-ask; its landing belongs to the change that asked (D-31)
   affectedBy: number | null = null;                    // AC-5: declared pending until that change lands
   heldKeys = new Map<string, number>();                // ST-2c: held path writes, per key ("" = the root)
@@ -137,7 +138,10 @@ export class Region {
   }
 }
 type EffectRec = { computes: Node[]; body: Stmt[]; region: Region; ran: boolean; alive: boolean; cleanup?: () => void; last: unknown[]; erred?: boolean };
-type Write = { node: Node; path: (string | number)[]; value: unknown };
+/** W-7: a key that reads the written source is found at the write, on the source as the write finds it. */
+type Key = string | number | ((root: unknown) => string);
+const keysAt = (path: Key[], root: unknown): string[] => path.map(k => typeof k === "function" ? k(root) : String(k));
+type Write = { node: Node; path: Key[]; value: unknown };
 
 // view instances: structure has a committed and an in-flight version (H-2, H-8)
 type ViewInst = { region: Region; items: VItem[] };
@@ -189,10 +193,10 @@ export class Runtime {
   private suspended: Run[] = [];                        // runs waiting on a flight
   private started: Run[] = [];                          // runs started by the current imperative run, not yet assigned a change
   private currentRun: Run | null = null;
-  private pendingJoin: number[] = []; private pendingBodyEnds: number[] = [];
+  private pendingJoin: number[] = []; private pendingBodyEnds: { g: number; run: object }[] = [];
   private pendingFlush: (() => unknown)[] = [];                 // EF-8: onFlush callbacks; one run after the flush that registered them
   private pendingSettled: { f: () => unknown; change: number | null }[] = [];   // EF-7: onSettled callbacks, by the change their run belongs to (null: the next instant opened)
-  private pendingGuesses: { node: Node; path: string[]; value: unknown }[] = []; private pendingRefresh: Node[] = []; private pendingAffects: Node[] = [];
+  private pendingGuesses: { node: Node; path: Key[]; value: unknown; run?: object }[] = []; private pendingRefresh: Node[] = []; private pendingAffects: Node[] = [];
   program: Program;
 
   /** 09 MO-1: each imported module's region, instantiated once, dependencies first; its state is app state. */
@@ -200,6 +204,18 @@ export class Runtime {
   constructor(input: Program | ModuleSet) {
     const set = "programs" in input ? input : singleModule(input);
     const program = set.programs.get(set.entry)!;
+    { // ST-2a: a source with a question that is written, guessed or probed by path compiles to a store holding its answer one level down (ST-5a): a keyed answer is reconciled into the same list, so a saved one follows it; any other answer replaces it, as a signal does. Names, over every module, as the compiler's usage() counts them
+      const seen = new WeakSet<object>();
+      const walk = (x: unknown): void => {
+        if (!x || typeof x !== "object" || seen.has(x as object)) return; seen.add(x as object);
+        if (Array.isArray(x)) { x.forEach(walk); return; }
+        const o = x as Record<string, any>;
+        if ((o.k === "write" || o.k === "optimistic") && o.target?.path?.length) this.storeNames.add(o.target.name);
+        if (o.k === "pending" && (o.e?.k === "member" || o.e?.k === "index")) { let y = o.e; while (y.k === "member" || y.k === "index") y = y.o; if (y.k === "id") this.storeNames.add(y.name); }
+        for (const v of Object.values(o)) walk(v);
+      };
+      for (const p of set.programs.values()) walk(p);
+    }
     this.program = program;
     this.root = new Region(null, this, null);
     const { diags } = checkModules(set); if (diags.length) throw new CheckError(diags);   // 08: the checker runs first; every static diagnostic is an error
@@ -278,7 +294,8 @@ export class Runtime {
       for (const f of fs) {                                              // EF-8 (#121): the flush is done; each onFlush callback, in call order, is a run of its own and its own instant, as Solid flushes them
         f();
         const cw = this.pendingWrites; this.pendingWrites = [];
-        if (!cw.length || !cw.some(x => this.effective(x))) continue;
+        const marks = this.pendingGuesses.length > 0 || this.pendingRefresh.length > 0 || this.pendingAffects.length > 0;   // a guess, a refresh or an `affects` is a change of this run's too (AC-3, AC-4, AC-5)
+        if (!marks && (!cw.length || !cw.some(x => this.effective(x)))) { if (this.started.length) { const own = ++this.instant; for (const r of this.started) r.change = own; this.started = []; } continue; }   // a callback that only starts actions is still its own run: they take a change of their own, not the next run's (EF-8)
         out[out.length - 1].effects.push(...this.log.slice(from));
         out.push(...this.step(cw)); from = this.log.length;
       }
@@ -289,7 +306,8 @@ export class Runtime {
     return out;
   }
   /** Whether a write would change its slot (E-6 per path; a functional write is applied to the current value, W-6). */
-  private effective(w: Write): boolean {
+  private effective(w0: Write): boolean {
+    const w = { ...w0, path: keysAt(w0.path, w0.node.value) };
     let cur: unknown = w.node.value; for (const k of w.path) cur = isObj(cur) ? cur[String(k)] : undefined;
     const v = typeof w.value === "function" ? applyDraft(w.value as (x: unknown) => unknown, cur) : w.value;
     const d = new Set<Path>(); diffPaths(cur, v, "", d); return d.size > 0;
@@ -320,7 +338,7 @@ export class Runtime {
         queue.push(...this.pendingWrites); this.pendingWrites = [];
         if (qi >= queue.length) break;
       }
-      let w = queue[qi];
+      let w = queue[qi]; w = { ...w, path: keysAt(w.path, w.node.value) };
       if (w.node.heldBy !== null && w.node.heldBy !== this.instant && this.groupOpen(w.node.heldBy)) this.union(this.instant, w.node.heldBy);   // D-8: a second proposal for a held slot joins its hold
       if (typeof w.value === "function") {                                                                 // W-6: a functional write applies to the slot as it stands at the instant — writes compose in run order
         let cur: unknown = w.node.value; for (const k of w.path) cur = isObj(cur) ? cur[String(k)] : undefined;
@@ -330,6 +348,19 @@ export class Runtime {
         if (w.node.keyBy && Array.isArray(w.value) && Array.isArray(w.node.value)) w = { ...w, value: this.reconcile(w.node.value, w.value, w.node.keyBy) };   // ST-4a on a source: a root write reconciles by key
         const d = new Set<Path>(); diffPaths(w.node.value, w.value, "", d);
         if (d.size === 0) continue;
+        const cur = w.node.value, nu = w.value;
+        if (isObj(cur) && isObj(nu) && Array.isArray(cur) === Array.isArray(nu)) {
+          // ST-2a: a whole write updates the store in place, a level deep (as Solid's root setter): whoever
+          // saved the source holds the same store and sees the new contents; a field's old value, saved
+          // separately, keeps what it had. σ and `pre` keep a copy of the contents before the write.
+          const before = Array.isArray(cur) ? [...cur] : { ...cur };
+          if (w.node.hasCommitted && w.node.committed === cur) w.node.committed = before;
+          this.storeOf.set(before, w.node);
+          w.node.prev = before; w.node.hasPrev = true;
+          this.replaceTop(cur, nu);
+          w.node.changed = true; w.node.changedSinceCommit = true; w.node.evaluated = true; w.node.heldBy = this.instant; w.node.heldKeys.set("", this.instant); this.notify(w.node, "");
+          continue;
+        }
         w.node.prev = w.node.value; w.node.hasPrev = true;
         w.node.value = w.value; w.node.changed = true; w.node.changedSinceCommit = true; w.node.evaluated = true; w.node.heldBy = this.instant; w.node.heldKeys.set("", this.instant); this.notify(w.node, "");
       } else {
@@ -342,24 +373,38 @@ export class Runtime {
         if (Array.isArray(o)) this.notify(o, "length");
       }
     }
-    for (const { node, path, value: v0 } of this.pendingGuesses) {   // AC-3: a guess shows from this instant's settle
+    for (const { node, path: p0, value: v0, run } of this.pendingGuesses) {   // AC-3: a guess shows from this instant's settle
       const at0 = node.hasGuess ? node.guess : node.demanded ? node.value : this.pull(node);   /* a guess over a source nothing on screen reads (found by S-app-notes: the list was unmounted) */
       const open = (c: number | null) => c !== null && (c === this.instant || this.groupOpen(c));
       const held = !node.hasGuess && node.hasCommitted && (open(node.heldBy) || [...node.taint].some(open));
       // H-11: a functional guess builds on the displayed value. A partial reply can
       // correct the graph while the screen still shows the shared preview.
       const base = node.guessShown && this.frozen(node) ? node.shownGuess : held ? node.committed : at0;
+      const path = keysAt(p0, base);
       let cur: unknown = base; for (const k of path) cur = isObj(cur) ? cur[k] : undefined;
       const value = typeof v0 === "function" ? applyDraft(v0 as (x: unknown) => unknown, cur) : v0;   // W-6 applies to guesses too
       const at = path.join(".");
+      { const d = new Set<Path>(); diffPaths(cur, value, "", d);   // AC-3 (Solid): a guess that changes nothing is no guess — it shows nothing, joins no change and ends with nothing. A store's (a list or record's) per key against what shows; a plain value's only while no other guess is live on the source
+        if (d.size === 0 && (isObj(value) || !node.guessEntries.some(e => !e.spent && this.groupOpen(e.by)))) {
+          // D-33 (Solid store/optimistic.ts `settle`): a list or record guess that changed nothing joins an open action whose live
+          // guess added, removed or replaced the slot's own rows. A live guess on one row's field joins nothing this way, even
+          // when this guess reads that field (fuzzer seed 44; S-guess-noop)
+          if (isObj(value) && typeof v0 === "function") {
+            let tr: unknown = node.value; for (const k of path) tr = isObj(tr) ? tr[k] : undefined;
+            const moved = new Set<Path>(); diffPaths(tr, cur, "", moved);
+            if ([...moved].some(m => !m.includes(".")))
+              for (const e of node.guessEntries) if (!e.spent && this.groupOpen(e.by) && this.find(e.by) !== this.find(this.instant) && guessedAt({ guessPaths: [e.path] }, new Set([at]))) this.union(this.instant, e.by);
+          }
+          continue;
+        } }
       for (const e of node.guessEntries) if (!e.spent && this.groupOpen(e.by) && guessedAt({ guessPaths: [e.path] }, new Set([at]))) this.union(this.instant, e.by);   // H-2 / D-8: a guess on a slot another open change guesses is a second proposal for it — the two holds are one (#33 U2)
-      node.guessEntries.push({ path: at, by: this.instant, value });   // its own hold's, per key (H-11): two actions' guesses on one row live and end apart
+      node.guessEntries.push({ path: at, by: this.instant, value, run });   // its own hold's, per key (H-11): two actions' guesses on one row live and end apart
       node.corrected = false; this.rebuildGuess(node); this.notify(node, "");
     }
     this.pendingGuesses = [];
     for (const n of this.pendingRefresh) { n.quiet = true; n.refreshBy = this.instant; if (n.flight) this.flights.delete(n.flight.key); this.markDirty(n); }   // AC-4: re-ask quietly
     this.pendingRefresh = [];
-    for (const n of this.pendingAffects) n.affectedBy = this.instant;                                        // AC-5
+    for (const n of this.pendingAffects) { n.affectedBy = this.instant; this.notifyDeep(n); }                // AC-5: every probe of x re-runs, a row's field's too
     this.pendingAffects = [];
     if (this.instant === 0) for (const n of this.allNodes()) if (n.kind === "source") { n.changed = true; n.evaluated = true; }
 
@@ -376,7 +421,7 @@ export class Runtime {
       for (const n of holding) if (n.heldOn !== null) heldRoots.add(this.find(n.heldOn));
       for (const r of this.allNodes()) if (r.kind === "reader" && r.demanded) for (const b of r.served) if (b.value instanceof PendingVal) { if (b.heldBy !== null) heldRoots.add(this.find(b.heldBy)); for (const t of b.taint) heldRoots.add(this.find(t)); }   // a flight a display still waits on keeps every change in its question open (F-2)
       for (const a of this.openActions) if (a.change !== null) heldRoots.add(this.find(a.change));          // AC-1: an action holds its change until its body returns
-      for (const n of this.allNodes()) if (n.quiet && n.refreshInAction && n.refreshBy !== null && n.flight?.state === "pending" && this.allNodes().some(m => this.guessedBy(m, this.find(n.refreshBy!)))) heldRoots.add(this.find(n.refreshBy));   // D-34, AC-4: a re-ask issued by an action that guessed is authoritative work in flight — the change waits for its answer, so every guess of the action (on that source or another) stays until the truth that confirms or corrects it lands
+      for (const n of this.allNodes()) if (n.quiet && n.refreshInAction && n.refreshBy !== null && n.flight?.state === "pending") heldRoots.add(this.find(n.refreshBy));   // D-34, AC-4: a re-ask issued by an action that guessed is authoritative work in flight — the change waits for its answer, so every guess of the action (on that source or another) stays until the truth that confirms or corrects it lands
       for (const l of this.heldLanes) { if (l.heldBy !== null) heldRoots.add(this.find(l.heldBy)); for (const t of l.taint) heldRoots.add(this.find(t)); }   // H-7: a held lane keeps its change staged (S-solid-33: the landing stays uncommitted)
       let any = false;
       if (process.env.RS_TRACE) console.log(`[instant ${this.instant} pass ${pass}] holding=${holding.map(h => h.name + "@" + h.heldOn).join(",")} heldRoots=${[...heldRoots]} roots=${[...roots()]} parent=${[...this.parent.entries()].map(e => e.join(">"))} actions=${[...this.openActions].map(a => a.change)} lanes=${[...this.heldLanes].map(l => l.name + ":" + l.heldBy + "/" + [...l.taint])}`);
@@ -415,12 +460,13 @@ export class Runtime {
       if (!e.alive) continue;
       const settled = e.computes.every(c => !(c.value instanceof PendingVal) && ![...c.taint].some(t => this.openChanges.has(this.find(t))) && !this.laneHeld(c));   // E-12: an error is an answer; D-34: a corrected guess's effects wait for the commit, as its views do
       const differs = (c: Node, i: number) => { if (!e.ran) return true; const d = new Set<Path>(); diffPaths(e.last[i], c.value, "", d); return d.size > 0; };
-      const fire = settled && (!e.ran || e.computes.some((c, i) => c.changedSinceCommit && differs(c, i)));   // EF-2: a value differing from the one last received (pending → equal is not a change)
+      const live = (c: Node) => c.value !== null && typeof c.value === "object" && !(c.value instanceof ErrVal);   // a `:=` store is written in place (#154): its node keeps the same object, so only a comparison with the copy last received sees the write (#161)
+      const fire = settled && (!e.ran || e.computes.some((c, i) => (c.changedSinceCommit || live(c)) && differs(c, i)));   // EF-2: a value differing from the one last received (pending → equal is not a change)
       if (settled && e.computes.some(c => c.value instanceof ErrVal)) { if (fire) e.erred = true; continue; }   // EF-2a: a failed input doesn't fire the apply; the next answer does
       if (!fire && !(settled && e.erred)) continue;
       e.erred = false;
       for (const c of e.computes) c.changedSinceCommit = false;
-      e.last = e.computes.map(c => c.value);
+      e.last = e.computes.map(c => copyPlain(c.value));   // EF-2: what the apply received, kept apart from a store written in place later (#161)
       e.cleanup?.(); e.cleanup = undefined; e.ran = true;
       const r = this.runStmts(e.body, e.region, new Map(), e.computes.map(c => c.value));
       if (typeof r === "function") e.cleanup = r as () => void;
@@ -437,7 +483,7 @@ export class Runtime {
     for (const n of this.allNodes()) {
       if (n.heldBy !== null && this.find(n.heldBy) === g) {
         n.heldBy = null;
-        if (n.kind === "source") this.notify(n, "");                   // readers served the old committed value re-run
+        this.notify(n, "");                                            // readers served the old committed value re-run (a source, or a re-asked equation whose answer landed into the hold: D-31)
       }
       const stillHeld = n.heldBy !== null && this.openChanges.has(this.find(n.heldBy)) && this.find(n.heldBy) !== g;
       const openTaint = [...n.taint].some(t => this.openChanges.has(this.find(t)) && this.find(t) !== g);
@@ -449,7 +495,7 @@ export class Runtime {
         this.notify(n, "");
       }
       for (const [k, c] of n.heldKeys) if (this.find(c) === g) n.heldKeys.delete(k);
-      if (n.affectedBy !== null && this.find(n.affectedBy) === g) n.affectedBy = null;
+      if (n.affectedBy !== null && this.find(n.affectedBy) === g) { n.affectedBy = null; this.notifyDeep(n); }
       if (n.refreshBy !== null && this.find(n.refreshBy) === g) { n.refreshBy = null; n.refreshInAction = false; if (!(n.value instanceof PendingVal)) n.quiet = false; }
     }
     this.commit(this.view, g);
@@ -528,7 +574,7 @@ export class Runtime {
             const r = new Region(i.region, this);
             if (want === "t" && i.m.c.k === "id") { const b = i.region.lookup(i.m.c.name); if (b) r.scope.set(i.m.c.name, b); }   // RG-1c
             this.declare(want === "t" ? i.m.tDecls : i.m.fDecls, r);
-            i.inflight = { branch: want, inst: this.instantiate(want === "t" ? i.m.t : i.m.f, r), openedBy: this.instant };
+            i.inflight = { branch: want, inst: this.instantiate(want === "t" ? i.m.t : i.m.f, r), openedBy: this.openerOf(i.cond) };
           }
         }
         this.settle(i.inflight!.inst, holding, boundary);
@@ -550,7 +596,7 @@ export class Runtime {
           rows.push({ elem, region: r, inst: this.instantiate(i.m.body, r) });
         }
         for (const l of pool.values()) for (const r of l) if (!i.committedRows.includes(r)) r.region.dispose();   // uncommitted rows dropped now
-        if (rows.length !== i.inflightRows.length || rows.some((r, k) => r !== i.inflightRows[k])) i.rowsOpenedBy = this.instant;
+        if (rows.length !== i.inflightRows.length || rows.some((r, k) => r !== i.inflightRows[k])) i.rowsOpenedBy = this.openerOf(i.xs);
         i.inflightRows = rows;
         for (const r of rows) this.settle(r.inst, holding, boundary);
         return;
@@ -577,6 +623,14 @@ export class Runtime {
       }
     }
   }
+  /** The change a control reader's new branch or rows belong to: a held change it consumes (an answer that landed into a
+   *  hold, D-31), so they attach when that change commits, as a read's text does (H-8, D-1); else this instant. */
+  private openerOf(node: Node): number {
+    const open = [...node.taint].filter(c => c !== this.instant && this.openChanges.has(this.find(c)));
+    for (const c of open) this.union(open[0], c);
+    if (node.taint.has(this.instant) || node.triggered || open.length === 0) { if (open.length) this.union(this.instant, open[0]); return this.instant; }
+    return this.find(open[0]);
+  }
   /** An errored control reader (`if`/`for`) is caught exactly as an errored read is (H-12, D-41). */
   private erroredControl(node: Node, v: ErrVal, boundary: BoundaryItem | null) {
     const eb = catching(boundary, v.err); if (eb) eb.caught.push(node);
@@ -602,15 +656,17 @@ export class Runtime {
         const val = i.node.value;
         if (val instanceof ViewValue) { this.commit(val, g); i.shown = null; return; }
         if (i.node.heldOn !== null) return;                             // still held on another group: keeps what it showed
-        if (i.node.lane && this.laneHeld(i.node)) return;   // H-7: its lane is held: keeps what it showed
+        if (i.node.lane && this.readerHeld(i.node)) return;   // H-7: its lane is held: keeps what it showed
         if (val instanceof PendingVal) { i.shown = i.shown ?? ""; } else i.shown = fmt(val); return;
       }
       case "el": { for (const c of i.children) this.commitItem(c, g); return; }
       case "mif": {
+        if (i.inflight && g !== null && i.cond.lane) { const h = this.frozenGroup(i.cond); if (h !== null) i.inflight.openedBy = h; }   // D-34: a branch over a frozen guess opens with the guess's hold
         if (i.inflight !== i.committed && i.inflight && (g === null || this.find(i.inflight.openedBy) === g)) { i.committed?.inst.region.dispose(); i.committed = i.inflight; }
         if (i.committed) this.commit(i.committed.inst, g); return;
       }
       case "mfor": {
+        if (g !== null && i.xs.lane) { const h = this.frozenGroup(i.xs); if (h !== null) i.rowsOpenedBy = h; }   // D-34: rows over a frozen guess change with the guess's hold
         if (g === null || this.find(i.rowsOpenedBy) === g) { for (const r of i.committedRows) if (!i.inflightRows.includes(r)) r.region.dispose(); i.committedRows = i.inflightRows; }
         for (const r of i.committedRows) this.commit(r.inst, g); return;
       }
@@ -655,7 +711,7 @@ export class Runtime {
   private patchItem(i: VItem) {
     switch (i.k) {
       case "read": { if (i.node.value instanceof ViewValue) return this.patchLanes(i.node.value);   // children rendered by a component (found by S-app-shop)
-        if (i.node.lane && i.node.heldOn === null && !(i.node.value instanceof PendingVal) && !this.laneHeld(i.node)) i.shown = fmt(i.node.value); return; }
+        if (i.node.lane && i.node.heldOn === null && !(i.node.value instanceof PendingVal) && !this.readerHeld(i.node)) i.shown = fmt(i.node.value); return; }
       case "el": { for (const c of i.children) this.patchItem(c); return; }
       case "comp": return this.patchLanes(i.inst);
       case "mif": {
@@ -682,7 +738,13 @@ export class Runtime {
   }
 
   // ---- invalidation / pull (E-3, E-6, E-8) ----
-  private notify(t: Target, key: string) { for (const s of this.subs.get(t)?.get(key) ?? []) this.markDirty(s); }
+  /** Every reader of `n`, at any key of its value (AC-5: `affects` changes the verdict of all of them). */
+  private notifyDeep(n: Node) {
+    this.notify(n, "");
+    const seen = new Set<object>(); const walk = (o: unknown) => { if (!isObj(o) || seen.has(o)) return; seen.add(o); for (const k of Object.keys(o)) { this.notify(o, k); walk(o[k]); } if (Array.isArray(o)) this.notify(o, "length"); };
+    walk(n.value); if (n.hasCommitted) walk(n.committed);
+  }
+  private notify(t: Target, key: string) { for (const s of this.subs.get(t)?.get(key) ?? []) this.markDirty(s); if (Array.isArray(t) && key !== "*") for (const s of this.subs.get(t)?.get("*") ?? []) this.markDirty(s); }
   unsubscribe(n: Node, clear = true) { for (const [t, ks] of n.deps) for (const k of ks) this.subs.get(t)?.get(k)?.delete(n); if (clear) n.deps.clear(); }
   private subscribe(n: Node) { for (const [t, ks] of n.deps) for (const k of ks) { let m = this.subs.get(t); if (!m) this.subs.set(t, (m = new Map())); let st = m.get(k); if (!st) m.set(k, (st = new Set())); st.add(n); } }
   private markDirty(m: Node, st: "dirty" | "check" = "dirty") {
@@ -702,7 +764,7 @@ export class Runtime {
     if (!recompute) {
       n.taint = new Set(); n.plainTaint = new Set();
       for (const d of n.deps.keys()) if (d instanceof Node) { this.pull(d); if (n.taintFrom.has(d)) for (const t of (d.lane ? d.plainTaint : d.taint)) { n.taint.add(t); n.plainTaint.add(t); }   /* only what the last pass took taint from: a probe's target is the lane's, not the instant's (F-6; found by S-solid-28) */ if (n.state === "check" && d.changed) { recompute = true; break; } }
-      if (!recompute && n.state === "check") recompute = true;
+      if (!recompute && n.state !== "clean") recompute = true;   // still check, or made dirty while its inputs were pulled (a keyed answer reconciles rows in place: #158 review)
     }
     if (process.env.RS_TRACE_PULL) console.log(`  pull ${n.name}#${n.id} state=${n.state} recompute=${recompute} evaluated=${n.evaluated} value=${fmt(n.value)}`);
     if (recompute) {
@@ -713,7 +775,7 @@ export class Runtime {
       let v: unknown;
       n.screenFor = null;
       for (;;) {
-        n.lane = false; n.lanes = new Set(); n.inLanes = new Set(); n.flight = null; n.taint = new Set(); n.plainTaint = new Set(); n.taintFrom = new Set(); n.served = new Set(); n.probed = new Set(); n.plainAhead = new Set();
+        n.lane = false; n.pendingProbe = false; n.lanes = new Set(); n.inLanes = new Set(); n.flight = null; n.taint = new Set(); n.plainTaint = new Set(); n.taintFrom = new Set(); n.served = new Set(); n.probed = new Set(); n.plainAhead = new Set();
         try { v = n.compute!(this); } catch (e) { if (e instanceof RuleError) throw e; v = new ErrVal(e); }
         // R-11 (Solid D-25, decision 1 of #4695): posture is per read. A plain read of a node this same pass also read ahead is
         // the screen's (`[x, pending? x]` in an equation is `[committed, true]` now, either order: Solid S-27's memo case). The pass
@@ -721,6 +783,7 @@ export class Runtime {
         if (n.screenFor || n.kind !== "eq" || ![...n.plainAhead].some(b => n.probed.has(b))) break;
         n.screenFor = new Set(n.probed); this.unsubscribe(n);
       }
+      if (n.kind === "eq" && n.keyBy && Array.isArray(v)) v = this.ownRows(v);   // #166: a keyed equation's rows are its own; copied while tracking, so a path write to a source still re-runs it
       this.tracking = prevTracking;
       const landed = n.landing && !(v instanceof PendingVal); n.landing = false;   // a new answer, even one equal to the truth the guess was made over: it is compared with the guess (D-34)
       this.subscribe(n);
@@ -757,7 +820,24 @@ export class Runtime {
     for (const o of old) if (isObj(o)) byKey.set(o[key], o);
     return nu.map(e => { if (!isObj(e)) return e; const o = byKey.get(e[key]); if (!o) return e; this.applyDiff(o, e); return o; });
   }
+  /** #166: a keyed equation's result copied all the way down, reading (and so tracking) every field it copies: reconciling
+   *  into these copies never writes into a source's records (W-1), and a path write to a source re-runs the equation. */
+  private ownRows(v: unknown): any {
+    if (!isObj(v)) return v;
+    if (Array.isArray(v)) { this.track(v, "*"); this.track(v, "length"); return v.map(x => this.ownRows(x)); }
+    const p = Object.getPrototypeOf(v); if (p !== Object.prototype && p !== null) return v;
+    const o: Record<string, unknown> = {}; for (const k of Object.keys(v)) { this.track(v, k); o[k] = this.ownRows(v[k]); } return o;
+  }
+  private replaceTop(o: Record<string, unknown>, e: Record<string, unknown>) {
+    for (const k of new Set([...Object.keys(o), ...Object.keys(e)])) {
+      if (Object.is(o[k], e[k])) continue;
+      if (!(k in e)) delete o[k]; else o[k] = e[k];
+      this.notify(o, k);
+    }
+    if (Array.isArray(o) && Array.isArray(e) && o.length !== e.length) { o.length = e.length; this.notify(o, "length"); }
+  }
   private applyDiff(o: Record<string, unknown>, e: Record<string, unknown>) {
+    const len = Array.isArray(o) ? o.length : -1;   // a list that grows by a new slot changes its length too: a reader of `.length` is told
     for (const k of new Set([...Object.keys(o), ...Object.keys(e)])) {
       const a = o[k], b = e[k];
       if (isObj(a) && isObj(b) && Array.isArray(a) === Array.isArray(b)) { this.applyDiff(a, b); continue; }
@@ -765,7 +845,8 @@ export class Runtime {
       if (!(k in e)) delete o[k]; else o[k] = b;
       this.notify(o, k);
     }
-    if (Array.isArray(o) && Array.isArray(e) && o.length !== e.length) { o.length = e.length; this.notify(o, "length"); }
+    if (Array.isArray(o) && Array.isArray(e) && o.length !== e.length) o.length = e.length;
+    if (Array.isArray(o) && o.length !== len) this.notify(o, "length");
   }
   private transient(n: Node): unknown {                                // imperative reads see σ (H-10)
     if (n.hasCommitted) return n.committed;
@@ -792,9 +873,20 @@ export class Runtime {
     return ![...n.taint].some(t => t === this.instant || this.groupOpen(t));
   }
   /** H-7: a reader keeps what it showed while one of the lanes it is in is held or frozen. */
+  /** A lane reader keeps what it showed while its lane is held (H-7) or its guess is frozen (D-34). A verdict (`pending?`) is
+   *  frozen only by a held lane: D-34 keeps a corrected guess's value on screen, and Solid's isPending reads the held write. */
+  private readerHeld(n: Node) { return n.pendingProbe ? [...n.inLanes].some(l => this.heldLanes.has(l)) : this.laneHeld(n); }
+  /** D-34: the open hold of a guess, corrected by an answer, that n's lane reads (the screen keeps the guess until it commits). */
+  private frozenGroup(n: Node): number | null { for (const l of n.inLanes) if (this.frozen(l)) return this.find(l.guessBy!); return null; }
   private laneHeld(n: Node) { return [...n.inLanes].some(l => this.heldLanes.has(l) || this.frozen(l)); }
   /** A tracked read of a reactive node from reactive scope: guesses (H-11), lanes (R-10), serving (D-3), taint. */
-  private readNode(b: Node): unknown {
+  /** ST-2a: a structured source's value is its store. Whoever saved it holds the store, not a copy: a read that
+   *  reaches it again (`batches[0].ids`) reads the source, so it sees a whole write, a guess and a hold as the name does. */
+  private storeOf = new WeakMap<object, Node>();
+  private storeNames = new Set<string>();
+  private live(v: unknown): unknown { if (!isObj(v)) return v; const b = this.storeOf.get(v); return b ? this.readNode(b) : v; }
+  private readNode(b: Node): unknown { const v = this.readNode0(b); if ((b.kind === "source" || (b.question && b.keyBy !== null && this.storeNames.has(b.name))) && isObj(v)) this.storeOf.set(v, b); return v; }
+  private readNode0(b: Node): unknown {
       this.track(b, ""); const v = this.pull(b); this.probeReads?.add(b);
       if (this.authoritative && [...b.lanes].some(l => l.hasGuess)) throw NOT_YET;                   // AC-6: a derivation of a guess has no authoritative value until the guess is confirmed (D-31)
       if (b.hasGuess && this.demandMode && !this.committedView && !this.authoritative) {                                     // AC-3 / H-11: the guess is the graph's and the screen's value, display-ahead (a lane with identity b)
@@ -840,8 +932,8 @@ export class Runtime {
         if ("action" in b) { const a = b.action, home = b.home; return Object.assign((...args: unknown[]) => { const en = new Map<string, unknown>(); if (env?.has("log")) en.set("log", env.get("log")); a.params.forEach((p, i) => en.set(p, args[i])); this.startRun(a.body, home, en, true); }, { io: true }); }   // AC-1: an action is io; its body is lexical (its declaration's names)
         { const v = this.readNode(b); if (!this.demandMode && this.currentRun && v instanceof ErrVal) throw v.err; return v; }   // R-f-7: a snapshot of an error throws it
       }
-      case "member": { const v = this.ev(e.o, region, env); if (isAbsent(v)) return v; if (!isObj(v)) { if (e.opt || v == null) return undefined; return (v as any)?.[e.p]; } this.track(v, e.p); return v[e.p]; }
-      case "index": { const i = this.ev(e.i, region, env); if (isAbsent(i)) return i; const v = this.ev(e.o, region, env); if (isAbsent(v)) return v; if (!isObj(v)) { if (e.opt || v == null) return undefined; return (v as any)?.[String(i)]; } this.track(v, String(i)); return v[String(i)]; }
+      case "member": { const v = this.ev(e.o, region, env); if (isAbsent(v)) return v; if (!isObj(v)) { if (e.opt || v == null) return undefined; return (v as any)?.[e.p]; } this.track(v, e.p); return this.live(v[e.p]); }
+      case "index": { const i = this.ev(e.i, region, env); if (isAbsent(i)) return i; const v = this.ev(e.o, region, env); if (isAbsent(v)) return v; if (!isObj(v)) { if (e.opt || v == null) return undefined; return (v as any)?.[String(i)]; } this.track(v, String(i)); return this.live(v[String(i)]); }
       case "tpl": { let out = ""; for (const part of e.parts) { if (typeof part === "string") { out += part; continue; } const v = this.ev(part, region, env); if (isAbsent(v)) return v; out += fmt(v); } return out; }
       case "pre": {                                                    // C-2 (DV-5, Solid's): the value before the most recent change
         const b = region.lookup(e.name);
@@ -875,14 +967,19 @@ export class Runtime {
         return v;
       }
       case "pending": {                                                // R-9 / H-9 verdict
-        if (this.tracking) this.tracking.lane = true;
+        if (this.tracking) { this.tracking.lane = true; this.tracking.pendingProbe = true; }
         const n = this.nodeOf(e.e, region, env);
         if (!n) {                                                      // composite: the verdict of the reads inside it (Solid S-29)
           const prev = this.probeReads; const reads = new Set<Node>(); this.probeReads = reads;
           this.probing++; let v: unknown; try { v = this.ev(e.e, region, env); } finally { this.probing--; this.probeReads = prev; }
           if (this.tracking) for (const r of reads) this.addLane(r);
           if (v instanceof PendingVal) return true;
-          return [...reads].some(r => r.value instanceof PendingVal || (r.heldBy !== null && (r.heldBy === this.instant || this.groupOpen(r.heldBy))));
+          const open = (c: number | null) => c !== null && (c === this.instant || this.groupOpen(c));
+          if ([...reads].some(r => r.value instanceof PendingVal || open(r.heldBy) || open(r.affectedBy))) return true;
+          let root: Expr = e.e; while (root.k === "member" || root.k === "index") root = root.o;   // a row of a list (`for r in items`, `pending? r.t`): the list's `affects` pends it too (AC-5)
+          const row = root.k === "id" ? (env?.has(root.name) ? env.get(root.name) : (region.lookup(root.name) as { constant?: unknown } | undefined)?.constant) : undefined;
+          if (isObj(row)) for (const n of this.allNodes()) if (open(n.affectedBy) && [n.value, n.hasGuess ? n.guess : undefined].some(v => v === row || (Array.isArray(v) && v.includes(row)))) { this.track(n, ""); return true; }
+          return false;
         }
         if (this.tracking) { this.addLane(n); this.tracking.probed.add(n); }
         this.track(n, ""); if (n.kind !== "source") this.pull(n);     // a probe is a (lane) dependency
@@ -961,7 +1058,7 @@ export class Runtime {
         let f: unknown, self: unknown;
         if (e.f.k === "id" && e.f.name === "until" && !env?.has("until") && !region.lookup("until")) return this.until(e.args[0], region, env);   // AC-6
         if (e.f.k === "id" && (e.f.name === "onSettled" || e.f.name === "onFlush") && !env?.has(e.f.name) && !region.lookup(e.f.name)) return this.hook(e.f.name, e.args[0], region, env);   // EF-7, EF-8
-        if (e.f.k === "member") { self = this.ev(e.f.o, region, env); if (isAbsent(self)) return self; f = self == null ? undefined : (self as any)[e.f.p]; if (isObj(self)) this.track(self, e.f.p); }   // a method call: `xs.map(f)`, TS verbatim
+        if (e.f.k === "member") { self = this.ev(e.f.o, region, env); if (isAbsent(self)) return self; f = self == null ? undefined : (self as any)[e.f.p]; if (isObj(self)) { this.track(self, e.f.p); if (Array.isArray(self)) this.track(self, "*"); } }   /* `*`: an array method reads every element */   // a method call: `xs.map(f)`, TS verbatim
         else f = this.ev(e.f, region, env);
         const args = e.args.map(a => this.ev(a, region, env)); const bad = args.find(isAbsent); if (isAbsent(f)) return f;
         if (bad && this.demandMode) return bad;                        // absence propagates in reactive scope; in imperative scope an error is a value (E-12)
@@ -1149,15 +1246,22 @@ export class Runtime {
       if (!run.action) throw new RuleError("GUESS_OUTSIDE_HOLD", "a guess outside an action body");
       const n = this.nodeNamed(s.target.name, region);
       if (!n || !(n.kind === "source" || n.question || (n.kind === "eq" && !n.deferred && n.compute))) throw new RuleError("W-1", `guess on ${s.target.name}, which is neither a source nor an equation`);
-      const path = s.target.path.map(p => typeof p === "string" ? p : String(this.ev(p, region, env)));
-      this.pendingGuesses.push({ node: n, path, value: this.ev(s.e, region, env) });
+      const path = s.target.path.map(p => typeof p === "string" ? p : this.keyAt(p, s.target, region, env));
+      this.pendingGuesses.push({ node: n, path, value: this.ev(s.e, region, env), run });
     } else if (s.k === "write") {
       let b: Binding | undefined = region.lookup(s.target.name);
       if (s.target.ctx) b = this.provisionOf(s.target.name, region);
       if (!b || !(b instanceof Node) || !(b.kind === "source" || b.question)) throw new RuleError("W-1", `write to non-source ${s.target.name}`);
-      const path = s.target.path.map(p => typeof p === "string" ? p : String(this.ev(p, region, env)));
+      const path = s.target.path.map(p => typeof p === "string" ? p : this.keyAt(p, s.target, region, env));
       this.pendingWrites.push({ node: b, path, value: this.ev(s.e, region, env) });
     }
+  }
+  /** W-7: a key of a write's path that reads the written source is found at the write (on the value the write lands
+   *  on), not on the run's snapshot: another change may hold a move of the list meanwhile. */
+  private keyAt(p: Expr, t: { name: string; ctx?: boolean }, region: Region, env: Map<string, unknown>): Key {
+    const ns = new Set<string>(); freeNames(p, new Set(), ns);
+    if (t.ctx || !ns.has(t.name)) return String(this.ev(p, region, env));
+    return (root: unknown) => String(this.ev(p, region, new Map(env).set(t.name, root)));
   }
   private endRun(run: Run, rejected: boolean, err?: unknown) {
     if (run.settle) {                                                        // SF-6: the call's answer, across the wire
@@ -1175,19 +1279,20 @@ export class Runtime {
     if (run.change === null) return;                                        // ended before its first instant: nothing to revert or correct
     // AC-1 (ruled 2026-10-22, DV-2): a rejection ends the body like a return — the held writes commit, the guesses
     // revert to the truth at hand (the body-end correction, D-34). Only optimistic state is provisional.
-    this.pendingBodyEnds.push(this.find(run.change));
+    this.pendingBodyEnds.push({ g: this.find(run.change), run });
   }
   /** D-34: the body's end corrects a guess nothing authoritative is answering — by the truth at hand. */
   private bodyEndCorrections(): boolean {
     let any = false;
-    for (const g0 of this.pendingBodyEnds) { const g = this.find(g0);
-      for (const n of this.allNodes()) if (n.hasGuess && this.guessedBy(n, g)) {
+    for (const { g: g0, run } of this.pendingBodyEnds) { const g = this.find(g0);
+      const own = (e: { by: number; run?: object }) => e.run ? e.run === run : this.find(e.by) === g;   // the ending body's own guesses: another action joined into its change keeps its own (seed 268)
+      for (const n of this.allNodes()) if (n.hasGuess && n.guessEntries.some(own)) {
         const truth = n.demanded ? n.value : this.pull(n);
         if (truth instanceof PendingVal || (n.quiet && n.flight?.state === "pending") || this.refreshPending(g)) continue;   // its own source is still answering — a first load or a re-ask (`refresh x`) — or the action re-asked a question the guess's truth may follow: that answer corrects (D-34, AC-4)
-        const mine = n.guessEntries.filter(e => this.find(e.by) === g);
+        const mine = n.guessEntries.filter(own);
         const dg = new Set<Path>(); diffPaths(truth, n.guess, "", dg);
         if (guessedAt({ guessPaths: mine.map(e => e.path) }, dg)) {   // this action's keys differ from the truth at hand: corrected; another action's keys keep their guesses
-          n.guessEntries = n.guessEntries.filter(e => this.find(e.by) !== g); this.rebuildGuess(n, truth);
+          n.guessEntries = n.guessEntries.filter(e => !own(e)); this.rebuildGuess(n, truth);
           n.hasGuess = true; n.corrected = true; n.answerCorrected = false; n.guessBy = g; any = true;
         }
       }
@@ -1328,4 +1433,14 @@ function freeVars(e: Expr, out: Set<string>) {
     case "use": break;
     case "draft": { freeVars(e.seed, out); for (const st of e.body) { if (st.k === "write" || st.k === "let" || st.k === "expr" || st.k === "optimistic") freeVars(st.e, out); if (st.k === "write") for (const p of st.target.path) if (typeof p !== "string") freeVars(p, out); } out.delete("d"); break; }
   }
+}
+
+/** A plain list or record copied all the way down (other values as they are): a `:=` store is written in place (#154), so the
+ *  value an effect last received must be kept apart from it for EF-2 to see the next write as a change (#161). */
+function copyPlain(v: unknown): unknown {
+  if (v === null || typeof v !== "object") return v;
+  if (Array.isArray(v)) return v.map(copyPlain);
+  const p = Object.getPrototypeOf(v);
+  if (p !== Object.prototype && p !== null) return v;
+  const o: Record<string, unknown> = {}; for (const k of Object.keys(v)) o[k] = copyPlain((v as Record<string, unknown>)[k]); return o;
 }

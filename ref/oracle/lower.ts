@@ -9,7 +9,7 @@ import { createRenderer } from "@solidjs/universal";
 import { Show, For, Loading, Errored, dynamicComponent } from "solid-js";
 import { getObserver } from "@solidjs/signals";
 import {
-  createSignal, createMemo, createEffect, createOptimistic, createOptimisticStore, createStore, createProjection, createDeferred,
+  createSignal, createMemo, createEffect, createOptimistic, createOptimisticStore, createStore, reconcile, createProjection, createDeferred,
   createRoot, createRenderEffect, flush, untrack, latest, isPending, action, refresh, affects, until, onSettled, onFlush, NotReadyError, resetErrorHalt, createContext, getContext, setContext, getOwner, runWithOwner, $PROXY, $RECORD, createErrorBoundary, omit, merge
 } from "@solidjs/signals";
 
@@ -18,7 +18,7 @@ import { makeErrorClass, isA, PANIC, wireCopy, wireFailure } from "../src/failur
 import { singleModule, type ModuleSet } from "../src/modules.ts";
 import { heldAnswers, nonTailAwaits, viewReaders } from "../src/awaits.ts";
 import { holds, reportLine } from "../compile/holds.ts";
-import { unwrapServer } from "../src/check.ts";
+import { freeNames, unwrapServer } from "../src/check.ts";
 import { primsSolid, isPrims } from "../src/prims.ts";
 import type { Shape } from "../src/parse.ts";
 /** 12 SF-1d: Solid's server-function wrappers (\`GET\`, \`live\`, …) where there is no network: the function as it is (SF-7b). */
@@ -38,21 +38,36 @@ function boundaryRead(f: () => unknown, match: (err: unknown) => boolean, alt: (
 /** A boundary's fallback that is decided when read, so a failure that changes class while the fallback shows is re-decided. */
 class Fallback { get: () => unknown; constructor(g: () => unknown) { this.get = g; } }
 function unwrapFallback(v0: unknown): unknown { let v = v0; if (v instanceof Fallback) v = v.get(); if (v instanceof Forward) throw v.err; return v; }
-/** A keyed answer is returned from the derive, and Solid reconciles it by key at any depth (ST-4a): a row whose key is
- *  still there keeps its object and takes the new leaves, so an equal answer changes nothing (#51, #64). Any other
- *  answer is assigned to the draft. */
-function landDraft(draft: any, v: unknown, key: string | undefined): unknown {
-  if (key && v && typeof v === "object") return v;
-  assignDraft(draft, v);
+/** ST-5: an answer lands in a boxed store (`{ v }`). A keyed answer over a value of the same shape is returned as `{ v }`, and
+ *  Solid reconciles it by key at any depth (ST-4a): a row whose key is still there keeps its object and takes the new leaves,
+ *  so an equal answer changes nothing (#51, #64). Any other answer replaces `v`, so a list can follow null or a record. */
+function landBox(draft: any, v: unknown, key: string | undefined): unknown {
+  const cur = draft.v;
+  if (key && v && typeof v === "object" && cur && typeof cur === "object" && Array.isArray(cur) === Array.isArray(v)) return { v };
+  draft.v = v;
   return undefined;
 }
-/** A store draft becomes `v`: keys `v` lacks are removed, the rest assigned (an array's length follows). */
-function assignDraft(draft: any, v: unknown) {
-  if (!v || typeof v !== "object") return;
-  if (Array.isArray(draft) && Array.isArray(v)) { draft.length = v.length; v.forEach((x, i) => { draft[i] = x; }); return; }
-  for (const k of Object.keys(draft)) if (!(k in (v as object))) delete draft[k];
-  Object.assign(draft, v);
+const inBox = (setStore: (f: (d: any) => unknown) => void) => (f: (d: any) => unknown) => setStore((d: any) => { const r = f(d.v); if (r !== undefined) d.v = r; });
+/** ST-5a: two values that can land one inside the other: both lists, or both records. */
+const sameShape = (a: unknown, b: unknown): boolean => !!a && !!b && typeof a === "object" && typeof b === "object" && Array.isArray(a) === Array.isArray(b);
+/** An unkeyed value landed inside the one already there: slot by slot for a list (rows replaced, not matched), field by
+ *  field for a record; slots and fields it lacks are removed. */
+function landInto(cur: any, v: any): void {
+  if (Array.isArray(cur)) { for (let i = 0; i < v.length; i++) if (cur[i] !== v[i]) cur[i] = v[i]; if (cur.length !== v.length) cur.length = v.length; return; }
+  for (const k of Object.keys(cur)) if (!(k in v)) delete cur[k];
+  for (const k of Object.keys(v)) if (cur[k] !== v[k]) cur[k] = v[k];
 }
+/** ST-5a: a whole write `x := v` (or `x := f`) to a boxed source. A value of the same shape lands inside `v` — by key when
+ *  the source is keyed, slot by slot otherwise — and only a value of another shape replaces `v`. Solid 2.0.6 loops when
+ *  `v` is replaced under an optimistic layer that a `pending?` reads (fixed on Solid main by #5583); landing inside `v`
+ *  is also how Solid's own setter treats a returned list. A function may change its draft in place and return nothing. */
+const writeBox = (setStore: (f: (d: any) => unknown) => void, key: string | undefined) => (w: unknown) => setStore((d: any) => {
+  if (typeof w === "function") { const r = (w as (x: unknown) => unknown)(d.v); if (r === undefined) return; w = r; }
+  if (w === d.v) return;
+  if (!sameShape(d.v, w)) { d.v = w; return; }
+  if (key) { reconcile(w, key)(d.v); return; }
+  landInto(d.v, w);
+});
 
 /** A store or one of its rows; `merge`/`omit` views, such as props, answer `$PROXY` too, and carry a `$RECORD`. */
 const isStore = (v: unknown): boolean => v !== null && typeof v === "object" && (v as any)[$PROXY] === v && (v as any)[$RECORD] === undefined;
@@ -107,7 +122,7 @@ export const fmt = (v: unknown): string => v === ERR ? "#error" : v === PENDING_
 // ---------------------------------------------------------------- scopes
 type Binding =
   | { k: "sig"; get: () => unknown; set: (v: unknown) => void; question: boolean; optimistic: boolean; setGuess?: (v: unknown) => void; truth?: () => unknown }
-  | { k: "store"; get: () => any; set: (v: unknown) => void; setPath: (f: (d: any) => any) => void; question: boolean; setGuess?: (f: (d: any) => any) => void; truth?: () => any }
+  | { k: "store"; get: () => any; set: (v: unknown) => void; setPath: (f: (d: any) => any) => void; question: boolean; setGuess?: (f: (d: any) => any) => void; truth?: () => any; root?: () => any }   // root: a boxed question store (`{ v }`, ST-5), which refresh/affects take
   | { k: "memo"; get: () => unknown }
   | { k: "const"; value: unknown }
   | { k: "jfn"; f: (...a: unknown[]) => unknown; refs: boolean[]; shape: Shape }   // MO-10: a declared JS primitive
@@ -270,24 +285,24 @@ export class Oracle {
             this.hoistAwaits(d.name, d.init, scope);
             const compute = this.computeOf(d.name, d.init, scope);
             if (this.optimisticTargets.has(d.name) && this.pathTargets.has(d.name) && this.plainTargets.has(d.name)) {   // AC-3 with plain writes too: createOptimisticStore(() => truth) over createStore(fn) — writes go to the truth, guesses to the layer
-              const derive = async (draft: any) => { const r = compute(draft); const v = r instanceof Flight ? await r.first : await r; return landDraft(draft, v, d.key); };
-              const seed = () => d.key && (d.init ?? d.e)?.k !== "rec" ? [] : {};
+              const derive = async (draft: any) => { const r = compute(draft.v); const v = r instanceof Flight ? await r.first : await r; return landBox(draft, v, d.key); };
+              const seed = () => ({ v: undefined });   // ST-5: the answer one level down (rt-web.ts landBox)
               const [truth, setTruth] = (createStore as any)(derive, seed(), d.key ? { key: d.key } : undefined);
               const [view, setView] = (createOptimisticStore as any)(() => truth, seed(), d.key ? { key: d.key } : undefined);
-              scope.vars.set(d.name, { k: "store", get: () => view, set: (v: unknown) => setTruth((x: any) => typeof v === "function" ? (v as (y: unknown) => unknown)(x) : v), setPath: setTruth, question: true, setGuess: setView, truth: () => truth });   // AC-4: `refresh` re-asks the truth
+              scope.vars.set(d.name, { k: "store", get: () => view.v, root: () => view, set: writeBox(setTruth, d.key), setPath: inBox(setTruth), question: true, setGuess: inBox(setView), truth: () => truth });   // AC-4: `refresh` re-asks the truth
             }
             else if (this.optimisticTargets.has(d.name) && this.pathTargets.has(d.name)) {   // AC-3 path targets over ST-5 structured: createOptimisticStore(fn, seed) — the derive writes its draft; the setter guesses per key
-              const derive = async (draft: any) => { const r = compute(draft); const v = r instanceof Flight ? await r.first : await r; return landDraft(draft, v, d.key); };
-              const [store, setStore] = (createOptimisticStore as any)(derive, d.key && (d.init ?? d.e)?.k !== "rec" ? [] : {}, d.key ? { key: d.key } : undefined);
+              const derive = async (draft: any) => { const r = compute(draft.v); const v = r instanceof Flight ? await r.first : await r; return landBox(draft, v, d.key); };
+              const [store, setStore] = (createOptimisticStore as any)(derive, { v: undefined }, d.key ? { key: d.key } : undefined);
               const plain = () => { throw new Unsupported("a plain write to an optimistic store"); };
-              scope.vars.set(d.name, { k: "store", get: () => store, set: plain, setPath: plain, question: true, setGuess: setStore });
+              scope.vars.set(d.name, { k: "store", get: () => store.v, root: () => store, set: plain, setPath: plain, question: true, setGuess: inBox(setStore) });
             }
             else if (this.optimisticTargets.has(d.name)) {                   // AC-3 over ST-5: the truth is a signal with a question, written plainly; the guess layer is createOptimistic over it
               const [truth, setTruth] = createSignal(compute as any, this.loadingValue(d.init, scope) as any);
               const [get, setGuess] = createOptimistic(() => truth());
               scope.vars.set(d.name, { k: "sig", get, set: setTruth as any, setGuess: setGuess as any, question: true, optimistic: true, truth });   // AC-4: `refresh` re-asks `truth`, not the guess layer
             }
-            else if (this.isStructuredAwait(d.init, d.name)) { const [store, setStore] = (createStore as any)(async (draft: Record<string, unknown>) => { const r = compute(draft); const v = r instanceof Flight ? await r.first : await r; if (v && typeof v === "object") { for (const k of Object.keys(draft)) if (!(k in (v as object))) delete draft[k]; Object.assign(draft, v); } }, {}); /* ST-5 structured: the derive writes its draft (Solid's createStore(fn, seed) idiom) */ scope.vars.set(d.name, { k: "store", get: () => store, set: () => { throw new Unsupported("root write to a derived store"); }, setPath: setStore, question: true }); }
+            else if (this.isStructuredAwait(d.init, d.name)) { const [store, setStore] = (createStore as any)(async (draft: any) => { const r = compute(draft.v); const v = r instanceof Flight ? await r.first : await r; return landBox(draft, v, d.key); }, { v: undefined }, d.key ? { key: d.key } : undefined); /* ST-5 structured: the derive writes its draft (Solid's createStore(fn, seed) idiom) */ scope.vars.set(d.name, { k: "store", get: () => store.v, root: () => store, set: writeBox(setStore, d.key), setPath: inBox(setStore), question: true }); }
             else { const [get, set] = createSignal(compute as any, this.loadingValue(d.init, scope) as any); scope.vars.set(d.name, { k: "sig", get, set: set as any, question: true, optimistic: false }); }
           } else {
             const init = untrack(() => this.ev(d.init, scope));
@@ -315,16 +330,16 @@ export class Oracle {
             const seed = untrack(() => this.ev(seedE.init!, scope));
             const body = d.e.body;
             const proj = createProjection((draft: any) => { const s2 = new Scope(scope); s2.vars.set("d", { k: "const", value: draft }); this.runDraft(body, s2); }, seed as any);
-            scope.vars.set(d.name, { k: "memo", get: () => proj });
+            scope.vars.set(d.name, { k: "memo", get: () => proj, store: proj } as any);   // `affects` takes the projection
             break;
           }
           if (this.optimisticTargets.has(d.name) && !d.deferred) {     // AC-3 over an equation: Solid's createOptimistic(fn) / createOptimisticStore(fn, seed) — derived, its setter only guesses
             const compute = this.computeOf(d.name, d.e, scope);
             const plain = () => { throw new Unsupported("a plain write to an equation"); };
             if (this.pathTargets.has(d.name) || d.key) {
-              const derive = async (draft: any) => { const r = compute(draft); const v = r instanceof Flight ? await r.first : await r; return landDraft(draft, v, d.key); };
-              const [store, setStore] = (createOptimisticStore as any)(derive, d.key && (d.init ?? d.e)?.k !== "rec" ? [] : {}, d.key ? { key: d.key } : undefined);
-              scope.vars.set(d.name, { k: "store", get: () => store, set: plain, setPath: plain, question: true, setGuess: setStore });
+              const derive = async (draft: any) => { const r = compute(draft.v); const v = r instanceof Flight ? await r.first : await r; return landBox(draft, v, d.key); };
+              const [store, setStore] = (createOptimisticStore as any)(derive, { v: undefined }, d.key ? { key: d.key } : undefined);
+              scope.vars.set(d.name, { k: "store", get: () => store.v, root: () => store, set: plain, setPath: plain, question: true, setGuess: inBox(setStore) });
             } else {
               const [get, setGuess] = createOptimistic(compute as any, this.loadingValue(d.e, scope) as any);
               scope.vars.set(d.name, { k: "sig", get, set: plain as any, setGuess: setGuess as any, question: true, optimistic: true });
@@ -335,7 +350,7 @@ export class Oracle {
             const compute = this.computeOf(d.name, d.e, scope);
             const src = createMemo(() => compute(undefined) as any, this.loadingValue(d.e, scope) as any);   // the answer (sync, or the tail await's) is a memo; the projection reconciles it by key (found by S-ai2-search)
             const proj = createProjection(() => src() as any, [] as any, { key: d.key } as any);
-            scope.vars.set(d.name, { k: "memo", get: () => proj, truth: src } as any);   // AC-4: `refresh` re-asks the memo under the projection (S-keyed-refresh)
+            scope.vars.set(d.name, { k: "memo", get: () => proj, truth: src, store: proj } as any);   // AC-4: `refresh` re-asks the memo under the projection (S-keyed-refresh)
             break;
           }
           const fnDecl = this.fnOf(d.e, scope);
@@ -363,10 +378,16 @@ export class Oracle {
         case "effect": {                                                // EF: createEffect(compute, apply)
           const inputs = d.inputs; for (const e of inputs) this.hoistAwaits(null, e, scope, false);
           const apply = (vals: unknown[]) => { const env = new Map<string, unknown>(); vals.forEach((v, i) => env.set(`$${i}`, v)); const r = this.runStmts(d.body, scope, env); return typeof r === "function" ? (r as () => void) : undefined; };
-          let last: unknown[] | null = null;
-          createEffect(() => inputs.map(e => { const v = this.ev(e, scope); return isStore(v) ? readCopy(v) : v; }), {   // a store enters whole, as a snapshot
-            effect: (vals: unknown[]) => { if (last && last.length === vals.length && vals.every((v, i) => sameInput(v, last![i]))) return; last = vals; return apply(vals); },   // EF-3: fires when an input changed (an error in between is a change)
-            error: () => { last = null; },   // EF-2a: a failed input doesn't fire the apply; the next answer does
+          // EF-2: Solid's createEffect runs the last cleanup before every callback and compares nothing, so the value check sits in a
+          // memo over the inputs: an equal value stops there and neither cleans up nor fires. EF-2a: after a failed input the next
+          // value always fires, even if it equals the one before the failure.
+          let failed = false;
+          const vals = createMemo(() => inputs.map(e => { const v = this.ev(e, scope); return isStore(v) ? readCopy(v) : v; }), {   // a store enters whole, as a snapshot
+            equals: (a: unknown[], b: unknown[]) => !failed && a.length === b.length && a.every((v, i) => sameInput(v, b[i])),
+          } as any) as () => unknown[];
+          createEffect(vals as any, {
+            effect: (v: unknown[]) => { failed = false; return apply(v); },   // EF-3: fires when an input changed (an error in between is a change)
+            error: () => { failed = true; },   // EF-2a: a failed input doesn't fire the apply; the next answer does
           } as any);
           break;
         }
@@ -543,22 +564,29 @@ export class Oracle {
       }
       case "throw": throw untrack(() => this.ev(s.e, scope, env));
       case "action": this.lowerAction([], s.body, scope, env)(); return;
-      case "refresh": { const b = scope.lookup(s.name); if (!b || !("get" in b)) throw new Error("INVALID_REFRESH_TARGET"); const key = this.lastKey.get(s.name); if (key) this.forget(key); const d = Scope.all.find(x => x.vars.get(s.name) === b); for (const h of (d && this.hoistedByName.get(d)?.get(s.name)) ?? []) refresh(h as any); refresh((b.k === "store" ? (b.truth ?? b.get)() : ((b.k === "sig" || b.k === "memo") && (b as any).truth) || b.get) as any); return; }
-      case "affects": { const b = scope.lookup(s.name); if (!b || !("get" in b)) throw new Error("INVALID_AFFECTS_TARGET"); affects((b.k === "store" ? b.get() : b.get) as any); return; }   // a store binding's get wraps the store: Solid takes the store (#50)
+      case "refresh": { const b = scope.lookup(s.name); if (!b || !("get" in b)) throw new Error("INVALID_REFRESH_TARGET"); const key = this.lastKey.get(s.name); if (key) this.forget(key); const d = Scope.all.find(x => x.vars.get(s.name) === b); for (const h of (d && this.hoistedByName.get(d)?.get(s.name)) ?? []) refresh(h as any); refresh((b.k === "store" ? (b.truth ?? b.root ?? b.get)() : ((b.k === "sig" || b.k === "memo") && (b as any).truth) || b.get) as any); return; }
+      case "affects": { const b = scope.lookup(s.name); if (!b || !("get" in b)) throw new Error("INVALID_AFFECTS_TARGET"); affects((b.k === "store" ? (b.root ?? b.get)() : (b as any).store ?? b.get) as any); return; }   // a keyed equation's get wraps its projection: Solid takes the store   // a store binding's get wraps the store: Solid takes the store (#50)
       case "optimistic": case "write": {
         const b = s.target.ctx ? this.provision(s.target.name, scope) : scope.lookup(s.target.name);
         const v = untrack(() => this.ev(s.e, scope, env));          // W-6: a function value is Solid's updater form — the setters take it as is
         if (!b) throw new Error(`unbound ${s.target.name}`);
         if (b.k === "sig") { if (s.target.path.length) throw new Unsupported("path write to a signal"); (s.k === "optimistic" ? (b.setGuess ?? b.set) : b.set)(v); return; }
         if (b.k === "store") {
-          const path = s.target.path.map(p => typeof p === "string" ? p : String(untrack(() => this.ev(p, scope, env))));
+          const name = s.target.name, ctx = s.target.ctx;
+          const keys = s.target.path.map(p => {                   // W-7: a key that reads the written source is found on the draft, at the write
+            if (typeof p === "string") return p;
+            const ns = new Set<string>(); freeNames(p, new Set(), ns);
+            if (ctx || !ns.has(name)) { const k = String(untrack(() => this.ev(p, scope, env))); return k; }
+            return (d: unknown) => String(this.ev(p, scope, new Map(env).set(name, d)));
+          });
+          const at = (d: unknown) => keys.map(k => typeof k === "function" ? k(d) : k);
           if (s.k === "optimistic") {
             if (!b.setGuess) throw new Error(`a guess on ${s.target.name}, which the oracle did not mark as guessed`);
-            b.setGuess((d: any) => { if (path.length === 0) return typeof v === "function" ? (v as (x: unknown) => unknown)(d) : v; /* a whole guess is the setter\'s return, which Solid diffs shallowly against the view as guesses */ let o = d; for (const k of path.slice(0, -1)) o = o[k]; const last = path[path.length - 1]; if (typeof v !== "function") o[last] = v; else { const r = (v as (x: unknown) => unknown)(o[last]); if (r !== undefined) o[last] = r; } });   // W-6 per key
+            b.setGuess((d: any) => { const path = at(d); if (path.length === 0) return typeof v === "function" ? (v as (x: unknown) => unknown)(d) : v; /* a whole guess is the setter\'s return, which Solid diffs shallowly against the view as guesses */ let o = d; for (const k of path.slice(0, -1)) o = o[k]; const last = path[path.length - 1]; if (typeof v !== "function") o[last] = v; else { const r = (v as (x: unknown) => unknown)(o[last]); if (r !== undefined) o[last] = r; } });   // W-6 per key
             return;
           }
-          if (path.length === 0) b.set(v);
-          else b.setPath((d: any) => { let o = d; for (const k of path.slice(0, -1)) o = o[k]; const last = path[path.length - 1]; if (typeof v !== "function") o[last] = v; else { const r = (v as (x: unknown) => unknown)(o[last]); if (r !== undefined) o[last] = r; } });   // W-6 per key
+          if (keys.length === 0) b.set(v);
+          else b.setPath((d: any) => { const path = at(d); let o = d; for (const k of path.slice(0, -1)) o = o[k]; const last = path[path.length - 1]; if (typeof v !== "function") o[last] = v; else { const r = (v as (x: unknown) => unknown)(o[last]); if (r !== undefined) o[last] = r; } });   // W-6 per key
           return;
         }
         throw new Error(`W-1: write to non-source ${s.target.name}`);
@@ -741,6 +769,7 @@ const BUILTINS: Record<string, unknown> = {
   sum: (xs: number[]) => xs.reduce((a, b) => a + b, 0),
   fail: (msg: string) => { throw Object.assign(new Error(msg), { panic: true }); },   // R-f-3: a JS throw — a panic, not in the failure row
   every: (xs: unknown[], f: (x: unknown) => unknown) => xs.every(f),
+  indexOf: (xs: unknown[], f: (x: unknown) => unknown) => xs.findIndex(f),
   fetch: (key: string) => key,
 };
 export { flush, NotReadyError, resetErrorHalt };

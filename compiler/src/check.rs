@@ -2548,6 +2548,41 @@ impl<'a> Checker<'a> {
             );
         }
     }
+    /// AC-1k: whether a value fn reads the symbol `t`, through the fns it calls.
+    fn reaches_sym(&self, f: SId, t: SId, seen: &mut HashSet<SId>) -> bool {
+        if seen.contains(&f) {
+            return false;
+        }
+        let (Some(d), Some(denv)) = (self.syms[f].fn_decl, self.syms[f].decl_env) else { return false };
+        seen.insert(f);
+        let Decl::Fn { params, decls, tail, .. } = d else { return false };
+        let mut bound: HashSet<String> = params.iter().map(|p| p.name.clone()).collect();
+        for x in decls {
+            if let Some(n) = x.name() {
+                bound.insert(n.to_string());
+            }
+        }
+        let mut names = IndexSet::new();
+        for x in decls {
+            match x {
+                Decl::Eq { e, .. } => free_names(e, &bound, &mut names),
+                Decl::Source { init, .. } => free_names(init, &bound, &mut names),
+                _ => {}
+            }
+        }
+        free_names(tail, &bound, &mut names);
+        for n0 in names {
+            let n = strip_pre(&n0);
+            let Some(s) = self.lookup(denv, n) else { continue };
+            if s == t {
+                return true;
+            }
+            if self.syms[s].kind == SymKind::Fn && self.reaches_sym(s, t, seen) {
+                return true;
+            }
+        }
+        false
+    }
     /// SF-3: the reactive state a value fn reads, through the fns it calls; `None` if none.
     fn reach(&self, f: SId, seen: &mut HashSet<SId>) -> Option<String> {
         if seen.contains(&f) {
@@ -2907,7 +2942,14 @@ impl<'a> Checker<'a> {
                 _ => None,
             }
         };
-        let found = run_findings(stmts, action, bound, inferred, &RunOpts { ptypes, answered: if answers_in.is_some() { Some(&answered) } else { None }, stateful: if answers_in.is_some() { Some(&stateful) } else { None }, is_action: if actions_in.is_some() { Some(&is_action) } else { None }, callee: if callees_in.is_some() { Some(&callee) } else { None } });
+        let reaches = |f: &str, source: &str| -> bool {
+            let Some(env) = callees_in else { return false };
+            match (self.lookup(env, f), self.lookup(env, source)) {
+                (Some(f), Some(t)) if self.syms[f].kind == SymKind::Fn => self.reaches_sym(f, t, &mut HashSet::new()),
+                _ => false,
+            }
+        };
+        let found = run_findings(stmts, action, bound, inferred, &RunOpts { ptypes, answered: if answers_in.is_some() { Some(&answered) } else { None }, stateful: if answers_in.is_some() { Some(&stateful) } else { None }, is_action: if actions_in.is_some() { Some(&is_action) } else { None }, callee: if callees_in.is_some() { Some(&callee) } else { None }, reaches: if callees_in.is_some() { Some(&reaches) } else { None } });
         for f in found {
             let n = &f.name;
             match f.code {
@@ -2933,6 +2975,10 @@ impl<'a> Checker<'a> {
                         None => "an action holds its writes".into(),
                     };
                     self.err("STALE_NEXT_READ", "AC-1h", format!("{n} := … is computed from {n}, and it is held: {held} until the change settles (AC-1). Until then the next run reads the committed {n}, not this write, and computes the same value again (a counter mints one id twice). For the next run to build on the held value while the screen waits, read it with `latest {n}` (R-9), or write functionally (`{n} := v => …`, W-6) when this run doesn't need the value; for the write to show now, give it its own instant, `onFlush(() => {{ {n} := … }})` (EF-8)"))
+                }
+                Code::StaleIndex => {
+                    let v = f.via.clone().unwrap_or_default();
+                    self.err("STALE_INDEX", "AC-1k", format!("a write into {n} after an `await` finds its row by {v}, which reads {n} as this run read it: another change may hold a move of {n} by now, and the write lands on the held order, so it can hit another row — look the row up inside the brackets, where a read of {n} is taken at the write (`{n}…[indexOf({n}…, r => r.id == id)]`, W-7), or write functionally by id (`{n} := v => …`, W-6)"))
                 }
                 Code::StaleWriteBack => self.err("STALE_WRITE_BACK", "AC-1e", format!("{n} := … after an `await` is computed from {n} as it was read before that `await`: whatever changed {n} in between (another action, a reload) is overwritten — write functionally (`{n} := v => …`, W-6), which applies to {n} as it stands at the write, or guess it (`guess`, AC-3) and let the answer replace the guess")),
             }
@@ -4090,7 +4136,8 @@ impl<'a> Checker<'a> {
                     continue;
                 }
                 let absent = self.absent(s, &mut absent_memo, &mut HashSet::new());
-                let failing = !caught && self.syms[s].fails_t.is_some() && !self.sym_fails(s).cls.is_empty();
+                let cls = if !caught && self.syms[s].fails_t.is_some() { self.sym_fails(s).cls } else { IndexSet::new() };
+                let failing = !cls.is_empty();
                 if !absent && !failing {
                     continue;
                 }
@@ -4103,8 +4150,8 @@ impl<'a> Checker<'a> {
                 let from: Vec<SId> = if comp.is_some() { self.syms[s].expr.map(|(te, tenv)| risky.iter().copied().filter(|&u| u != s && self.depends_in(te, tenv, u, &mut HashSet::new(), false)).collect()).unwrap_or_default() } else { vec![] };
                 let site_args: Vec<(String, &'a Expr, EId)> = attrs.iter().filter(|a| !is_handler(&a.name)).map(|a| (field_of(&a.name), &a.e, env)).collect();
                 let disabled_by = |probes: bool| attrs.iter().any(|a| (a.name == "disabled" && self.sure_depends(&a.e, env, s, probes)) || (comp.is_some_and(|g| !is_handler(&a.name) && self.child_shows(g, &field_of(&a.name), probes, &site_args)) && (self.depends_in(&a.e, env, s, &mut HashSet::new(), probes) || from.iter().any(|&u| self.depends_in(&a.e, env, u, &mut HashSet::new(), probes)))));
-                let need_hold = absent && !disabled_by(true) && !self.region_reads(region, s, |r| r.provides.contains(HOLD));
-                let need_catch = failing && !disabled_by(false) && !self.region_reads_in(region, s, |r| r.catches.is_some(), false);
+                let need_hold = absent && !disabled_by(true) && !self.region_reads(region, s);
+                let need_catch = failing && !disabled_by(false) && !self.region_reads_failure(region, s, &cls);
                 if !need_hold && !need_catch {
                     continue;
                 }
@@ -4151,23 +4198,24 @@ impl<'a> Checker<'a> {
             }
             let g = self.syms[ps].region;
             let failing: Vec<SId> = (0..self.syms.len()).filter(|&t| matches!(self.syms[t].kind, SymKind::Eq | SymKind::Source) && self.syms[t].fails_t.is_some()).collect();
-            let failing: Vec<SId> = failing.into_iter().filter(|&t| !self.sym_fails(t).cls.is_empty()).collect();
+            let failing: Vec<(SId, IndexSet<String>)> = failing.into_iter().map(|t| (t, self.sym_fails(t).cls)).filter(|(_, cls)| !cls.is_empty()).collect();
             let sites: Vec<(RId, i64, String, &'a Expr, EId, Vec<(String, &'a Expr, EId)>)> = self.apps.iter().filter(|a| a.comp == g).flat_map(|a| a.args.iter().filter(|(n, _, _)| *n == f).map(move |(_, e, aenv)| (a.site, a.line, a.tag.clone(), *e, *aenv, a.args.clone()))).collect();
             'site: for (site, sline, tag, e, aenv, args) in sites {
-                for &t in &failing {
-                    if !self.depends_in(e, aenv, t, &mut HashSet::new(), false) || self.region_reads_in(site, t, |r| r.catches.is_some(), false) {
+                for (t, cls) in &failing {
+                    let t = *t;
+                    if !self.depends_in(e, aenv, t, &mut HashSet::new(), false) || self.region_reads_failure(site, t, cls) {
                         continue;
                     }
                     // a failure `t` takes from another failing value `u` is shown wherever `u` is
                     let from = |u: SId| u != t && self.syms[t].expr.is_some_and(|(te, tenv)| self.depends_in(te, tenv, u, &mut HashSet::new(), false));
-                    if failing.iter().any(|&u| from(u) && self.region_reads_in(site, u, |r| r.catches.is_some(), false)) {
+                    if failing.iter().any(|(u, ucls)| from(*u) && self.region_reads_failure(site, *u, ucls)) {
                         continue;
                     }
                     // the child covers it when its `disabled`, or the content of an `errored` region around the element,
                     // reads a prop this site binds to a value that reads `t` (it then fails with it, and the region shows it)
                     let covered = args.iter().any(|(gf, ge, genv)| {
                         self.depends_in(ge, *genv, t, &mut HashSet::new(), false)
-                            && (attrs.iter().any(|a| a.name == "disabled" && reads_member_sure(&a.e, &root, gf, Some((root.as_str(), &args)))) || self.region_reads_member(region, &root, gf, Some((root.as_str(), &args))))
+                            && (attrs.iter().any(|a| a.name == "disabled" && reads_member_sure(&a.e, &root, gf, Some((root.as_str(), &args)))) || self.region_fails(region, cls, |rd| self.depends_member_sure(rd.e, rd.env, &root, gf, Some((root.as_str(), &args)))))
                     });
                     if !covered {
                         let tn = self.syms[t].name.clone();
@@ -4235,19 +4283,6 @@ impl<'a> Checker<'a> {
             }
             hit
         }) || self.handlers.iter().any(|h| in_g(h.region) && h.attrs.iter().any(|a| a.name == "disabled" && reads_member_sure(&a.e, &root, f, site)))
-    }
-    fn region_reads_member(&self, r: RId, root: &str, f: &str, site: SiteArgs) -> bool {
-        let mut cur = Some(r);
-        while let Some(c) = cur {
-            if self.regions[c].catches.is_some() && self.readers.iter().any(|rd| self.inside(rd.region, c) && self.depends_member_sure(rd.e, rd.env, root, f, site)) {
-                return true;
-            }
-            if self.regions[c].is_component_root {
-                break;
-            }
-            cur = self.regions[c].parent;
-        }
-        false
     }
 
     // AC-1j. Check the consumer, after all writers (including guesses) have resolved.
@@ -4399,7 +4434,7 @@ impl<'a> Checker<'a> {
                                     && (self.asks_about(t, &inputs) || self.unpainted(t))
                                     && !attrs.iter().any(|a| a.name == "disabled" && self.depends(&a.e, env, t, &mut HashSet::new()))
                                     && !(!submits.is_empty() && submits.iter().all(|b| b.iter().any(|a| a.name == "disabled" && self.depends(&a.e, env, t, &mut HashSet::new()))))
-                                    && !self.region_reads(region, t, |r| r.provides.contains(HOLD))
+                                    && !self.region_reads(region, t)
                                     && !site.is_some_and(|i| self.site_covers(i, t, attrs, region))
                                 {
                                     seen.insert(t);
@@ -4459,7 +4494,7 @@ impl<'a> Checker<'a> {
     /// (or a `loading` region around it in the child) reads a prop this app binds to a value that reads `t`.
     fn site_covers(&self, i: usize, t: SId, attrs: &[Attr], region: RId) -> bool {
         let ap = &self.apps[i];
-        if self.region_reads(ap.site, t, |r| r.provides.contains(HOLD)) {
+        if self.region_reads(ap.site, t) {
             return true;
         }
         // the app itself sits in a `loading` region and hands the child a value that reads `t`: the child is shown
@@ -4794,28 +4829,48 @@ impl<'a> Checker<'a> {
         }
         false
     }
-    /// R-8: some region around `r` that is `kind` has a reader of `s` in it.
-    fn region_reads(&self, r: RId, s: SId, kind: impl Fn(&Region) -> bool) -> bool {
-        self.region_reads_in(r, s, kind, true)
+    /// R-8: some `loading` region around `r` has a reader of `s` in it. A reader inside a nested `loading` doesn't count:
+    /// that one takes the wait, so the outer content stays on screen.
+    fn region_reads(&self, r: RId, s: SId) -> bool {
+        self.around(r).into_iter().filter(|&c| self.regions[c].provides.contains(HOLD)).any(|c| {
+            self.readers.iter().any(|rd| {
+                self.inside(rd.region, c)
+                    && !self.between(rd.region, c).any(|m| self.regions[m].provides.contains(HOLD))
+                    && self.depends_in(rd.e, rd.env, s, &mut HashSet::new(), true)
+            })
+        })
     }
-    /// `probes`: whether a read under `pending?` counts. For the failure half it does not: the region catches only
-    /// what its content reads (ruled 2026-11-13, found by the desk9 reference's fuzz seed 11).
-    fn region_reads_in(&self, r: RId, s: SId, kind: impl Fn(&Region) -> bool, probes: bool) -> bool {
-        let mut cur = Some(r);
-        while let Some(c) = cur {
-            if kind(&self.regions[c]) {
-                for rd in &self.readers {
-                    if self.inside(rd.region, c) && self.depends_in(rd.e, rd.env, s, &mut HashSet::new(), probes) {
-                        return true;
-                    }
-                }
-            }
-            if self.regions[c].is_component_root {
-                break;
-            }
-            cur = self.regions[c].parent;
+    /// R-8, the failure half: whichever of its classes `cls` the value fails with, some `errored` region around `r` has a
+    /// reader (`reads`) whose failure gets to it. A nested `errored` takes the classes it catches (R-f-4) and lets the
+    /// others through.
+    fn region_fails(&self, r: RId, cls: &IndexSet<String>, reads: impl Fn(&ReaderRec<'a>) -> bool) -> bool {
+        let regions: Vec<RId> = self.around(r).into_iter().filter(|&c| self.regions[c].catches.is_some()).collect();
+        if regions.is_empty() {
+            return false;
         }
-        false
+        let from: Vec<RId> = self.readers.iter().filter(|rd| regions.iter().any(|&c| self.inside(rd.region, c)) && reads(rd)).map(|rd| rd.region).collect();
+        cls.iter().all(|k| {
+            regions.iter().any(|&c| from.iter().any(|&f| self.inside(f, c) && !self.between(f, c).any(|m| self.regions[m].catches.as_ref().is_some_and(|x| x.caught(k)))))
+        })
+    }
+    /// `region_fails` for the readers of `s`. A read under `pending?` doesn't count: the region catches only what its
+    /// content reads (ruled 2026-11-13, found by the desk9 reference's fuzz seed 11).
+    fn region_reads_failure(&self, r: RId, s: SId, cls: &IndexSet<String>) -> bool {
+        self.region_fails(r, cls, |rd| self.depends_in(rd.e, rd.env, s, &mut HashSet::new(), false))
+    }
+    /// `r` and the regions around it, up to its component's root.
+    fn around(&self, r: RId) -> Vec<RId> {
+        let mut out = vec![r];
+        let mut c = r;
+        while let Some(p) = self.regions[c].parent.filter(|_| !self.regions[c].is_component_root) {
+            out.push(p);
+            c = p;
+        }
+        out
+    }
+    /// The regions from `r` (included) out to `anc` (not included), for an `r` inside `anc`.
+    fn between(&self, r: RId, anc: RId) -> impl Iterator<Item = RId> + '_ {
+        std::iter::successors(Some(r), |&c| self.regions[c].parent).take_while(move |&c| c != anc)
     }
     fn inside(&self, r: RId, anc: RId) -> bool {
         let mut cur = Some(r);
@@ -5829,6 +5884,100 @@ export default component App() {
         // which the click never reads (and has a first paint); `in` sits in detail's region, `off` and the first form
         // are disabled on it
         assert_eq!(got, vec![27, 32], "{:?}", codes(src, false));
+    }
+
+    /// 06 AC-3a, 04 R-8: a `loading` nested in the one around the element takes the wait, so the outer one doesn't cover.
+    #[test]
+    fn guess_while_loading_nested_region() {
+        let src = r#"export default component App() {
+  source sel := 1
+  source items = await fetch("items:" + sel)
+  source note := ""
+  action add(t: string) {
+    try {
+      guess items := xs => [...xs, t]
+      await fetch("add:" + sel + "," + t)
+      refresh items
+    } catch (e) {
+      note := e.message
+    }
+  }
+  <button onClick={() => { sel := sel + 1 }}>next</button>
+  errored fallback(e) { <p>failed</p> } {
+    loading fallback { <p>loading</p> } {
+      loading on(sel) fallback { <p>loading items</p> } {
+        <p>{items.length}</p>
+        <button onClick={() => { add("in") }}>in</button>
+      }
+      <button onClick={() => { add("between") }}>between</button>
+    }
+  }
+}
+"#;
+        let got: Vec<i64> = codes(src, false).iter().filter(|(_, c)| c == "GUESS_WHILE_LOADING").map(|(l, _)| *l).collect();
+        assert_eq!(got, vec![21], "{:?}", codes(src, false));
+    }
+
+    /// 04 R-8, R-f-4: a nested `errored` takes only the classes it catches; the others get to the outer region, which goes
+    /// with the element in it. `n` fails with `Missing` and `Error`, `m` with `Missing` only, `items` with `Error` only.
+    #[test]
+    fn snapshot_nested_typed_errored() {
+        let src = r#"error Missing(m: string)
+export default component App() {
+  source sel := 1
+  source msg := ""
+  items = await fetch("l:" + sel) -> ""
+  m = sel > 2 ? throw Missing("m") : sel
+  n = items.length > 3 ? throw Missing("n") : items.length
+  errored fallback(e) { <p>all</p> } {
+    errored fallback(e: Missing) { <p>missing</p> } {
+      <p>{items} {m} {n}</p>
+      <button onClick={() => { msg := items + m + n }}>in</button>
+    }
+    <button onClick={() => { msg := items }}>through</button>
+    <button onClick={() => { msg := "" + m }}>taken</button>
+    <button onClick={() => { msg := "" + n }}>some taken</button>
+  }
+  errored fallback(e) { <p>all</p> } {
+    errored fallback(e) { <p>any</p> } { <p>{items}</p> }
+    <button onClick={() => { msg := items }}>all taken</button>
+  }
+  errored fallback(e) { <p>all</p> } {
+    errored fallback(e: Missing) { <p>missing</p> } { <p>{n}</p> }
+    <p>{n}</p>
+    <button onClick={() => { msg := "" + n }}>read outside too</button>
+  }
+}
+"#;
+        let got: Vec<i64> = codes(src, false).iter().filter(|(_, c)| c == "UNGUARDED_SNAPSHOT").map(|(l, _)| *l).collect();
+        assert_eq!(got, vec![14, 15, 19], "{:?}", codes(src, false));
+    }
+
+    /// The same through a prop: the child's nested regions decide which of the value's failures take its button away.
+    #[test]
+    fn snapshot_nested_typed_errored_prop() {
+        let src = r#"error Missing(m: string)
+component Card(props: { v: string }) {
+  errored fallback(e) { <p>all</p> } {
+    errored fallback(e: Missing) { <p>missing</p> } { <p>{props.v}</p> }
+    <button onClick={() => { log(props.v) }}>through</button>
+  }
+}
+component Line(props: { v: string }) {
+  errored fallback(e) { <p>all</p> } {
+    errored fallback(e) { <p>any</p> } { <p>{props.v}</p> }
+    <button onClick={() => { log(props.v) }}>taken</button>
+  }
+}
+export default component App() {
+  source sel := 1
+  items = await fetch("l:" + sel) -> ""
+  <Card v={items} />
+  <Line v={items} />
+}
+"#;
+        let got: Vec<i64> = codes(src, false).iter().filter(|(_, c)| c == "UNGUARDED_SNAPSHOT").map(|(l, _)| *l).collect();
+        assert_eq!(got, vec![11], "{:?}", codes(src, false));
     }
 
     /// 06 AC-3a, first load: a guess on a value whose own `await` has no first paint, from an element not covered,

@@ -52,6 +52,8 @@ Expr      ::= TypeScript's, without assignment, `this`, `function`, `new` on rea
   is an action too (AC-1b).
 - An action with no `await` (`select(id) { selected := id }`) is an ordinary instant.
 - A call passes one argument per parameter (AC-1f, `ARGUMENT_COUNT`).
+- Assign a known replacement directly (`title := newTitle`). To transform a value, prefer a functional write
+  (`items := xs => [...xs, item]`). Use the parameter for the current value so updates in one instant compose (W-4, W-6).
 - `push`, `splice`, `sort` and the other in-place array methods are refused on a source's, an equation's, props' or a
   context's value. A functional write's parameter is a draft you may change in a block: `xs := v => { v.push(x) }`
   writes the changed draft; `xs := v => v.push(x)` would write push's result and is refused. In an equation compute a
@@ -63,12 +65,14 @@ Expr      ::= TypeScript's, without assignment, `this`, `function`, `new` on rea
   same change: its writes land with the body's end. A rejected body commits its plain writes and reverts its guesses
   (AC-1, DV-2).
 - `guess x := e`: a guess on a source or an equation, shown now, kept until the action's change commits or `x`'s own
-  answer differs (AC-3, H-11); on a `:=` source the truth is its plain writes, which land with that change. Guesses on one source hold together.
+  answer differs (AC-3, H-11); on a `:=` source the truth is its plain writes, which land with that change. Guesses on one source hold together, unless a guess changes nothing (`guess err := ""` while `err` is `""`): that one is no guess and joins nothing, unless it is a list or record guess made while another action's guess has added, removed or replaced the list's rows: it then holds with that action. Another action's guess on one row's field doesn't count (H-11).
 - `refresh x`: asks `x` again, quietly (no `pending?`; the old value stays up until the new one lands). Inside an
   action, the answer lands with the action's commit (AC-4).
 - `affects x`: `pending? x` is true until this change commits (AC-5).
-- `onFlush(() => { … })`: runs right after this run's instant, even while the action holds it. Use it for a write
-  that must land now, such as clearing an input (EF-8). `onSettled(() => { … })` runs when the change commits (EF-7).
+- `onFlush(() => { … })` schedules a **new instant** for each callback, in registration order, even while the
+  current change is held (EF-8). Use it to clear an input or to start actions that should settle independently.
+  Give each such action its own callback. Shared dependencies can still join their holds (H-3).
+- `onSettled(() => { … })` runs when the change commits (EF-7).
 - An action's error: `err := ""` and `guess err := ""` at the start, `err := e.message` in the catch. The plain writes land
   when the action ends, so without the guess (AC-3) the old error stays up until the server answers. Don't clear after the
   `await`: that can wipe a later try's error. If two tries both fail, the last failure to arrive shows.

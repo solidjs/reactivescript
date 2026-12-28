@@ -243,6 +243,37 @@ export default component App() {
 ```
 
 
+### STALE_INDEX
+
+A write after an `await` that finds its row by an index read earlier in the run can hit the wrong row. While the run
+waited, another change may have moved the list and still be holding the move: the run's reads see the old order, but
+the write lands on the held one (AC-1k). Look the row up inside the brackets, where a read of the source you write is
+taken at the write, on the list the write lands on (W-7), or write functionally by id (W-6).
+
+```rx before
+export default component App() {
+  source issues := { list: [{ id: 1, who: "" }] }
+  action claim(id: number) {
+    let owner = await fetch("own" + str(id)) catch (e) => "?"
+    let i = indexOf(issues.list, x => x.id == id)
+    issues.list[i].who := owner
+  }
+  <p>{len(issues.list)}</p>
+}
+```
+
+```rx after
+export default component App() {
+  source issues := { list: [{ id: 1, who: "" }] }
+  action claim(id: number) {
+    let owner = await fetch("own" + str(id)) catch (e) => "?"
+    issues.list[indexOf(issues.list, x => x.id == id)].who := owner
+  }
+  <p>{len(issues.list)}</p>
+}
+```
+
+
 ### STALE_NEXT_READ
 
 A handler that calls an action joins that action's change, and an action holds its writes until it settles, so a

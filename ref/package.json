@@ -9,6 +9,7 @@
     "compiled": "node --experimental-strip-types --conditions=browser --conditions=development compile/run.ts",
     "ssr": "node --experimental-strip-types ssr/run.ts",
     "types": "node --experimental-strip-types types/run.ts",
+    "fuzz": "node --experimental-strip-types --conditions=browser --conditions=development fuzz/run.ts",
     "crate": "node --experimental-strip-types crate.ts",
     "model": "node --experimental-strip-types model.ts"
   },
