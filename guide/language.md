@@ -93,13 +93,15 @@ component IssueList(props: { issues: Issue[] }) {
 Handlers, `action` bodies and `effect` apply blocks:
 
 ```rx
-<button onClick={() => { count := count + 1 }}>+</button>
+<button onClick={() => { count := n => n + 1 }}>+</button>
 
 effect (count) { log($0) }   // runs after `count` changes; `$0` is its value (async.md §6)
 ```
 
-- A write is `x := v`, `x.field := v`, `xs[i].done := v`, or functional `x := old => …` (applied to the slot as it
-  stands at the write).
+- **Replacing a value?** Assign it directly with `x := v`, `x.field := v` or `xs[i].done := v`.
+- **Transforming existing state?** Prefer a functional write like `count := n => n + 1` or
+  `items := xs => xs.filter(x => x.id !== id)`. The parameter includes earlier writes in the same instant (W-6).
+  An ordinary read still sees the committed value (W-4).
 - `let`/`const` (destructuring too: `let { a, b } = pair` takes snapshots), `if`, `try`/`catch`/`finally`, `return`, `throw` work as in TypeScript (no `for`/`while` loops:
   use array methods).
 - Browser and JS globals (`console`, `document`, `window`) are not in scope. `log(…)` prints; anything else from
