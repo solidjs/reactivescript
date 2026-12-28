@@ -440,8 +440,9 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   as Solid's per-node override: the rest of `x` is the truth beneath the
   guess, a new answer corrects only where it differs at a guessed key, and
   equal there it confirms silently (S-store-6). A question re-asked by an
-  action that guessed (`refresh x`) is authoritative work in flight: the
-  change waits for that answer before the body-end correction (D-34) — for
+  action (`refresh x`) is authoritative work in flight: the change waits
+  for that answer, whether or not the action guessed (AC-4), and so does
+  the body-end correction (D-34) — for
   a guess on `x` itself, and for a guess on another source whose truth may
   follow `x` (S-app-todos: an add guessed in its own list stays until the
   re-asked server list brings the row; a declined toggle's revert and its
@@ -507,7 +508,11 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   (S-solid-26 instants 4–5, S-solid-37). On a question source it drops a
   write's override (S-store-4). Issued inside an open change, the landing is
   staged into that change and reveals at its commit, still quiet (Solid
-  D-31; S-solid-26 instant 7). Any other target is `INVALID_REFRESH_TARGET`.
+  D-31; S-solid-26 instant 7). Issued by an action, it holds the action's
+  change until it lands, even after the body has returned: a catch's
+  error message shows with the re-asked answer (S-hold-8; found by the
+  fuzzer, 2026-12-28, as Solid's transition waits for the refresh it
+  started). Any other target is `INVALID_REFRESH_TARGET`.
   An awaited `refresh x` resolves when the re-ask lands (not in `ref/`).
 - **AC-5 (affects).** `affects x`, in imperative scope anywhere, declares
   that work now in flight will change `x`: `pending? x` is `true` until

@@ -129,6 +129,7 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
   const registry = new Map<string, Entry[]>();
   const contexts = new Map<string, ReturnType<typeof createContext<Entry | undefined>>>();
   const storeAccs = new WeakSet<object>();
+  const innerOf = new WeakMap<object, () => unknown>();            // AC-5: a `:=` record or list source's accessor (a signal holding a store) -> that store: `affects` pends its fields too
   const rootOf = new WeakMap<object, () => unknown>();             // ST-5: a boxed question store's accessor (`store.v`) -> its store, which `refresh`/`affects` take
   const modules = new Map<unknown, Record<string, unknown>>();
   // An equation's hoisted awaits, re-asked with it by `refresh`. They are emitted just before the equation and claimed
@@ -198,6 +199,7 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
           const acc = () => view; storeAccs.add(acc);
           return [acc, { ...w, guess: guessInto(setView) }];
         }
+        innerOf.set(get, () => store);
         return [get, w];
       }
       const [get, set] = createSignal(init);
@@ -315,7 +317,7 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
     onSettled: (f: () => void) => onSettled(f),                             // EF-7
     onFlush: (f: () => void) => onFlush(f),                                 // EF-8
     refresh(name: string, get: Acc) { const key = lastKey.get(name); if (key) flights.delete(key); for (const h of hoistedOf.get(get) ?? []) refresh(h as any); const t = truthOf.get(get) ?? caughtOf.get(get) ?? get; refresh((rootOf.get(t)?.() ?? (storeAccs.has(t) ? t() : t)) as any); },
-    affects: (get0: Acc) => { const get = caughtOf.get(get0) ?? get0; affects((rootOf.get(get)?.() ?? (storeAccs.has(get) ? get() : get)) as any); },   // a structured source's accessor wraps its store: Solid takes the store (#50), as `refresh` above
+    affects: (get0: Acc) => { const get = caughtOf.get(get0) ?? get0; affects((rootOf.get(get)?.() ?? (storeAccs.has(get) ? get() : get)) as any); const inner = innerOf.get(get); if (inner) affects(inner() as any); },   // a structured source's accessor wraps its store: Solid takes the store (#50), as `refresh` above
     preOr: (v: unknown, init: () => unknown) => v === undefined ? init() : v,
 
     // ---- modules (09 MO-1): a dependency's factory runs once per app; its exports are shared by every importer ----
