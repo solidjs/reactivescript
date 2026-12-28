@@ -12,9 +12,6 @@ export default component App() {
     affects items
     try { await fetch(k) } catch (e) {}
   }
-  action edit(k) {
-    try { guess items[0].t := "z"; await fetch(k) } catch (e) {}
-  }
 
   <ul>{for r in items { <li>{r.t}{pending? r.t ? "*" : ""}</li> }}</ul>
 }
@@ -31,8 +28,6 @@ export default component App() {
 `affects items` declares that work in flight will change the list, so every
 probe of it is pending, a row's field included.
 
-`edit` is never called here: its path guess makes `items` a store (ST-2a).
-Without it, the compiled app keeps `items` a signal, and a row's field read
-through `for` is a plain object read that `affects` doesn't reach: the
-compiled app shows `ab` at instant 1 while the oracle and the interpreter
-show `a*b*` (open, found by the fuzzer).
+The compiled app's `:=` list is a signal holding a store; `affects` used to
+reach only the signal, so a row's field showed `ab` at instant 1 (found by
+the fuzzer). It now pends the store too.

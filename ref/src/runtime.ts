@@ -958,7 +958,7 @@ export class Runtime {
           if ([...reads].some(r => r.value instanceof PendingVal || open(r.heldBy) || open(r.affectedBy))) return true;
           let root: Expr = e.e; while (root.k === "member" || root.k === "index") root = root.o;   // a row of a list (`for r in items`, `pending? r.t`): the list's `affects` pends it too (AC-5)
           const row = root.k === "id" ? (env?.has(root.name) ? env.get(root.name) : (region.lookup(root.name) as { constant?: unknown } | undefined)?.constant) : undefined;
-          if (isObj(row)) for (const n of this.allNodes()) if (open(n.affectedBy) && (n.value === row || (Array.isArray(n.value) && n.value.includes(row)))) { this.track(n, ""); return true; }
+          if (isObj(row)) for (const n of this.allNodes()) if (open(n.affectedBy) && [n.value, n.hasGuess ? n.guess : undefined].some(v => v === row || (Array.isArray(v) && v.includes(row)))) { this.track(n, ""); return true; }
           return false;
         }
         if (this.tracking) { this.addLane(n); this.tracking.probed.add(n); }
