@@ -650,10 +650,12 @@ export class Runtime {
       }
       case "el": { for (const c of i.children) this.commitItem(c, g); return; }
       case "mif": {
+        if (i.inflight && g !== null && i.cond.lane) { const h = this.frozenGroup(i.cond); if (h !== null) i.inflight.openedBy = h; }   // D-34: a branch over a frozen guess opens with the guess's hold
         if (i.inflight !== i.committed && i.inflight && (g === null || this.find(i.inflight.openedBy) === g)) { i.committed?.inst.region.dispose(); i.committed = i.inflight; }
         if (i.committed) this.commit(i.committed.inst, g); return;
       }
       case "mfor": {
+        if (g !== null && i.xs.lane) { const h = this.frozenGroup(i.xs); if (h !== null) i.rowsOpenedBy = h; }   // D-34: rows over a frozen guess change with the guess's hold
         if (g === null || this.find(i.rowsOpenedBy) === g) { for (const r of i.committedRows) if (!i.inflightRows.includes(r)) r.region.dispose(); i.committedRows = i.inflightRows; }
         for (const r of i.committedRows) this.commit(r.inst, g); return;
       }
@@ -863,6 +865,8 @@ export class Runtime {
   /** A lane reader keeps what it showed while its lane is held (H-7) or its guess is frozen (D-34). A verdict (`pending?`) is
    *  frozen only by a held lane: D-34 keeps a corrected guess's value on screen, and Solid's isPending reads the held write. */
   private readerHeld(n: Node) { return n.pendingProbe ? [...n.inLanes].some(l => this.heldLanes.has(l)) : this.laneHeld(n); }
+  /** D-34: the open hold of a guess, corrected by an answer, that n's lane reads (the screen keeps the guess until it commits). */
+  private frozenGroup(n: Node): number | null { for (const l of n.inLanes) if (this.frozen(l)) return this.find(l.guessBy!); return null; }
   private laneHeld(n: Node) { return [...n.inLanes].some(l => this.heldLanes.has(l) || this.frozen(l)); }
   /** A tracked read of a reactive node from reactive scope: guesses (H-11), lanes (R-10), serving (D-3), taint. */
   /** ST-2a: a structured source's value is its store. Whoever saved it holds the store, not a copy: a read that
