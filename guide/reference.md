@@ -65,7 +65,7 @@ Expr      ::= TypeScript's, without assignment, `this`, `function`, `new` on rea
   same change: its writes land with the body's end. A rejected body commits its plain writes and reverts its guesses
   (AC-1, DV-2).
 - `guess x := e`: a guess on a source or an equation, shown now, kept until the action's change commits or `x`'s own
-  answer differs (AC-3, H-11); on a `:=` source the truth is its plain writes, which land with that change. Guesses on one source hold together, unless a guess changes nothing (`guess err := ""` while `err` is `""`): that one is no guess and joins nothing, unless it is a list or record guess made while another action's guess has added, removed or replaced the list's rows: it then holds with that action. Another action's guess on one row's field doesn't count (H-11).
+  answer differs (AC-3, H-11); on a `:=` source the truth is its plain writes, which land with that change. Guesses on one source hold together (on a keyed list, guesses on the same row: a whole-list guess counts only the rows it changes), unless a guess changes nothing (`guess err := ""` while `err` is `""`): that one is no guess and joins nothing, unless it is a list or record guess made while another action's guess has added, removed or replaced the list's rows: it then holds with that action. Another action's guess on one row's field doesn't count (H-11).
 - `refresh x`: asks `x` again, quietly (no `pending?`; the old value stays up until the new one lands). Inside an
   action, the answer lands with the action's commit (AC-4).
 - `affects x`: `pending? x` is true until this change commits (AC-5).
