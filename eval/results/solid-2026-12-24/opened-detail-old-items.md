@@ -1,4 +1,4 @@
-Title: A detail opened by a guess under a held selection shows the items of the previous selection
+Filed as solidjs/solid#5721.
 
 Card 5 is selected. Its items and the lists it could be in are still being asked for, so the selection is held and the page shows no detail. Then the user moves card 5, a guess that writes both lists. When the lists have answered, the detail opens for card 5 and says "0 items", which is what nothing selected shows. Card 5 has two. It stays "0 items" after its items have arrived, until the move is accepted and the lists have answered again.
 

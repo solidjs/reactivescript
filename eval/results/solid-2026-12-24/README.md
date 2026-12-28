@@ -7,10 +7,10 @@ replayed, cut down, and rewritten in plain Solid.
 | --- | --- |
 | board-rx-opus-6 12 | Solid: `second-guess-held-selection` (solidjs/solid#5622) |
 | board-rx-opus-4 11, limit 8 | Solid: `opened-content-old-answer` (solidjs/solid#5635) |
-| board-rx-haiku-1 limit 15 | Solid: `projection-misses-guess` (solidjs/solid#5636), then `rows-beside-answer` for seed 15 |
-| board-rx-haiku-2 limit 12 | Solid: `guess-over-failed-value` (solidjs/solid#5639), then `failed-list-asked-again` |
+| board-rx-haiku-1 limit 15 | Solid: `projection-misses-guess` (solidjs/solid#5636), then `rows-beside-answer` (solidjs/solid#5723) for seed 15 |
+| board-rx-haiku-2 limit 12 | Solid: `guess-over-failed-value` (solidjs/solid#5639), then `failed-list-asked-again` (solidjs/solid#5722) |
 | desk9-rx-haiku-4 1 | Solid: `effect-misses-guess` (solidjs/solid#5637) |
-| board-rx-haiku-6 17, limit 5 | Solid: `placeholder-beside-answer` (solidjs/solid#5638), then `old-id-new-title` for limit 5 |
+| board-rx-haiku-6 17, limit 5 | Solid: `placeholder-beside-answer` (solidjs/solid#5638), then `old-id-new-title` (solidjs/solid#5724) for limit 5 |
 | board-rx-haiku-6 15, limit 15 | the app: it guesses into a checklist that hasn't loaded, from a button outside that checklist's `loading`. The compiler should have refused it (`nested-loading-cover.patch`) |
 | desk9-rx-haiku-3 13, 15 | the app: Related sits in a `loading` without `on(title)`, so a guessed title waits for its search |
 | desk9-rx-opus-4 3, 18 | the app: a write log kept by hand |

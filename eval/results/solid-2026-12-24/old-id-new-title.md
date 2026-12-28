@@ -1,4 +1,4 @@
-Title: A held selection shows the new title beside the old id
+Filed as solidjs/solid#5724.
 
 Card 5 is selected, and its items never arrive. Then come an accepted write on the card, a rename, an add that is still out, and a switch to card 3. The switch is held, and the page still shows card 5. When the other list, `todo`, answers, the title changes to card 3's and the id stays 5. So the page says "#5 C", a card that doesn't exist. It is still there after `done` answers, and goes away when the add is accepted.
 

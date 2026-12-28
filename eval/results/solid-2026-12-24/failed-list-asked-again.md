@@ -1,4 +1,4 @@
-Title: While a failed list is asked again after an action, a new reader shows its old items beside the error
+Filed as solidjs/solid#5722.
 
 The list's re-ask failed, so the page shows its error. An action then guesses on the list and is accepted, and the list is asked again. Until that answer arrives, a reader that mounts now shows the guess over the last good answer, while the reader already on screen keeps the error. One part of the page says the list failed and another shows its items.
 

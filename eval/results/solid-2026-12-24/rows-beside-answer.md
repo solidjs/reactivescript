@@ -1,4 +1,4 @@
-Title: Rows read right after the async answer they come from miss a guess
+Filed as solidjs/solid#5723.
 
 `rows` is a keyed projection of `list`, an optimistic value over an async answer. While the answer is asked again, an action guesses on the list. A reader of `list` shows the guess. A reader of `answer() && rows` doesn't: it keeps the removed row.
 
