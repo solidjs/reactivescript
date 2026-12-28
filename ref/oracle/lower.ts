@@ -330,7 +330,7 @@ export class Oracle {
             const seed = untrack(() => this.ev(seedE.init!, scope));
             const body = d.e.body;
             const proj = createProjection((draft: any) => { const s2 = new Scope(scope); s2.vars.set("d", { k: "const", value: draft }); this.runDraft(body, s2); }, seed as any);
-            scope.vars.set(d.name, { k: "memo", get: () => proj });
+            scope.vars.set(d.name, { k: "memo", get: () => proj, store: proj } as any);   // `affects` takes the projection
             break;
           }
           if (this.optimisticTargets.has(d.name) && !d.deferred) {     // AC-3 over an equation: Solid's createOptimistic(fn) / createOptimisticStore(fn, seed) — derived, its setter only guesses
