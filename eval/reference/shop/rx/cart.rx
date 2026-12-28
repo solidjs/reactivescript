@@ -16,17 +16,19 @@ export fn usd(c: number): string => "$" + (c / 100).toFixed(2)
 
 export source cartAns = await fetchCart() -> null
 export lines key sku = cartAns == null ? [] : cartAns.lines
-// the applied promo as shown: a removal guesses it away
+// the promo as shown: applying a code guesses it, a removal guesses it away. While a guessed code isn't the server's,
+// it is being applied.
 export promo = cartAns == null ? null : cartAns.promo
+export applying = cartAns != null && promo != null && promo != cartAns.promo
 
 // The cart page's own state lives with the cart: that page shows only the cart.
 export source changeError: string := ""
 export source promoError: string := ""
 export source promoInput: string := ""
-export source applying: string := ""
-export source placing: boolean := false
 export source orderError: string := ""
-export source orderStatus: string := ""
+// the last order placed from this cart: `pending? placed` while an order is being placed
+export source placed: { id: number; total: number } | null := null
+export placing = pending? placed
 
 export action typePromo(code: string) {
   promoInput := code
@@ -56,7 +58,7 @@ export action change(sku: string, name: string, price: number, i: number, qty: n
 export action apply(code: string) {
   affects cartAns
   try {
-    guess applying := code
+    guess promo := code
     promoError := ""
     guess promoError := ""
     let c = await applyPromo(code)
@@ -81,12 +83,12 @@ export action unapply() {
 }
 
 export action order() {
+  affects placed
   try {
-    guess placing := true
     orderError := ""
     guess orderError := ""
     let r = await placeOrder()
-    orderStatus := `order #${r.id} placed · ${usd(r.total)}`
+    placed := r
   } catch (e) {
     orderError := e.message
   }
@@ -98,17 +100,18 @@ fn merged(ls: Line[], add: Line[]): Line[] =>
   [...ls.map(l => ({ ...l, qty: l.qty + add.filter(a => a.sku == l.sku).reduce((n, a) => n + a.qty, 0) })),
    ...add.filter(a => !ls.some(l => l.sku == a.sku))]
 
-// Ordering again, from the orders page: its error is that page's, so the page passes the writer.
-export type Failed = (id: number, m: string) => void
+// Ordering again, from the orders page. The cart is written here; the error belongs to the order's detail on that
+// page, so the detail hands over its writer (O-4).
+export type Failed = (m: string) => void
 export action again(id: number, add: Line[], failed: Failed) {
   affects cartAns
-  failed(id, "")
+  failed("")
   try {
     guess lines := ls => merged(ls, add)
     let c = await reorder(id)
     cartAns := c
   } catch (e) {
-    failed(id, e.message)
+    failed(e.message)
   }
 }
 

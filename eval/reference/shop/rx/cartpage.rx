@@ -1,6 +1,6 @@
 // The cart page: a view of the app's cart (cart.rx). Everything it shows and edits lives with the cart.
 
-import { cartAns, lines, promo, promoError, promoInput, applying, placing, orderError, orderStatus,
+import { cartAns, lines, promo, promoError, promoInput, applying, placing, placed, orderError,
   typePromo, change, apply, unapply, order, usd } from "./cart.rx"
 
 export component CartPage() {
@@ -42,8 +42,8 @@ export component CartPage() {
           <p data-testid="total">total {usd(cartAns.total)}</p>
         }}
         <div>
-          <p data-testid="promo">{applying != "" ? `applying ${applying}…` : promo != null ? `promo ${promo}` : "no promo"}</p>
-          {if promo != null && applying == "" {
+          <p data-testid="promo">{promo == null ? "no promo" : applying ? `applying ${promo}…` : `promo ${promo}`}</p>
+          {if promo != null && !applying {
             <button data-testid="remove-promo" disabled={placing} onClick={() => { unapply() }}>remove promo</button>
           }}
           <input data-testid="promo-input" value={promoInput} onInput={e => { typePromo(e.target.value) }} placeholder="promo code" />{" "}
@@ -53,7 +53,7 @@ export component CartPage() {
           }}
         </div>
         <button data-testid="place-order" disabled={lines.length == 0 || pending? cartAns || placing} onClick={() => { order() }}>place order</button>
-        <p data-testid="order-status">{placing ? "placing order…" : orderStatus}</p>
+        <p data-testid="order-status">{placing ? "placing order…" : placed != null ? `order #${placed.id} placed · ${usd(placed.total)}` : ""}</p>
         {if orderError != "" {
           <p data-testid="order-error">order error: {orderError}</p>
         }}
