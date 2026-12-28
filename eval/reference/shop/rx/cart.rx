@@ -99,15 +99,16 @@ fn merged(ls: Line[], add: Line[]): Line[] =>
    ...add.filter(a => !ls.some(l => l.sku == a.sku))]
 
 // Ordering again, from the orders page: its error is that page's, so the page passes the writer.
-export type Failed = (m: string) => void
+export type Failed = (id: number, m: string) => void
 export action again(id: number, add: Line[], failed: Failed) {
   affects cartAns
+  failed(id, "")
   try {
     guess lines := ls => merged(ls, add)
     let c = await reorder(id)
     cartAns := c
   } catch (e) {
-    failed(e.message)
+    failed(id, e.message)
   }
 }
 
@@ -122,4 +123,11 @@ export component CartCount() {
       }}
     }}
   </span>
+}
+
+// A change's error, on whichever page is open.
+export component ChangeError() {
+  {if changeError != "" {
+    <p data-testid="change-error">change error: {changeError}</p>
+  }}
 }

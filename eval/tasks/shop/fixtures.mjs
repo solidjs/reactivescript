@@ -42,12 +42,12 @@ export const count = cart => `cart (${cart.lines.reduce((s, l) => s + l.qty, 0)}
 
 // Orders
 export const ORDERS = [
-  { id: 42, items: 3, total: 640, status: "placed" },
+  { id: 42, items: 3, total: 770, status: "placed" },
   { id: 41, items: 1, total: 550, status: "cancelled" },
 ];
 export const orderRow = o => `#${o.id} · ${o.items} items · ${usd(o.total)} · ${o.status}`;
 export const ORDER_ROWS = ORDERS.map(orderRow);
-export const O42 = { id: 42, lines: [{ sku: "bread", name: "Bread", price: 250, qty: 1 }, { sku: "banana", name: "Bananas", price: 30, qty: 2 }] };
+export const O42 = { id: 42, lines: [{ sku: "bread", name: "Bread", price: 250, qty: 1 }, { sku: "milk", name: "Milk", price: 110, qty: 2 }] };
 export const O41 = { id: 41, lines: [{ sku: "bread", name: "Bread", price: 250, qty: 1 }] };
 export const orderLineRows = o => o.lines.map(l => `${l.name} × ${l.qty}`);
 

@@ -5,7 +5,7 @@
 import { ShopPage } from "./shop.rx"
 import { CartPage } from "./cartpage.rx"
 import { OrdersPage } from "./orders.rx"
-import { CartCount } from "./cart.rx"
+import { CartCount, ChangeError } from "./cart.rx"
 
 export default component App() {
   source page: string := "shop"
@@ -24,5 +24,6 @@ export default component App() {
     } else {
       <OrdersPage />
     }}
+    <ChangeError />
   </div>
 }

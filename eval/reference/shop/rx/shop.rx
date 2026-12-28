@@ -2,7 +2,7 @@
 // its changes are the app's (cart.rx), so an add started here goes on after the page is left.
 
 import pure { fetchProducts } from "./api"
-import { cartAns, lines, placing, change, changeError, usd } from "./cart.rx"
+import { cartAns, lines, placing, change, usd } from "./cart.rx"
 
 export component ShopPage() {
   source aisle: string := "fruit"
@@ -47,8 +47,5 @@ export component ShopPage() {
         }}
       }}
     </div>
-    {if changeError != "" {
-      <p data-testid="change-error">change error: {changeError}</p>
-    }}
   </section>
 }

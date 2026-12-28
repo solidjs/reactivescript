@@ -1,6 +1,6 @@
 // The cart page: a view of the app's cart (cart.rx). Everything it shows and edits lives with the cart.
 
-import { cartAns, lines, promo, changeError, promoError, promoInput, applying, placing, orderError, orderStatus,
+import { cartAns, lines, promo, promoError, promoInput, applying, placing, orderError, orderStatus,
   typePromo, change, apply, unapply, order, usd } from "./cart.rx"
 
 export component CartPage() {
@@ -58,9 +58,6 @@ export component CartPage() {
           <p data-testid="order-error">order error: {orderError}</p>
         }}
       }}
-    }}
-    {if changeError != "" {
-      <p data-testid="change-error">change error: {changeError}</p>
     }}
   </section>
 }

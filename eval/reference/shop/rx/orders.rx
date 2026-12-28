@@ -10,29 +10,31 @@ export component OrdersPage() {
   orders key id = ordersAns
   source selected: number | null := null
   detail = selected == null ? null : await fetchOrder(selected)
-  source cancelError: string := ""
-  source reorderError: string := ""
+  // a write's error names its order: one that lands after another order was selected never shows beside it
+  type Failed = { id: number; message: string }
+  source cancelError: Failed | null := null
+  source reorderError: Failed | null := null
 
   action pick(id: number) {
     selected := id
-    cancelError := ""
-    reorderError := ""
+    cancelError := null
+    reorderError := null
   }
 
   action cancel(i: number, id: number) {
     try {
       guess orders[i].status := "cancelled"
-      cancelError := ""
-      guess cancelError := ""
+      cancelError := null
+      guess cancelError := null
       await cancelOrder(id)
     } catch (e) {
-      cancelError := e.message
+      cancelError := { id: id, message: e.message }
     }
     refresh ordersAns
   }
 
-  action failed(m: string) {
-    reorderError := m
+  action failed(id: number, m: string) {
+    reorderError := m == "" ? null : { id: id, message: m }
   }
 
   <section>
@@ -65,13 +67,12 @@ export component OrdersPage() {
                 <button data-testid="cancel" onClick={() => { cancel(orders.findIndex(o => o.id == detail.id), detail.id) }}>cancel</button>
               }}{" "}
               <button data-testid="reorder" disabled={cartAns == null || placing} onClick={() => {
-                reorderError := ""
                 again(detail.id, detail.lines, failed)
               }}>reorder</button>
             }}
           }}
-          {if cancelError != "" { <p>cancel error: {cancelError}</p> }}
-          {if reorderError != "" { <p>reorder error: {reorderError}</p> }}
+          {if cancelError != null && cancelError.id == selected { <p>cancel error: {cancelError.message}</p> }}
+          {if reorderError != null && reorderError.id == selected { <p>reorder error: {reorderError.message}</p> }}
         }}
       }}
     </div>

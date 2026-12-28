@@ -1,5 +1,5 @@
 // Visible tests: the agent sees and runs these.
-import { BAKERY, CART, EMPTY, FRUIT, O42, ORDERS, ORDER_ROWS, addOne, applyCode, cartOf, cartPage, count, lineRows, opened, orderLineRows, ordersPage, onLine, productRow, selectOrder, totals, updating, withServer } from "./fixtures.mjs";
+import { BAKERY, CART, EMPTY, FRUIT, O42, ORDERS, ORDER_ROWS, addOne, applyCode, cartOf, cartPage, count, lineRows, opened, orderLineRows, orderRow, ordersPage, onLine, productRow, selectOrder, totals, updating, withServer } from "./fixtures.mjs";
 
 const [APPLE, BANANA] = FRUIT;
 
@@ -211,7 +211,7 @@ export default withServer([
     await ordersPage(app);
     await selectOrder(app);
     await app.click("cancel");
-    await app.rows("order", ["#42 · 3 items · $6.40 · cancelled", ORDER_ROWS[1]]);
+    await app.rows("order", [orderRow({ ...ORDERS[0], status: "cancelled" }), ORDER_ROWS[1]]);
     await app.see("order-detail", "cancelled");
     await app.fail("cancelOrder:42", "already shipped");
     await app.rows("order", ORDER_ROWS);
@@ -223,7 +223,7 @@ export default withServer([
     await selectOrder(app);
     await app.click("reorder");
     await app.eq("cart-count", "cart (5)");
-    const next = cartOf([["apple", 2], ["bread", 1], ["banana", 2]]);
+    const next = cartOf([["apple", 2], ["bread", 1], ["milk", 2]]);
     await app.land("reorder:42", next);
     await cartPage(app);
     await app.rows("line", lineRows(next));
