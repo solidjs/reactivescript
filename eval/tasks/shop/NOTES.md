@@ -47,6 +47,23 @@ content whole (U1/U2), a failed product list leaves the cart working (U4). The b
 Six, as decided after round 20: `.rx`, React (TanStack Query available), Exact 3, XState, Effect UI, vanilla. Every
 arm's reference must be idiomatic and grade 0 before any run.
 
+References (`reference/shop/<arm>`), graded on Solid main 8ec25a7 where it matters: visible 22/22, hidden 40/40,
+fuzz 0/20 each.
+
+- `.rx`: the cart is a module (app lifetime): `cartAns` asked once, lines and promo derived from it, every change an
+  action that guesses over it and writes the whole answer. `placing = pending? placed`; totals read `pending? cartAns`.
+  The order detail is a row region per selection, so its cancel and reorder errors end with the selection. No
+  hand-made loading or in-flight flags. One holdover: the promo input is a cart-module source, so the input can empty
+  when an apply is accepted after the page was left.
+- React: TanStack Query, mutation defaults under `["cart"]`, pending variables laid over the cart query.
+- XState: a cart machine invoked by the app (`systemId: "cart"`), changes spawned per click.
+- Effect UI: a headless cart provider hosted on the root issues every Command (a Command dies with its issuer). The
+  query cache re-asks the cart when an answer lands under another change's patch, so totals also read `updating`
+  while the entry is waiting.
+- vanilla: one CartStore with subscribers.
+- Exact 3: one `parallel` mutation for every cart change, `writes` in Contract state, app.ts lays the changes still out
+  over the newest answer (Exact 3 has no `overlay`; see reference/board/exact3/README.md).
+
 ## Tests (sketch)
 
 - **Visible (~20):** load, badge, aisles, add, plus/minus/remove, declines, promo accept/decline, place order, orders
