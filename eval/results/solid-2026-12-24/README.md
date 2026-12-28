@@ -28,3 +28,10 @@ Found later, on main `a32408845`, both from board-rx-opus-6:
 |---|---|
 | board-rx-opus-6 15 | Solid: `held-answer-under-guess` (solidjs/solid#5703), since solidjs/solid#5596 |
 | board-rx-opus-6 12 | Solid: `moved-card-stays-in-list` (solidjs/solid#5704), also on `889e7688c` |
+
+Found on main `2bed5c68c`, both from desk9-rx-opus-6 12:
+
+| cause | |
+|---|---|
+| `pick-in-action-waits` (solidjs/solid#5789) | since solidjs/solid#5739 |
+| `closed-row-comes-back` (solidjs/solid#5790) | also on 2.0.6 |
