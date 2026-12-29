@@ -335,6 +335,10 @@ function errorClasses(code: string): string {
 }
 
 export function solidify(code: string): string {
+  // SF-7a: a module's part for other modules' server fns says its fns again; in Solid's form they are one
+  code = code.replace(/^import \* as __s\d+ from .*\n/gm, "");
+  const part = code.indexOf("export function server(__rt) {");
+  if (part >= 0) code = code.slice(0, part) + code.slice(close(code, code.indexOf("{", part))).replace(/^\n/, "");
   const used = new Set<string>();
   const optimistic = new Set<string>();
   const stores = new Set<string>();

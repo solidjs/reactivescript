@@ -83,6 +83,9 @@ rule the checker can state precisely.
   holding their initializers, never the client's values; reading one would
   compile and quietly read the wrong world. What a server function needs
   from the client is an argument.
+  A value `fn` that names any of these, itself or through the `fn`s it
+  names, is refused the same way, and one that names `client` JS is
+  `CLIENT_IN_SERVER` (SF-5c), its own module's or another's (MO-9b).
 
   (Solid's rule is lexical because a directive has no other information:
   module top-level is allowed, closures are not. Here the checker knows
@@ -147,7 +150,13 @@ rule the checker can state precisely.
   there, and nothing reactive can be among it. A module's error classes are
   the module's (one class however many apps), so the class a body throws is
   the class a caller's catch tests. The call site keeps its own wrapper
-  (SF-2: question or request).
+  (SF-2: question or request). What a body names of another `.rx` module comes
+  from that module's `server` export (absent when there is nothing for it):
+  the value `fn`s, error classes and server functions it exports, made apart
+  from its state, so a request makes none of the module's sources and asks
+  none of its questions (S-sf-4). A server function imports only the modules
+  whose exports its body reaches; a module's `server` export makes all it
+  has, so it takes in the modules any of them names.
 - **SF-7b (In `ref/`).** The client runners (interpreter, oracle,
   compiled) have no network: the body runs in place behind a wire that
   copies arguments and result (SF-6a) and redacts undeclared failures

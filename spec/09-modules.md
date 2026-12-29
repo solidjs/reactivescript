@@ -204,7 +204,11 @@ export component Save(props: { v: unrendered action go catches(nothing) })
     `:= …` does not (`refresh x` and `guess x := …` depend on it);
   - a fn's parameters (`ref`, with their written types), `rejects(…)` (absent:
     the fn returns nothing that rejects — unlike a JS declaration's, MO-8a,
-    where absent is `Error`), and `instantiates` (RG-6);
+    where absent is `Error`), `instantiates` (RG-6), and `reads(x)`:
+    the fn names something of the client's, `x` being one such name, not all
+    (reactive state or an action; `reads(client x)` for `client` JS), so a
+    server function may not name the fn (12 SF-3, SF-5c). A signature without it is
+    trusted, one written before it existed included;
   - `export server fn f(a)` (12 SF-1; `server pure fn` when it is not io);
   - per prop: `catches(*)` where every class is discharged, `provides(…)`
     for children (RG-7b), `unrendered` for a prop only an action reads, and
@@ -221,7 +225,10 @@ export component Save(props: { v: unrendered action go catches(nothing) })
   beside it (`x.rx` → `x.mjs`); the types come from the `.d.ts` TypeScript
   emits from the module's projection (13 TY-4c). A program whose module is
   only a `.d.rx` checks and compiles; it runs once that JavaScript exists
-  (`ref/`'s runners have none, so S-module-3 is checked only).
+  (`ref/`'s runners have none, so S-module-3 is checked only). A server
+  function that names the module's exports needs its `server` export too
+  (12 SF-7a): JavaScript compiled without one is compiled again for that,
+  and serves every other use as it is.
 
 ## MO-10 — Solid libraries
 

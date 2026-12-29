@@ -143,6 +143,36 @@ try {
 } catch (e) { recovered = e.message.split("\n")[0]; }
 if (recovered) fail++;
 console.log(`${recovered ? "✗" : "✓"} the Vite front end compiles a program again once its missing import is back${recovered ? `: ${recovered}` : ""}`);
+// 12 SF-3: a server fn calls a fn of another `.rx` file, whatever the target, and Vite takes both of that file's imports
+// (its factory and its `server` part) from the program's build. A module known by its signature may have been compiled
+// without that part: it is imported only where a server fn may use it, and never by name, which would not link
+{
+  const root = mkdtempSync(path.join(tmpdir(), "rx-server-")), main = path.join(root, "main.rx");
+  const view = "x = await read() catch (e) => 0\nexport default component App() { <p>{x}{one()}</p> }\n";
+  writeFileSync(path.join(root, "util.rx"), "source hidden := 0\nfn half() => 0.5\nexport fn one() => half() + half()\nexport fn seen() => hidden\n");
+  writeFileSync(path.join(root, "old.d.rx"), "export pure fn one()\n");
+  writeFileSync(path.join(root, "mid.rx"), 'import { one as inner } from "./old.rx"\nexport fn one() => inner()\nexport fn two() => 2\n');
+  const build = (from, body) => {
+    writeFileSync(main, `import { one } from "./${from}.rx"\nserver fn read() { return ${body} }\n${view}`);
+    const outs = ["dom", "ssr", "universal"].map(t => JSON.parse(app(main, t))), bad = outs.find(o => o.error || o.diagnostics);
+    if (bad) throw new Error(JSON.stringify(bad).slice(0, 300));
+    return outs.map(o => Object.values(o.modules).map(m => m.code).join("\n"));
+  };
+  let wrong = null;
+  try {
+    build("util", "one()");
+    const taken = rx().compile("", { ...ctx(main, main), root }).code.match(/from "\.\/util\.rx[^"]*"/g);
+    if (taken.length !== 2 || taken.some(t => t !== 'from "./util.rx?rx-dep"')) wrong = `Vite gets ${taken}`;
+    if (build("old", "9").some(c => /__s\d/.test(c))) wrong ??= "a part no server fn uses is imported";
+    if (build("mid", "9").some(c => /import \{[^}]*\} from "\.\/old\.rx"/.test(c))) wrong ??= "a part is imported by name";
+    // … and what does not use the old module runs beside what does
+    const mid = Object.entries(JSON.parse(app(main, "universal")).modules).find(([k]) => k.endsWith("mid.rx"))[1].code;
+    const part = new Function(mid.replace(/^import \* as (\w+) .*$/gm, "const $1 = {};").replace(/^import .*$/gm, "").replace(/export default /, "").replace(/export function server/, "return function server"));
+    if (part()({ B: {}, module: (_, make) => make() }).two() !== 2) wrong ??= "an old module stops what does not use it";
+  } catch (e) { wrong = e.message; }
+  if (wrong) fail++;
+  console.log(`${wrong ? "✗" : "✓"} a server fn calls a fn of another .rx file${wrong ? `: ${wrong}` : ""}`);
+}
 // CP-4c: an app build registers nothing in the harness's registry (#80), and ties an equation's hoisted flights to it
 // for `refresh`; an element's ref is read once, untracked (07 §4, #79)
 writeFileSync(path.join(dir, "attach.js"), "export const attach = el => { el.textContent = 'x' };\n");

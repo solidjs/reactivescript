@@ -8,7 +8,7 @@ import { singleModule, type ModuleSet } from "../src/modules.ts";
 import { heldAnswers, innerCatches, nonTailAwaits, viewReaders } from "../src/awaits.ts";
 import { inferredAction } from "../src/infer.ts";
 import { transform } from "@solidjs/compiler";
-import { freeNames, unwrapServer } from "../src/check.ts";
+import { freeNames, freeNamesStmts, unwrapServer } from "../src/check.ts";
 import { isPrims } from "../src/prims.ts";
 import type { Shape } from "../src/parse.ts";
 
@@ -65,6 +65,13 @@ function deps(e: unknown, self: string, out = new Set<string>()): Set<string> {
   for (const [k, v] of Object.entries(o)) if (k !== "k") deps(v, self, out);
   return out;
 }
+/** The names a function takes from around it: its body's free names, and the classes its catches test. */
+function namesIn(params: string[], body: Expr | Stmt[]): Set<string> {
+  const free = new Set<string>(); if (Array.isArray(body)) freeNamesStmts(body, new Set(params), free); else freeNames(body, new Set(params), free);
+  const out = new Set([...free].map(n => n.replace(/^pre:/, "")));
+  JSON.stringify(body, (k, v) => { if ((k === "classes" || k === "catchClasses") && Array.isArray(v)) v.forEach(c => out.add(c)); return v; });
+  return out;
+}
 
 // ---------------------------------------------------------------- the module
 /** ST-5: a test of a value that may be a store, whole (`!rows`, `rows ? … : …`, `rows && …`, `if rows`): the runtime reads a
@@ -91,6 +98,7 @@ export function compileModules(set: ModuleSet, opts: { extraStmts?: Stmt[][] } =
       const exported = p.decls.filter(d => (d as { exported?: boolean }).exported && "name" in d && d.k !== "typedecl").map(d => (d as { name: string }).name);
       const isComp = (n: string) => p.decls.some(d => d.k === "component" && d.name === n);
       const body = g.block(p.decls, [], new Env(null), 1, `{ ${exported.map(n => `${J(n)}: ${isComp(n) ? cm(n) : mg(n)}`).join(", ")} }`);
+      g.serverPart(exported);
       files.set(out(path), `${head}${g.top.join("\n")}${g.top.length ? "\n" : ""}export default function module(__rt) {\n  const __B = __rt.B;\n${body}\n}\n`);
     }
   }
@@ -163,8 +171,48 @@ class Gen {
   }
   private serverHoist(d: { name: string; params: string[]; body: Stmt[] }, expression = false): string {
     const f = this.serverNames.get(d.name) && !expression && !this.top.some(t => t.includes(`function ${this.serverNames.get(d.name)}(`)) ? this.serverNames.get(d.name)! : `sf$${d.name}$${this.sfSeq++}`;
+    const { env, pre } = this.serverEnv(namesIn(d.params, d.body));
+    const body = this.stmts(d.body, this.params(env, d.params), { imp: true, gen: true, held: new Set() }, 2);   // a server function is no action: it holds no answers (AC-1i)
+    for (const x of this.modDecls) if (x.k === "import" && !x.resolved) for (const { alias } of x.names) if (env.vars.get(alias)?.used) this.serverUses.add(alias);
+    const fn = `async function ${f}(...__a) {\n  "use server";\n  const __rt = globalThis.__rx_app; const __B = __rt.B;\n  ${pre.join("\n  ")}\n  return __rt.serverCall(${J(d.name)}, function* (${d.params.map(mg).join(", ")}) {\n${body}\n  }, __a);\n}`;
+    if (expression) return fn;
+    this.top.push(fn);
+    return f;
+  }
+  /** SF-3: whether a server body may name what the module `path` calls `name`; a value fn, when everything it names may be. */
+  private serverNamed(path: string, name: string, seen = new Set<string>()): boolean {
+    const key = `${path}#${name}`; if (seen.has(key)) return true; seen.add(key);
+    const { programs, signatures } = this.mods!.set; const decls = programs.get(path)?.decls;
+    if (!decls) { const x = signatures?.get(path)?.exports.get(name); return x?.kind === "server" || x?.kind === "errclass" || (x?.kind === "fn" && !x.instantiating && !x.reads); }
+    const d = decls.find(x => x.k === "import" ? x.names.some(n => n.alias === name) : x.k !== "typedecl" && "name" in x && x.name === name);
+    if (!d) return true;   // not the module's: a built-in
+    if (d.k === "import" && !d.resolved) return d.side !== "client" && d.declaredSide?.[d.names.find(n => n.alias === name)!.name] !== "client";
+    if (d.k === "import") return this.serverNamed(d.resolved, d.names.find(n => n.alias === name)!.name, seen);
+    if (d.k !== "fn") return d.k === "server" || d.k === "error" || (d.k === "eq" && !!unwrapServer(d.e));
+    if (d.params.some(p => p.ref) || d.decls.length || JSON.stringify(d.tail).includes('"k":"use"')) return false;
+    return [...namesIn(d.params.map(p => p.name), d.tail)].every(n => this.serverNamed(path, n, seen));
+  }
+  /** SF-7a: a module's exports that a server body may name, apart from its state: what another module's server fn reads
+   *  (`__rt.module` runs it once per app), so that a request makes none of the module's sources and asks none of its questions. */
+  serverPart(exported: string[]) {
+    const names = exported.filter(n => this.serverNamed(this.file, n)); if (!names.length) return;
+    const { env, pre } = this.serverEnv(new Set(names));
+    this.top.push(`export function server(__rt) {\n  const __B = __rt.B;\n  ${pre.join("\n  ")}\n  return { ${names.map(n => `${J(n)}: ${env.lookup(n)!.js}`).join(", ")} };\n}`);
+  }
+  /** What a server body may name at module level, and the statements that bind it from the calling app. `names`: what the body
+   *  names, to which are added what those fns name; no other fn or `.rx` import is bound. */
+  private serverEnv(names: Set<string>): { env: Env; pre: string[] } {
     const env = new Env(null); const pre: string[] = [];
+    for (const n of names) for (const x of this.modDecls) if (x.k === "fn" && x.name === n) namesIn(x.params.map(p => p.name), x.tail).forEach(y => names.add(y));
     for (const x of this.modDecls) {
+      if (x.k === "import" && x.resolved) for (const { name, alias } of x.names) if (names.has(alias)) {
+        if (this.mods!.set.programs.has(x.resolved) && !this.serverNamed(x.resolved, name)) throw new Error(`a server function cannot use ${name} of ${x.resolved}`);   // the checker refuses most; not a `ref` fn as a value
+        // the namespace: a module compiled before it had a `server` part still links, and runs for what uses none of its exports (MO-9c)
+        const i = this.modIndex(x.resolved), out = this.mods!.out(x.resolved), line = `import * as __s${i} from "./${out}";`;
+        if (!this.top.includes(line)) this.top.push(line);
+        const inst = `const __i${i} = __rt.module(${J(`${out}#server`)}, __s${i}.server ?? (() => ({})));`; if (!pre.includes(inst)) pre.push(inst);
+        const b = this.importBind(x.resolved, name, alias); env.vars.set(alias, b); pre.push(`const ${b.js} = __i${i}[${J(name)}];`);
+      }
       if (x.k === "import" && !x.resolved) for (const { name, alias } of x.names) {
         if (this.jsType(x, name)) continue;
         if (this.realImport(x.from, name)) { env.vars.set(alias, { kind: "val", js: `w$${alias}` }); continue; }   // a package's: module level
@@ -174,21 +222,18 @@ class Gen {
       }
       if (x.k === "error") { env.vars.set(x.name, { kind: "val", js: mg(x.name) }); pre.push(`const ${mg(x.name)} = g$${x.name}(__rt);`); }
       if (x.k === "server" || (x.k === "eq" && unwrapServer(x.e))) env.vars.set(x.name, { kind: "val", js: this.serverNames.get(x.name)! });
-      if (x.k === "fn" && !x.params.some(p => p.ref) && !x.decls.length) env.vars.set(x.name, { kind: "fn", js: mg(x.name), fn: x });   // a value fn (SF-3: it reads nothing reactive)
+      if (x.k === "fn" && names.has(x.name)) env.vars.set(x.name, { kind: "fn", js: mg(x.name), fn: x });   // a value fn (SF-3: it reads nothing reactive)
     }
     for (const x of this.modDecls) if (x.k === "fn" && env.vars.get(x.name)?.fn === x) pre.push(this.fn(x, env, 0));   // declared again inside: the body is extracted with it (found by S-app-notes)
-    const body = this.stmts(d.body, this.params(env, d.params), { imp: true, gen: true, held: new Set() }, 2);   // a server function is no action: it holds no answers (AC-1i)
-    for (const x of this.modDecls) if (x.k === "import" && !x.resolved) for (const { alias } of x.names) if (env.vars.get(alias)?.used) this.serverUses.add(alias);
-    const fn = `async function ${f}(...__a) {\n  "use server";\n  const __rt = globalThis.__rx_app; const __B = __rt.B;\n  ${pre.join("\n  ")}\n  return __rt.serverCall(${J(d.name)}, function* (${d.params.map(mg).join(", ")}) {\n${body}\n  }, __a);\n}`;
-    if (expression) return fn;
-    this.top.push(fn);
-    return f;
+    return { env, pre };
   }
   private styleHash: string | null = null;   // CSS-2: the scope class of the view being emitted
   mods?: { set: ModuleSet; out: (path: string) => string };
   constructor(u: Usage, mods?: { set: ModuleSet; out: (path: string) => string }) { this.u = u; this.mods = mods; }
   private modIndex(path: string) { const { order, signatures } = this.mods!.set; return [...order, ...(signatures?.keys() ?? [])].indexOf(path); }
   depVar(path: string) { return `__m${this.modIndex(path)}`; }
+  /** The declaration the module `path` exports as `name`: a type of its own with that name does not hide it (MO-6c). */
+  private exportOf(path: string, name: string): Decl | undefined { const ds = this.mods!.set.programs.get(path)?.decls.filter(x => (x as { exported?: boolean }).exported && (x as { name?: string }).name === name); return ds?.find(x => x.k !== "typedecl") ?? ds?.[0]; }
   /** An imported name's binding, from the exporting module's declaration (MO-3: a source is read-only here, so an accessor). */
   private importBind(path: string, name: string, alias: string): Bind {
     const sig = this.mods!.set.programs.has(path) ? undefined : this.mods!.set.signatures?.get(path)?.exports.get(name);
@@ -199,9 +244,9 @@ class Gen {
       case "source": case "eq": return { kind: "acc", js: mg(alias) };
       default: return { kind: "val", js: mg(alias) };
     }
-    const d = this.mods!.set.programs.get(path)?.decls.find(x => "name" in x && (x as { name: string }).name === name) as Decl | undefined;
+    const d = this.exportOf(path, name);
     const js = mg(alias);
-    if (!d) return { kind: "val", js };
+    if (!d || (d.k === "eq" && unwrapServer(d.e))) return { kind: "val", js };   // SF-1d: a server fn, not an accessor
     switch (d.k) {
       case "fn": return { kind: d.params.some(p => p.ref) || d.decls.length ? "ifn" : "fn", js, fn: d };
       case "component": return { kind: "comp", js: cm(alias) };
@@ -267,7 +312,7 @@ class Gen {
       const iv = `__i${this.modIndex(d.resolved)}`;
       if (!out.some(l => l.includes(`const ${iv} =`))) out.push(`${pad}const ${iv} = __rt.module(${J(this.mods!.out(d.resolved))}, ${this.depVar(d.resolved)});`);
       for (const { name, alias } of d.names) {
-        if (this.mods!.set.programs.get(d.resolved)?.decls.some(x => x.k === "typedecl" && x.name === name) || this.mods!.set.signatures?.get(d.resolved)?.exports.get(name)?.kind === "type") continue;   // a type binds nothing
+        if (this.exportOf(d.resolved, name)?.k === "typedecl" || this.mods!.set.signatures?.get(d.resolved)?.exports.get(name)?.kind === "type") continue;   // a type binds nothing
         const ib = this.importBind(d.resolved, name, alias); env.vars.set(alias, ib); out.push(`${pad}const ${ib.js} = ${iv}[${J(name)}];`);
       }
     }
