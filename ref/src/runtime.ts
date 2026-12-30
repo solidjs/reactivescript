@@ -145,7 +145,7 @@ type Write = { node: Node; path: Key[]; value: unknown };
 
 // view instances: structure has a committed and an in-flight version (H-2, H-8)
 type ViewInst = { region: Region; items: VItem[] };
-type Row = { elem: unknown; region: Region; inst: ViewInst };
+type Row = { elem: unknown; region: Region; inst: ViewInst; bind?: { constant: unknown; row: true } };   // bind: the row name's binding (a keyed row takes its key's new record)
 type ReaderItem = { k: "read"; node: Node; shown: string | null };
 type BoundaryItem = { classes?: unknown[]; k: "loading" | "errored"; m: Extract<Markup, { k: "loading" | "errored" }>; region: Region; parent: BoundaryItem | null; armed: boolean; onNode: Node | null; fallback: ViewInst; content: ViewInst; showingFallback: boolean; committedFallback: boolean; caught: Node[]; stillWaiting: boolean; armedBy: number; laneAttached: boolean; bornCandidates: number };
 type VItem =
@@ -397,6 +397,16 @@ export class Runtime {
           }
           continue;
         } }
+      if (node.keyBy && path.length === 0 && Array.isArray(cur) && Array.isArray(value) && cur.length === value.length && cur.every((r, k) => isObj(r) && isObj(value[k]) && r[node.keyBy!] === (value[k] as Record<string, unknown>)[node.keyBy!])) {
+        // ST-4a (Solid's keyed store): a whole guess that keeps every row in place reconciles by key, so it is a guess on each row it
+        // changes: two actions marking different rows stay apart (H-11), and a declined one's rows go back alone
+        const d = new Set<Path>(); diffPaths(cur, value, "", d);
+        for (const ix of new Set([...d].map(p => p.split(".")[0]))) {
+          for (const e of node.guessEntries) if (!e.spent && this.groupOpen(e.by) && guessedAt({ guessPaths: [e.path] }, new Set([ix]))) this.union(this.instant, e.by);
+          node.guessEntries.push({ path: ix, by: this.instant, value: value[+ix], run });
+        }
+        node.corrected = false; this.rebuildGuess(node); this.notify(node, ""); continue;
+      }
       for (const e of node.guessEntries) if (!e.spent && this.groupOpen(e.by) && guessedAt({ guessPaths: [e.path] }, new Set([at]))) this.union(this.instant, e.by);   // H-2 / D-8: a guess on a slot another open change guesses is a second proposal for it — the two holds are one (#33 U2)
       node.guessEntries.push({ path: at, by: this.instant, value, run });   // its own hold's, per key (H-11): two actions' guesses on one row live and end apart
       node.corrected = false; this.rebuildGuess(node); this.notify(node, "");
@@ -588,13 +598,25 @@ export class Runtime {
         const pool = new Map<unknown, Row[]>();
         for (const r of new Set([...i.committedRows, ...i.inflightRows])) { const l = pool.get(r.elem) ?? []; l.push(r); pool.set(r.elem, l); }
         const rows: Row[] = [];
+        // ST-4a, RG-2b: over a keyed list a row is its key's. A guess that replaces the list keeps the rows whose key stays (Solid's
+        // keyed store reconciles a whole write by key): the row's region lives on, its name now standing for the guessed record
+        const kf = i.m.xs.k === "id" ? (() => { const b = i.region.lookup((i.m.xs as { name: string }).name); return b instanceof Node ? b.keyBy : null; })() : null;
+        const used = new Set<Row>();
         for (const elem of arr) {
-          const reuse = pool.get(elem)?.shift();
-          if (reuse) { rows.push(reuse); continue; }
-          const r = new Region(i.region, this); r.scope.set(i.m.name, { constant: elem });   // RG-2b
+          let reuse = pool.get(elem)?.find(r => !used.has(r));
+          if (!reuse && kf && isObj(elem) && elem[kf] !== undefined)
+            for (const l of pool.values()) { reuse = l.find(r => !used.has(r) && r.bind && isObj(r.elem) && r.elem[kf] === elem[kf] && !arr.includes(r.elem)); if (reuse) break; }
+          if (reuse) {
+            used.add(reuse);
+            if (reuse.elem !== elem && reuse.bind) { reuse.elem = elem; reuse.bind.constant = elem; this.notify(reuse.bind, "row"); }
+            rows.push(reuse); continue;
+          }
+          const r = new Region(i.region, this); const bind = { constant: elem as unknown, row: true as const }; r.scope.set(i.m.name, bind);   // RG-2b
           this.declare(i.m.decls, r);                                                        // RG-2c
-          rows.push({ elem, region: r, inst: this.instantiate(i.m.body, r) });
+          const row: Row = { elem, region: r, inst: undefined as unknown as ViewInst, bind }; used.add(row);
+          row.inst = this.instantiate(i.m.body, r); rows.push(row);
         }
+        for (const [k, l] of pool) pool.set(k, l.filter(r => !used.has(r)));
         for (const l of pool.values()) for (const r of l) if (!i.committedRows.includes(r)) r.region.dispose();   // uncommitted rows dropped now
         if (rows.length !== i.inflightRows.length || rows.some((r, k) => r !== i.inflightRows[k])) i.rowsOpenedBy = this.openerOf(i.xs);
         i.inflightRows = rows;
@@ -921,7 +943,7 @@ export class Runtime {
         if (env?.has(e.name)) return env.get(e.name);
         const b = region.lookup(e.name);
         if (!b) { if (e.name in BUILTINS) return BUILTINS[e.name]; throw new RuleError("SCOPE", `unbound ${e.name}`); }
-        if ("constant" in b) return b.constant;
+        if ("constant" in b) { if ("row" in b) this.track(b as unknown as Target, "row"); return b.constant; }
         if ("fn" in b) {
           if (this.isInstantiating(b.fn)) throw new RuleError("E-9", `instantiating fn ${b.fn.name} must be bound: x = ${b.fn.name}(…)`);
           const f = b.fn;

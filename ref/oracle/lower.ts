@@ -57,6 +57,12 @@ function landInto(cur: any, v: any): void {
   for (const k of Object.keys(cur)) if (!(k in v)) delete cur[k];
   for (const k of Object.keys(v)) if (cur[k] !== v[k]) cur[k] = v[k];
 }
+/** ST-5, ST-4a: a guess on a boxed store, as the runtime's `guessBox`. A whole guess on a keyed store reconciles by key, so
+ *  a row whose key stays keeps its object (its region lives on); a path guess changes `d.v` in place and returns nothing. */
+const guessBox = (setStore: (f: (d: any) => unknown) => void, key: string | undefined) => (f: (d: any) => unknown) => setStore((d: any) => {
+  const r = f(d.v); if (r === undefined || r === d.v) return;
+  if (key && sameShape(d.v, r)) reconcile(r, key)(d.v); else d.v = r;
+});
 /** ST-5a: a whole write `x := v` (or `x := f`) to a boxed source. A value of the same shape lands inside `v` — by key when
  *  the source is keyed, slot by slot otherwise — and only a value of another shape replaces `v`. Solid 2.0.6 loops when
  *  `v` is replaced under an optimistic layer that a `pending?` reads (fixed on Solid main by #5583); landing inside `v`
@@ -289,13 +295,13 @@ export class Oracle {
               const seed = () => ({ v: undefined });   // ST-5: the answer one level down (rt-web.ts landBox)
               const [truth, setTruth] = (createStore as any)(derive, seed(), d.key ? { key: d.key } : undefined);
               const [view, setView] = (createOptimisticStore as any)(() => truth, seed(), d.key ? { key: d.key } : undefined);
-              scope.vars.set(d.name, { k: "store", get: () => view.v, root: () => view, set: writeBox(setTruth, d.key), setPath: inBox(setTruth), question: true, setGuess: inBox(setView), truth: () => truth });   // AC-4: `refresh` re-asks the truth
+              scope.vars.set(d.name, { k: "store", get: () => view.v, root: () => view, set: writeBox(setTruth, d.key), setPath: inBox(setTruth), question: true, setGuess: guessBox(setView, d.key), truth: () => truth });   // AC-4: `refresh` re-asks the truth
             }
             else if (this.optimisticTargets.has(d.name) && this.pathTargets.has(d.name)) {   // AC-3 path targets over ST-5 structured: createOptimisticStore(fn, seed) — the derive writes its draft; the setter guesses per key
               const derive = async (draft: any) => { const r = compute(draft.v); const v = r instanceof Flight ? await r.first : await r; return landBox(draft, v, d.key); };
               const [store, setStore] = (createOptimisticStore as any)(derive, { v: undefined }, d.key ? { key: d.key } : undefined);
               const plain = () => { throw new Unsupported("a plain write to an optimistic store"); };
-              scope.vars.set(d.name, { k: "store", get: () => store.v, root: () => store, set: plain, setPath: plain, question: true, setGuess: inBox(setStore) });
+              scope.vars.set(d.name, { k: "store", get: () => store.v, root: () => store, set: plain, setPath: plain, question: true, setGuess: guessBox(setStore, d.key) });
             }
             else if (this.optimisticTargets.has(d.name)) {                   // AC-3 over ST-5: the truth is a signal with a question, written plainly; the guess layer is createOptimistic over it
               const [truth, setTruth] = createSignal(compute as any, this.loadingValue(d.init, scope) as any);
@@ -339,7 +345,7 @@ export class Oracle {
             if (this.pathTargets.has(d.name) || d.key) {
               const derive = async (draft: any) => { const r = compute(draft.v); const v = r instanceof Flight ? await r.first : await r; return landBox(draft, v, d.key); };
               const [store, setStore] = (createOptimisticStore as any)(derive, { v: undefined }, d.key ? { key: d.key } : undefined);
-              scope.vars.set(d.name, { k: "store", get: () => store.v, root: () => store, set: plain, setPath: plain, question: true, setGuess: inBox(setStore) });
+              scope.vars.set(d.name, { k: "store", get: () => store.v, root: () => store, set: plain, setPath: plain, question: true, setGuess: guessBox(setStore, d.key) });
             } else {
               const [get, setGuess] = createOptimistic(compute as any, this.loadingValue(d.e, scope) as any);
               scope.vars.set(d.name, { k: "sig", get, set: plain as any, setGuess: setGuess as any, question: true, optimistic: true });
