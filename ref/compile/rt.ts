@@ -222,13 +222,13 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
         const tacc = () => truth; storeAccs.add(tacc);
         const [view, setView] = (createOptimisticStore as any)(() => truth, seed(), key ? { key } : undefined);
         const get = () => view.v; rootOf.set(get, () => view); truthOf.set(get, tacc);   // AC-4: `refresh x` re-asks the truth
-        return [get, { set: writeBox(setTruth, key), path: pathWrite(inBox(setTruth)), guess: guessInto(inBox(setView)) }];
+        return [get, { set: writeBox(setTruth, key), path: pathWrite(inBox(setTruth)), guess: guessBox(setView, key) }];
       }
       if (mode.optimistic && mode.structured) {                        // AC-3 path targets: createOptimisticStore(fn, seed) — the derive writes its draft; the setter guesses per key
         const [store, setStore] = (createOptimisticStore as any)(derive, seed(), key ? { key } : undefined);
         const get = () => store.v; rootOf.set(get, () => store);
         const plain = () => { throw new Error("a plain write to an equation"); };
-        return [get, { set: plain, path: plain, guess: guessInto(inBox(setStore)) }];
+        return [get, { set: plain, path: plain, guess: guessBox(setStore, key) }];
       }
       if (mode.optimistic && mode.derived) {                             // AC-3 over an equation: createOptimistic(fn), whose setter only guesses
         const plain = () => { throw new Error("a plain write to an equation"); };
@@ -405,6 +405,11 @@ function landInto(cur: any, v: any): void {
   for (const k of Object.keys(cur)) if (!(k in v)) delete cur[k];
   for (const k of Object.keys(v)) if (cur[k] !== v[k]) cur[k] = v[k];
 }
+/** ST-5, ST-4a: a guess on a boxed store. A whole-value guess on a keyed store lands as a write does (`writeBox`), so it
+ *  reconciles by key and a row whose key stays keeps its object (a row region over it lives on); assigning `d.v` would
+ *  replace every row. Path guesses and unkeyed whole guesses go to `d.v` as before. */
+const guessBox = (setStore: (f: (d: any) => unknown) => void, key: string | undefined) => (v: unknown, keys: (string | number)[] = []) =>
+  key && keys.length === 0 ? writeBox(setStore, key)(v) : guessInto(inBox(setStore))(v, keys);
 /** ST-5a: a whole write `x := v` (or `x := f`) to a boxed source. A value of the same shape lands inside `v` — by key when
  *  the source is keyed, slot by slot otherwise — and only a value of another shape replaces `v`. Solid 2.0.6 loops when
  *  `v` is replaced under an optimistic layer that a `pending?` reads (fixed on Solid main by #5583); landing inside `v`
