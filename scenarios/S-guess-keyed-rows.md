@@ -40,3 +40,39 @@ so it shows whether the region is still the one made at the answer.
 The compiled runtime laid a whole guess on a boxed store (ST-5) by assigning the list, so every row became a new
 object and its region was made again: `1b:b` at instant 2, and the declined guess made it once more. An app keeping
 a row's error or input in the row's region lost it.
+
+
+## Variant program: two actions guess the whole list, each changing a different row
+
+```rx
+export default component App() {
+  rows key id = await fetch("r")
+  source n := 0
+  action mark(k, id, v) {
+    try {
+      guess rows := rs => rs.map(x => x.id == id ? { ...x, t: "g" } : x)
+      await fetch(k)
+    } catch (e) { }
+    n := v
+  }
+  errored fallback(e) { <p>error</p> } {
+    loading fallback { <p>loading</p> } {
+      <ul>{for r in rows { <li>{r.id}{r.t}</li> }}</ul>
+      <b>{n}</b>
+    }
+  }
+}
+```
+
+| instant | action | frame |
+| ------- | ------ | ----- |
+| 0 | mount | `loading` |
+| 1 | resolve "r" [{"id":1,"t":"a"},{"id":2,"t":"a"}] | `1a2a0` |
+| 2 | handler `mark("x", 1, 1)` | `1g2a0` |
+| 3 | handler `mark("y", 2, 2)` | `1g2g0` |
+| 4 | reject "x" "no" | `1a2g1` |
+| 5 | reject "y" "no" | `1a2a2` |
+
+Each guess replaces the list but changes one row, and a keyed list takes a whole write row by row (ST-4a): the two marks
+are guesses on different rows, so they hold apart (H-11). The first is declined at instant 4 and its row goes back
+at once, while the second's row keeps its guess.
