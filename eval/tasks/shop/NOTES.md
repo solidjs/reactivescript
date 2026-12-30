@@ -48,9 +48,8 @@ Six, as decided after round 20: `.rx`, React (TanStack Query available), Exact 3
 arm's reference must be idiomatic and grade 0 before any run.
 
 References (`reference/shop/<arm>`), graded on Solid main 8ec25a7 (rx since 6276fca, with solidjs/solid#5773 fixed) where it matters: visible 22/22, hidden 43/43
-(2026-12-28, after review), fuzz 0/20 each. The .rx reference needs rx main plus #175 (a whole guess on a keyed list
-kept its rows until #158 boxed question stores; on main alone one visible test fails: a declined cancel loses its
-error).
+(2026-12-28, after review), fuzz 0/20 each. The .rx reference needs rx main at 874ad95 or later (#175: since #158, a whole guess on a keyed list made every row
+new, and a declined cancel lost its error).
 
 - `.rx`: the cart is a module (app lifetime): `cartAns` asked once, lines and promo derived from it, every change an
   action that guesses over it and writes the whole answer. `placing = pending? placed`; totals read `pending? cartAns`.
