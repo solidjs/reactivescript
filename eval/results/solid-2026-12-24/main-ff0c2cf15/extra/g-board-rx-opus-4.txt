@@ -1,0 +1,12 @@
+g-board-rx-opus-4: 3/20 seeds found a hole
+  seed 10 step 22: two views: card "#1 Delta · 1/2", detail "#1 Review PRin Doing rename archive1/2 done[x] outline toggle[ ] draft toggle ad"
+    tab archive ; tab board ; add Alpha 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; land fetchCards:todo ; select #1 ; land fetchCards:done ; land fetchChecklist:1 ; land fetchCards:doing ; add Alpha 2 ; land fetchArchived: ; fail addCard:todo,Alpha 2 ; land fetchCards:todo ; select #1 ; toggle 0 ; rename Delta ; land toggleItem:1,11,true ; land fetchCards:doing ; land fetchCards:
+  seed 13 step 18: two views: card "#4 Deploy · 0/1", detail "#4 can't be shown until every column has loaded"
+    add Alpha 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; fail fetchCards:todo ; land fetchCards:doing ; retry-todo ; up #4 ; down #4 ; select #4 ; add Bravo 2 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; land moveCard:4,doing,1 ; fail fetchCards:todo ; land moveCard:4,doing,0 ; land fetchCards:doing ; land fetchCards:done ; fail fetchCards:todo ; land fetchChecklist
+  seed 14 step 17: count: card "#2 Fix login · 1/4", progress "2/4 done"
+    add Bravo 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; land fetchCards:todo ; select #2 ; up #2 ; select #2 ; land fetchCards:done ; land fetchChecklist:2 ; down #2 ; add-item ship 2 ; land fetchCards:doing ; land moveCard:2,todo,0 ; land moveCard:2,todo,1 ; toggle 2 ; right #3 ; select #4 ; toggle 0
+== limit
+g-board-rx-opus-4: 1/20 seeds found a hole
+  (the server's Doing limit declined 4 move(s))
+  seed 5 step 43: two views: card "#4 Bravo · 0/1", detail "#4 can't be shown until every column has loaded"
+    add Bravo 1 ; (move failed: locator.click: Timeout 2000ms exceeded.) ; other: #2 into Doing ; tab archive ; tab board ; land fetchCards:doing ; land fetchArchived: ; land fetchCards:done ; land fetchCards:todo ; select #5 ; archive #5 ; land fetchChecklist:5 ; down #3 ; land moveCard:3,doing,1 ; left #4 ; land fetchCards:todo ; fail moveCard:4,todo,1 ; land fetchCards:doing ; select #1 ; down 

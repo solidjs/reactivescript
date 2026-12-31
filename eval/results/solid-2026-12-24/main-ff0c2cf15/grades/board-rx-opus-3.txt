@@ -1,0 +1,14 @@
+== hidden
+✗ the new-card input starts empty when the board opens again
+44/45 passed
+== overlap
+26/26 passed
+== fuzz
+board-rx-opus-3: 1/20 seeds found a hole
+  seed 10 step 22: detail column: #4 shows in Doing, the detail says "#2 Fix loginin To do rename archive[x] outline toggle[ ] draft toggle1/2 done ad"
+    tab archive ; tab board ; add Alpha 1 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; land fetchCards:todo ; select #1 ; land fetchCards:done ; land fetchChecklist:1 ; land fetchCards:doing ; add Alpha 2 ; land fetchArchived: ; fail addCard:todo,Alpha 2 ; land fetchCards:todo ; select #1 ; toggle 0 ; rename Delta ; land toggleItem:1,11,true ; land fetchCards:doing ; land fetchCards:t
+== limit
+3/3 passed
+== fuzz limit
+board-rx-opus-3: 0/20 seeds found a hole
+  (the server's Doing limit declined 6 move(s))

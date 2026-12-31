@@ -10,7 +10,7 @@ What matters: the `<Loading>`. The same page without one passes, which is the fi
 
 #5841 holds a filter that would show beside the old rows (#5798). Here the write changes only the rows that are on screen, and nothing of the new selection shows either way.
 
-Found by two eval apps (board).
+Found by four eval apps: a checklist item ticked, or a title renamed, while the next card or issue is loading.
 
 ## Reproduction
 

@@ -1,0 +1,6 @@
+g-board-rx-opus-6: 0/20 seeds found a hole
+== limit
+g-board-rx-opus-6: 1/20 seeds found a hole
+  (the server's Doing limit declined 2 move(s))
+  seed 17 step 15: count: card "#1 Write spec · 1/2", progress "0/2 done"
+    land fetchCards:doing ; other: #5 into Doing ; down #3 ; land fetchCards:todo ; right #2 ; up #2 ; select #1 ; fail moveCard:2,doing,2 ; land moveCard:3,doing,1 ; left #4 ; land fetchChecklist:1 ; land moveCard:4,todo,1 ; land fetchCards:done ; select #4 ; toggle 0

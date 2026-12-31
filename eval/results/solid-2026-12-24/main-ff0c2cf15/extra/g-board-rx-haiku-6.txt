@@ -1,0 +1,6 @@
+g-board-rx-haiku-6: 1/20 seeds found a hole
+  seed 14 step 17: count: card "#2 Fix login · 1/4", progress "2/4 done"
+    add Bravo 1 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; land fetchCards:todo ; select #2 ; up #2 ; select #2 ; land fetchCards:done ; land fetchChecklist:2 ; down #2 ; add-item ship 2 ; land fetchCards:doing ; land moveCard:2,todo,0 ; land moveCard:2,todo,1 ; toggle 2 ; right #3 ; select #4 ; toggle 0
+== limit
+g-board-rx-haiku-6: 0/20 seeds found a hole
+  (the server's Doing limit declined 4 move(s))
