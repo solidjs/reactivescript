@@ -18,10 +18,30 @@ waits, or is **held**, while anything downstream of it is still loading (H-2). Y
 across its awaits, and the handler that launches it joins it (AC-1). Then every other write in that instant waits
 too, so `open := false; page := 2` closes the menu only when page 2 arrives (S-flush-1).
 
-Usually that's right: the screen changes in one frame. When a write must not wait (clear the input you just
-submitted, close a menu), give it its own instant: `onFlush(() => { text := "" })` (EF-8). The
-compiler can't tell a reset from a write that should wait with the rest, such as a tab highlight that moves with its
-page, so it's your call. Decide it for each write that sits next to work that loads.
+### Start a new instant with `onFlush`
+
+Actions started together can finish their requests at different times and still land together. Two separate
+clicks usually start two instants. One click that calls two actions starts them in the same instant. The same
+can happen when several effects react to one change.
+
+Usually landing together is right: the screen changes in one frame. Split off only what makes sense on its own, such
+as a cleared input, a closed menu or an unrelated sync. The compiler can't tell a reset from a write that should wait
+with the rest, such as a tab highlight that moves with its page, so decide it for each write or action.
+
+Each `onFlush(() => { … })` callback starts a **new instant** (EF-8). Callbacks run in registration order,
+even while the original change is held. If each action should show its result as soon as it finishes, give
+each action its own callback.
+
+```rx
+onFlush(() => { syncContacts() })
+onFlush(() => { syncCalendar() })
+```
+
+Both requests can be in flight at once. Putting both calls in **one** callback gives them one new instant
+together. For an action started by an effect, wrap the call inside the effect body.
+
+The same rule lets you clear an input while its submission is pending. Capture the text before scheduling
+the reset.
 
 ```rx
 // submit a todo: the input clears now, the row shows as a guess until the server answers
@@ -139,6 +159,7 @@ by what the screen should do:
 | --- | --- |
 | Show a value now, and take it back if the action fails | `guess x := v` (x is a source or an equation) |
 | `pending? x` true while the action runs | `affects x` |
+| Let actions settle independently | One `onFlush(() => { syncContacts() })` per action start (EF-8) |
 | Land a UI write now and keep it (close a menu, clear an input) | `onFlush(() => { x := v })` (EF-8) |
 | Record the server's answer | `x := answer` after the `await` |
 | Handle a failure | `try { … } catch (e) { … }`: the catch's writes and the revert are one frame (AC-7) |
@@ -203,7 +224,10 @@ export action rename(id: number, title: string, i: number) {    // i: the row's 
 - **After the `await`, take only what is the server's.** A plain write into an answer after the server answered
   takes its answer and the answer's own value at the write (`x := rs => …`, rows found by id), never a row the handler
   saw or one read from another source: by then it may have changed, or be held with this write. Pass actions plain
-  values (ids, titles, indexes), not rows. The compiler flags the rest (`STALE_CAPTURE`, AC-1g).
+  values (ids, titles, indexes), not rows. The compiler flags the rest (`STALE_CAPTURE`, AC-1g). A write by path
+  after the `await` looks its row up inside the brackets, `xs[indexOf(xs, r => r.id == id)].f := v`: a read of `xs`
+  there is taken at the write (W-7), so a move another action holds can't send it to another row. An index found
+  earlier is `STALE_INDEX` (AC-1k).
 - **A failure is the client's, not a guess.** A guess reverts when its action ends; a failure must outlast it, so it
   is a plain source, and a successful retry removes it.
 - **Generate ids on the client** in the handler, before calling the action, so a declined add can be shown again
@@ -290,6 +314,20 @@ Read the value the next run builds on with `latest`, which sees a write still wa
 `let n = latest seq + 1; seq := n; add(n)`. If the run doesn't need the value, a functional write does the same
 (`seq := v => v + 1`). If the write should show now instead (a reset), give it its own instant with `onFlush`. The
 compiler flags the plain read (`STALE_NEXT_READ`).
+
+### When several updates can arrive together
+
+Two callbacks can run before either write commits. If each reads `items` and replaces the list, the second
+can erase the first edit even when they change different rows. Use the functional write's parameter for the
+list you transform (W-6).
+
+```rx
+action rename(id: number, title: string) {
+  items := xs => xs.map(x => x.id === id ? { ...x, title } : x)
+}
+```
+
+If the server sends a complete replacement, `items := answer` is enough.
 
 ## 6. Effects: acting on a value as it changes
 

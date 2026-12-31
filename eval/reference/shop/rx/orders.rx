@@ -1,0 +1,76 @@
+// The orders page: this visit's list of orders, and the selected order's detail.
+//
+// The detail is a region per selected order (a `for` over the one selected row), so what belongs to one selection
+// lives and ends with it: its lines, and the errors of its cancel and its reorder. Selecting another order ends the
+// region, and an answer that lands for the old one has nowhere to show. Cancelling guesses on the page's list;
+// ordering again guesses on the app's cart (cart.rx), which owns it, and is handed this region's writer for its error.
+
+import pure { fetchOrders, fetchOrder } from "./api"
+import { cancelOrder } from "./api"
+import { again, cartAns, placing, usd } from "./cart.rx"
+
+export component OrdersPage() {
+  source ordersAns = await fetchOrders()
+  orders key id = ordersAns
+  source selected: number | null := null
+
+  <section>
+    <div data-testid="orders">
+      {loading fallback { <p>loading orders</p> } {
+        {errored fallback(e) { <p>orders error: {e.message}</p> } {
+          <ul>
+            {for o in orders {
+              <li><button data-testid="order" onClick={() => { selected := o.id }}>#{o.id} · {o.items} items · {usd(o.total)} · {o.status}</button></li>
+            }}
+          </ul>
+        }}
+      }}
+    </div>
+    <div data-testid="order-detail">
+      {if selected == null {
+        <p>select an order</p>
+      } else {
+        {errored fallback(e) { <p>can't show this order right now</p> } {
+          {for o in orders.filter(x => x.id == selected) {
+            detail = await fetchOrder(o.id)
+            source cancelError: string := ""
+            source reorderError: string := ""
+
+            action cancel() {
+              try {
+                guess orders := os => os.map(x => x.id == o.id ? { ...x, status: "cancelled" } : x)
+                cancelError := ""
+                guess cancelError := ""
+                await cancelOrder(o.id)
+              } catch (e) {
+                cancelError := e.message
+              }
+              refresh ordersAns
+            }
+            action failed(m: string) {
+              reorderError := m
+            }
+
+            <h2>order #{o.id}</h2>
+            <p>{o.status}</p>
+            {loading fallback { <p>loading order</p> } {
+              {errored fallback(e) { <p>order error: {e.message}</p> } {
+                <ul>
+                  {for l in detail.lines {
+                    <li data-testid="order-line">{l.name} × {l.qty}</li>
+                  }}
+                </ul>
+                {if o.status == "placed" {
+                  <button data-testid="cancel" onClick={() => { cancel() }}>cancel</button>
+                }}{" "}
+                <button data-testid="reorder" disabled={cartAns == null || placing} onClick={() => { again(o.id, detail.lines, failed) }}>reorder</button>
+              }}
+            }}
+            {if cancelError != "" { <p>cancel error: {cancelError}</p> }}
+            {if reorderError != "" { <p>reorder error: {reorderError}</p> }}
+          }}
+        }}
+      }}
+    </div>
+  </section>
+}

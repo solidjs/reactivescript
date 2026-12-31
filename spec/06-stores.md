@@ -4,7 +4,7 @@
 question, drafts, keys, streams, and the imperative forms that tie writes to
 async work: `action`, `guess`, `refresh`, `affects`. Rules cite Solid's
 F-9, F-11 and the derived rules they restate. In `ref/`: ST-1…ST-6,
-AC-1…AC-5 (S-store-1…5, S-solid-8/9/15/20/26/32…35/37). Optimistic path writes: S-store-6. AC-6 `until`: S-action-2. AC-7 try/catch: S-action-1. A functional guess over a held input, and two actions guessing one slot (H-11): S-action-3, S-action-4. AC-1b…AC-1d (inferred actions, held writes, stale own reads): S-infer-1…5. AC-1e (stale write-back): S-infer-6. AC-1g (an answer takes only what is the server's): S-infer-7.
+AC-1…AC-5 (S-store-1…5, S-solid-8/9/15/20/26/32…35/37). Optimistic path writes: S-store-6. AC-6 `until`: S-action-2. AC-7 try/catch: S-action-1. A functional guess over a held input, and two actions guessing one slot (H-11): S-action-3, S-action-4. AC-1b…AC-1d (inferred actions, held writes, stale own reads): S-infer-1…5. AC-1e (stale write-back): S-infer-6. AC-1g (an answer takes only what is the server's): S-infer-7. W-7 and AC-1k (a key found at the write; a stale index): S-store-19.
 
 ---
 
@@ -28,11 +28,23 @@ AC-1…AC-5 (S-store-1…5, S-solid-8/9/15/20/26/32…35/37). Optimistic path wr
   key (`filter(rows, x => x.id != r.id)`, S-region-7, S-region-7b), or keep
   the row as read from the store. This is Solid's: a store proxy is stable
   and compared as itself; `snapshot()` is a value, not an identity.
-- **ST-2a (Writes).** `x := v` replaces the root; E-6 per-path equality
-  applies (an equal-by-paths value is a no-op and keeps the old identity).
-  `x.a.b := v` mutates in place and notifies `(x.a, b)`; readers of `x`
-  alone are not notified. Several path writes in one imperative run are one
-  change (W-3).
+- **ST-2a (Writes).** [Solid's root setter] `x := v` updates the store `x`
+  in place, one level deep: each top-level field (each element of a list)
+  takes `v`'s value. E-6 per-path equality applies (an equal-by-paths value
+  is a no-op). `x.a.b := v` mutates in place and notifies `(x.a, b)`;
+  readers of `x` alone are not notified. Several path writes in one
+  imperative run are one change (W-3).
+  A structured source's value is its store, so whoever saved it (an action
+  argument, a field of another source) holds the store, not a copy: after
+  `x := v` or `x.a := v` a saved `x` reads what `x` reads, guesses and holds
+  included. A field saved on its own (`x.a`) is the value that was there: a
+  later `x.a := w` or `x := v` puts a new value in the store, and the saved
+  one keeps its contents. To record the contents at one moment, save a copy
+  (`[...x]`, `{ ...x }`). A source with a question (`source x = await …`,
+  ST-5) is different: how its answer is stored is an implementation
+  detail, so whether a saved `x` follows a later refresh or write is not
+  something a program can rely on yet. To keep what it held, save a copy
+  (S-store-13, #154).
 - **ST-2b (Equation results).** A structured equation result is compared per
   path with its previous value (E-6): equal → cut, keep old identity;
   otherwise the root changed. With a key (ST-4) the result is reconciled
@@ -72,7 +84,10 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   `k`: rows with the same key keep their object identity and receive
   per-key path updates (their readers run only for changed keys); new keys
   create, missing keys remove; a reorder moves rows (S-store-3). `pending?`
-  and `latest` on an element follow the key.
+  and `latest` on an element follow the key. A keyed equation's rows are its
+  own: a row that takes another source record's values under the same key
+  changes no source, nested records included (W-1), and a path write to a
+  source the equation shows still shows through it (#166, S-store-17).
   The key applies at any depth, as Solid's: on a record (`x key k = { a: …,
   b: … }`) every list inside it is reconciled by `k` (taken by default,
   2026-11-15).
@@ -95,6 +110,16 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   examples/cart.rx). Solid: `createSignal(fn)`, `createStore(fn, seed)`;
   written both plainly and optimistically, a `createSignal(fn)` truth under
   a `createOptimistic(() => truth())` layer.
+  Written, guessed or probed by path, it is a store. Solid fixes a store's
+  root as a list or a record when it is made, before the answer lands, so
+  the answer sits one level down, `createStore(fn, { v: undefined })`, and
+  `x` reads `v`: a list, a record or null, whichever lands, and a later
+  answer of another shape replaces it. A keyed answer is reconciled by key
+  into `v` (ST-4a); any other answer replaces `v` (S-store-14). A whole
+  write `x := v` is the store's own setter: a value of the same shape lands
+  inside `v`, by key when keyed (ST-4a) and slot by slot otherwise, so a
+  saved reference follows it as it does a `:=` store's (S-store-13); a value
+  of another shape replaces `v` (S-store-16).
 - **ST-5b.** Its question (V-9) is `e`'s inputs. `refresh x` re-asks it
   quietly; `affects x` declares that in-flight work will change it (H-9).
 - **ST-5c.** Any source, and an equation (V-2), are the legal targets of
@@ -240,7 +265,8 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   lost update. Keys count as in AC-1d: a read of `x.a` or `x` and a write
   of `x.a` or `x` overlap; a read of `x.b` and a write of `x.a` do not; an
   index computed from `x` (`let i = indexOf(x, …); … x[i].f := v`) is not
-  the written value and does not count. The fix is the functional write
+  the written value and does not count here (AC-1k reports it after an
+  `await`; inside the brackets it is found at the write, W-7). The fix is the functional write
   (`x := v => …`, W-6), which applies to `x` as it stands at the write, or
   a guess (`guess`, AC-3) that the answer replaces. A guess or a write
   before the `await` is the change's own and is not checked; nor is an
@@ -375,6 +401,26 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   outside closures, snapshots and probes. It does not infer when a
   reset should land. For instance, clearing an error on submit can
   legitimately wait for the response or use `onFlush` to show now (EF-8).
+- **AC-1k (Stale index).** [taken by default 2026-12-28] In any
+  imperative run, a plain path write `x…[k]… := e` after an `await`,
+  where the key `k` names a local computed from a read of `x` (before
+  the `await` or after it, directly or through other locals), or calls a
+  `fn` that reads `x` (directly or through the `fn`s it calls), is a
+  compile error (`STALE_INDEX`). The local, or the `fn`'s read, holds a
+  place found on `x` as the run read it, the committed value (W-4); the write lands on `x` as
+  it stands, which another change may hold in another order (a move, a
+  reload, H-10), so the place can name another row there. The fix is to
+  look the row up inside the brackets, where a read of `x` is found at
+  the write (02 W-7; for a `fn`, pass the list in: `x.list[at(x.list,
+  id)]`), or a functional write that finds it by id (`x := v
+  => …`, W-6). Not checked: a guess (it shows over the list the screen
+  shows), a write before the first `await`, and a key from a parameter
+  (an index the handler passed is what the user picked). Principle: a
+  write must not read stale state; it is the index case AC-1e leaves
+  out. On the eval's .rx apps, the references, the examples and the
+  guide it fires on none (their writes by index are all guesses); Dev
+  Agrawal's Clots tracker wrote the shape and set the wrong row
+  (S-store-19). The `fn` case was found in review of #169.
 - **AC-2 (Not special).** An action is only a way to tie writes to async
   work; the hold is the thing (H-2). `refresh`, `affects` and probes behave
   the same inside and outside one.
@@ -394,8 +440,9 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   as Solid's per-node override: the rest of `x` is the truth beneath the
   guess, a new answer corrects only where it differs at a guessed key, and
   equal there it confirms silently (S-store-6). A question re-asked by an
-  action that guessed (`refresh x`) is authoritative work in flight: the
-  change waits for that answer before the body-end correction (D-34) — for
+  action (`refresh x`) is authoritative work in flight: the change waits
+  for that answer, whether or not the action guessed (AC-4), and so does
+  the body-end correction (D-34) — for
   a guess on `x` itself, and for a guess on another source whose truth may
   follow `x` (S-app-todos: an add guessed in its own list stays until the
   re-asked server list brings the row; a declined toggle's revert and its
@@ -461,7 +508,11 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   (S-solid-26 instants 4–5, S-solid-37). On a question source it drops a
   write's override (S-store-4). Issued inside an open change, the landing is
   staged into that change and reveals at its commit, still quiet (Solid
-  D-31; S-solid-26 instant 7). Any other target is `INVALID_REFRESH_TARGET`.
+  D-31; S-solid-26 instant 7). Issued by an action, it holds the action's
+  change until it lands, even after the body has returned: a catch's
+  error message shows with the re-asked answer (S-hold-8; found by the
+  fuzzer, 2026-12-28, as Solid's transition waits for the refresh it
+  started). Any other target is `INVALID_REFRESH_TARGET`.
   An awaited `refresh x` resolves when the re-ask lands (not in `ref/`).
 - **AC-5 (affects).** `affects x`, in imperative scope anywhere, declares
   that work now in flight will change `x`: `pending? x` is `true` until
@@ -517,6 +568,7 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
 | `STALE_OWN_READ` (new)          | S   | AC-1d: a read of the change's own write          |
 | `STALE_WRITE_BACK` (new)        | S   | AC-1e: a pre-`await` read written back after it  |
 | `STALE_CAPTURE` (new)           | S   | AC-1g: after an `await`, an answer written with anything but the server's |
+| `STALE_INDEX` (new)             | S   | AC-1k: after an `await`, a write at an index kept from a read of its source |
 | `GUESS_NO_QUESTION` (retired 2026-11-20) | S | AC-3 / ST-5c: any source takes a guess |
 | `GUESS_ON_DEFERRED` (new)  | S   | AC-3 / ST-5c: a deferred equation lags its truth |
 | `GUESS_WHILE_LOADING` (new) | S | AC-3a: a guess a click can make while its value loads a new question (D-34) |

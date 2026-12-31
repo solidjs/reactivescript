@@ -46,12 +46,12 @@ export function inferredAction(stmts: Stmt[]): Trigger | null {
 export const actionWaits = (ss: Stmt[]): boolean => ss.some(s => stmtAwait(s) || s.k === "refresh" || s.k === "affects" || (s.k === "sif" && (actionWaits(s.t) || actionWaits(s.f))) || (s.k === "try" && (actionWaits(s.body) || actionWaits(s.handler ?? []) || actionWaits(s.fin ?? []))));
 export const triggerText = (t: Trigger): string => t === "write+await" ? "it writes and awaits" : `it has \`${t === "optimistic" ? "guess" : t}\``;
 
-export type Finding = { code: "HELD_WRITE" | "STALE_OWN_READ" | "STALE_WRITE_BACK" | "STALE_CAPTURE" | "STALE_NEXT_READ"; name: string; via?: string; call?: string };
+export type Finding = { code: "HELD_WRITE" | "STALE_OWN_READ" | "STALE_WRITE_BACK" | "STALE_CAPTURE" | "STALE_NEXT_READ" | "STALE_INDEX"; name: string; via?: string; call?: string };
 /** An action a run calls by name (#116): its parameters, body, and how names in that body resolve to actions. */
 export type Callee = { params: string[]; body: Stmt[]; callee?: (name: string) => Callee | undefined };
 /** A parameter type that names a plain value (an id, a title, a position), not a row: `number`, `string`, `boolean`, literals, `null`. */
 export const scalarType = (t?: string): boolean => !!t && t.split("|").every(m => /^\s*(number|string|boolean|null|undefined|"[^"]*"|'[^']*'|-?\d+(\.\d+)?)\s*$/.test(m));
-export type RunOpts = { ptypes?: (string | undefined)[]; answered?: (name: string) => boolean; stateful?: (name: string) => boolean; isAction?: (name: string) => boolean; callee?: (name: string) => Callee | undefined };
+export type RunOpts = { ptypes?: (string | undefined)[]; answered?: (name: string) => boolean; stateful?: (name: string) => boolean; isAction?: (name: string) => boolean; callee?: (name: string) => Callee | undefined; reaches?: (fn: string, source: string) => boolean };   // reaches: AC-1k, a fn named in the run's scope reads the source, through the fns it calls
 type Path = string[];                                                   // keys from the source; "*" a computed key
 type Dep = { k: string; path: Path; epoch: number; caller?: boolean };   // caller: reached a called action through its argument (#116)                    // AC-1e: a source read, and the awaits passed when it was read
 // taint: the source reads each local's value was computed from; epoch: the awaits passed on this path (the most, after a merge)
@@ -169,13 +169,26 @@ export function runFindings(stmts: Stmt[], action: boolean, bound: string[] = []
           break;
         }
         case "write": case "optimistic": {
-          for (const p of s.target.path) if (typeof p !== "string") read(p);
-          if (s.e.k !== "fn") read(s.e);
           const k = key(s.target.name, s.target.ctx);
+          {                                                               // W-7: a key's read of the written source is found at the write, not on the run's snapshot
+            const saved = new Set(sh); if (!s.target.ctx) sh.add(s.target.name);
+            for (const p of s.target.path) if (typeof p !== "string") read(p);
+            sh.clear(); saved.forEach(n => sh.add(n));
+          }
+          if (s.e.k !== "fn") read(s.e);
           const wpath = s.target.path.map(p => typeof p === "string" ? p : p.k === "lit" && typeof p.v === "string" ? p.v : "*");
           if (entry) {                                                    // #116: only a write from the run's own read, through an argument, before the called body's first `await`
             if (s.k === "write" && s.e.k !== "fn" && !calleeAwaited && deps(s.e).some(d => d.caller && d.k === k && overlaps(d.path, wpath))) { next.push(k); nextCall.set(k, inCall!); }
             st.written.set(k, [...(st.written.get(k) ?? []), wpath]); break;
+          }
+          if (s.k === "write" && st.epoch > 0) {                          // AC-1k: an index kept in a local, from a read of the written source, used after an `await`
+            const ix = s.target.path.flatMap(p => typeof p === "string" ? [] : caps(p)).find(c => c.d.k === k);
+            if (ix) report("STALE_INDEX", k, ix.via);
+            else if (!s.target.ctx && opts.reaches) {                     // a fn the key calls reads the source: its read is a snapshot, not found at the write (W-7 moves only the key's own reads)
+              const ns = new Set<string>(); for (const p of s.target.path) if (typeof p !== "string") freeNames(p, new Set(), ns);
+              const f = [...ns].find(n => !sh.has(n) && opts.reaches!(n, s.target.name));
+              if (f) report("STALE_INDEX", k, `${f}(…)`);
+            }
           }
           const back = s.k === "write" && s.e.k !== "fn" && deps(s.e).some(d => d.k === k && d.epoch < st.epoch && overlaps(d.path, wpath));
           if (back) report("STALE_WRITE_BACK", k);

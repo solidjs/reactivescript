@@ -1,0 +1,332 @@
+// The corner shop: a shop page, a cart page and an orders page behind three tabs, with the cart's badge on every page.
+//
+// Every resource is the root's. The cart is read once for the app; the products and orders are read only while their
+// page is open (`when`), and again each time it opens (`visit`). Every change to the cart is one `parallel` mutation,
+// `changed`, whose replies refresh `cartDone`, the changes that have answered; `writes` keeps every write the app sent,
+// and app.ts lays the changes still out over the newest cart the server answered (`shownCart`), so a change shows at
+// once on every page and until it is answered. `pick` counts selections, for the order detail's errors.
+
+type Line = {
+  sku: string,
+  name: string,
+  price: number,
+  qty: number,
+}
+
+type Cart = {
+  lines: Line[],
+  promo: string,
+  subtotal: number,
+  discount: number,
+  delivery: number,
+  total: number,
+  seq: number,
+}
+
+type Shown = {
+  lines: Line[],
+  promo: string,
+  applying: string,
+  updating: bool,
+  count: number,
+  subtotal: number,
+  discount: number,
+  delivery: number,
+  total: number,
+}
+
+type Product = {
+  sku: string,
+  name: string,
+  price: number,
+  stock: number,
+}
+
+type ProductRow = {
+  sku: string,
+  name: string,
+  price: number,
+  stock: number,
+  inCart: number,
+}
+
+type Order = {
+  id: number,
+  items: number,
+  total: number,
+  status: string,
+}
+
+type Orders = {
+  rows: Order[],
+  covers: number[],
+}
+
+type Detail = {
+  id: number,
+  lines: Line[],
+}
+
+type Placed = {
+  id: number,
+  total: number,
+}
+
+type Write = {
+  n: number,
+  kind: string,
+  visit: number,
+  pick: number,
+  sku: string,
+  name: string,
+  price: number,
+  qty: number,
+  code: string,
+  id: number,
+  lines: Line[],
+}
+
+type Outcome = {
+  n: number,
+  kind: string,
+  ok: bool,
+  message: string,
+  latest: number,
+  seq: number,
+  cart: Cart,
+}
+
+type Errors = {
+  change: string,
+  promo: string,
+  cancel: string,
+  reorder: string,
+}
+
+fn usd(cents: number) -> string:
+  let dollars = floor(cents / 100)
+  let rest = cents % 100
+  `$${dollars}.${rest < 10 ? "0" : ""}${rest}`
+
+fn placedText(p: Placed?) -> string = match p {
+  case some(x) => `order #${x.id} placed · ${usd(x.total)}`,
+  case none => "",
+}
+
+// a read's or a write's error message: the web host prefixes it with the source's name
+fn message(f: Failure?, source: string) -> string = match f {
+  case some(x) => x.message.startsWith(`${source}: `) ? x.message.slice(source.length + 2) : x.message,
+  case none => "",
+}
+
+component Shop:
+  state page = "shop"
+  state visit = 1
+  state aisle = "fruit"
+  state selected = 0
+  state pick = 0
+  state promoInput = ""
+  state typedAt = 0
+  state sends = 0
+  state writes: Write[256] = []
+
+  // the cart: the app's, read once
+  resource cart = fetchCart() as shape Cart else empty()
+  resource cartDone = settled("cart") as shape Outcome[256] else empty()
+  resource cancelsDone = settled("cancel") as shape Outcome[256] else empty()
+  mutation changed as shape Outcome parallel refreshes cartDone
+  mutation cancelled as shape Outcome parallel refreshes orders, cancelsDone
+  // the server empties the cart: it is asked again, and the order is being placed until it answers
+  mutation ordered as shape Placed refreshes cart
+
+  resource shown = shownCart(cart, writes, cartDone) as shape Shown else empty()
+  resource errors = writeErrors(writes, cartDone.concat(cancelsDone), visit, pick) as shape Errors else empty()
+  resource promoShown = promoField(promoInput, typedAt, writes, cartDone) as shape string else empty()
+
+  derive loaded = current(cart)
+  derive placing = pending(ordered) || (loaded && pending(cart))
+  derive canChange = loaded && !placing
+  derive orderStatus = placing ? "placing order…" : failed(ordered) ? "" : placedText(ordered)
+
+  // the pages
+  resource products = fetchProducts(aisle, visit) when page == "shop" as shape Product[] else empty()
+  // each product with how many the cart as shown holds
+  resource productRows = withCart(products, shown) as shape ProductRow[] else empty()
+  resource orders = fetchOrders(visit) when page == "orders" as shape Orders else empty()
+  resource detail = fetchOrder(selected, visit) when page == "orders" && selected != 0 as shape Detail else empty()
+  resource ordersShown = shownOrders(orders, writes, cancelsDone) as shape Order[] else empty()
+  derive chosen = ordersShown.find(o => o.id == selected)
+
+  action open(p: string):
+    if page != p:
+      page = p
+      visit = visit + 1
+      aisle = "fruit"
+      selected = 0
+      pick = pick + 1
+
+  action chooseAisle(a: string):
+    aisle = a
+  action retryProducts:
+    refresh products
+  action retryCart:
+    refresh cart
+
+  action setQty(sku: string, name: string, price: number, qty: number):
+    let n = sends + 1
+    sends = n
+    writes = writes.concat([Write(n=n, kind="qty", visit=visit, pick=pick, sku=sku, name=name, price=price, qty=qty, code="", id=0, lines=[])]).slice(-256)
+    send changed = change(n, "qty", sku, qty, "", 0)
+
+  action typePromo(v: string):
+    promoInput = v
+    typedAt = sends
+  action apply:
+    if promoShown != "":
+      let n = sends + 1
+      sends = n
+      writes = writes.concat([Write(n=n, kind="promo", visit=visit, pick=pick, sku="", name="", price=0, qty=0, code=promoShown, id=0, lines=[])]).slice(-256)
+      send changed = change(n, "promo", "", 0, promoShown, 0)
+  action removePromo:
+    let n = sends + 1
+    sends = n
+    writes = writes.concat([Write(n=n, kind="unpromo", visit=visit, pick=pick, sku="", name="", price=0, qty=0, code="", id=0, lines=[])]).slice(-256)
+    send changed = change(n, "unpromo", "", 0, "", 0)
+
+  action order:
+    if !placing:
+      send ordered = placeOrder()
+
+  action select(id: number):
+    selected = id
+    pick = pick + 1
+  action cancelOne(id: number):
+    let n = sends + 1
+    sends = n
+    writes = writes.concat([Write(n=n, kind="cancel", visit=visit, pick=pick, sku="", name="", price=0, qty=0, code="", id=id, lines=[])]).slice(-256)
+    send cancelled = cancel(n, id)
+  action orderAgain(id: number, lines: Line[]):
+    let n = sends + 1
+    sends = n
+    writes = writes.concat([Write(n=n, kind="reorder", visit=visit, pick=pick, sku="", name="", price=0, qty=0, code="", id=id, lines=lines)]).slice(-256)
+    send changed = change(n, "reorder", "", 0, "", id)
+
+  view:
+    column gap=16 padding=16:
+      nav:
+        row gap=8 role="tablist":
+          button press=open("shop") role="tab" aria-selected=(page == "shop") testId="tab-shop":
+            text "Shop"
+          button press=open("cart") role="tab" aria-selected=(page == "cart") testId="tab-cart":
+            text "Cart"
+          button press=open("orders") role="tab" aria-selected=(page == "orders") testId="tab-orders":
+            text "Orders"
+          text (loaded ? `cart (${shown.count})` : "cart") testId="cart-count"
+      if page == "shop":
+        column gap=8:
+          row gap=8:
+            button press=chooseAisle("fruit") testId="aisle-fruit":
+              text "fruit"
+            button press=chooseAisle("bakery") testId="aisle-bakery":
+              text "bakery"
+            button press=chooseAisle("dairy") testId="aisle-dairy":
+              text "dairy"
+          column gap=4 testId="products":
+            if current(products):
+              for p in productRows key=p.sku:
+                ProductLine(product=p, canChange=canChange, setQty=setQty)
+            elif failed(products):
+              row gap=8:
+                text `error: ${message(failure(products), "fetchProducts")}`
+                button press=retryProducts testId="retry":
+                  text "retry"
+            else:
+              text "loading"
+      if page == "cart":
+        column gap=8:
+          if loaded:
+            if shown.lines.length == 0:
+              text "your cart is empty" testId="empty"
+            for l in shown.lines key=l.sku:
+              row gap=8:
+                text `${l.name} × ${l.qty} · ${usd(l.price * l.qty)}` testId="line"
+                button press=setQty(l.sku, l.name, l.price, l.qty - 1) disabled=(!canChange) testId="minus":
+                  text "−"
+                button press=setQty(l.sku, l.name, l.price, l.qty + 1) disabled=(!canChange) testId="plus":
+                  text "+"
+                button press=setQty(l.sku, l.name, l.price, 0) disabled=(!canChange) testId="remove":
+                  text "remove"
+            // the server's amounts are for the cart it answered: while a change is out, the cart on screen isn't that one
+            text `subtotal ${shown.updating ? "updating…" : usd(shown.subtotal)}` testId="subtotal"
+            if shown.promo != "":
+              text `discount ${shown.updating ? "updating…" : `-${usd(shown.discount)}`}` testId="discount"
+            text `delivery ${shown.updating ? "updating…" : usd(shown.delivery)}` testId="delivery"
+            text `total ${shown.updating ? "updating…" : usd(shown.total)}` testId="total"
+            row gap=8:
+              text (shown.applying != "" ? `applying ${shown.applying}…` : shown.promo != "" ? `promo ${shown.promo}` : "no promo") testId="promo"
+              if shown.applying == "" && shown.promo != "":
+                button press=removePromo disabled=(!canChange) testId="remove-promo":
+                  text "remove promo"
+            row gap=8:
+              input value=promoShown input=typePromo submit=apply placeholder="promo code" aria-label="Promo code" testId="promo-input"
+              button press=apply disabled=(!canChange) testId="apply":
+                text "apply"
+            if errors.promo != "":
+              text `promo error: ${errors.promo}` testId="promo-error"
+            button press=order disabled=(shown.lines.length == 0 || shown.updating || placing) testId="place-order":
+              text "place order"
+            text orderStatus testId="order-status"
+            if failed(ordered):
+              text `order error: ${message(failure(ordered), "placeOrder")}` testId="order-error"
+          elif failed(cart):
+            row gap=8:
+              text `cart error: ${message(failure(cart), "fetchCart")}`
+              button press=retryCart testId="retry-cart":
+                text "retry"
+          else:
+            text "loading cart"
+      if page == "orders":
+        column gap=12:
+          column gap=4 testId="orders":
+            if current(orders):
+              for o in ordersShown key=o.id:
+                button press=select(o.id) testId="order":
+                  text `#${o.id} · ${o.items} items · ${usd(o.total)} · ${o.status}`
+            elif failed(orders):
+              text `orders error: ${message(failure(orders), "fetchOrders")}`
+            else:
+              text "loading orders"
+          column gap=4 testId="order-detail":
+            match chosen:
+              case none:
+                text "select an order"
+              case some(o):
+                text `order #${o.id}` role="heading" aria-level=2
+                text o.status
+                if current(detail):
+                  for l in detail.lines key=l.sku:
+                    text `${l.name} × ${l.qty}` testId="order-line"
+                  row gap=8:
+                    if o.status == "placed":
+                      button press=cancelOne(o.id) testId="cancel":
+                        text "cancel"
+                    button press=orderAgain(o.id, detail.lines) disabled=(!canChange) testId="reorder":
+                      text "reorder"
+                elif failed(detail):
+                  text `order error: ${message(failure(detail), "fetchOrder")}`
+                else:
+                  text "loading order"
+                if errors.cancel != "":
+                  text `cancel error: ${errors.cancel}`
+                if errors.reorder != "":
+                  text `reorder error: ${errors.reorder}`
+      if errors.change != "":
+        text `change error: ${errors.change}` testId="change-error"
+
+// One product: its name, price and stock, how many the cart holds, and its add button.
+component ProductLine(product: ProductRow, canChange: bool, setQty: action(string, string, number, number)):
+  view:
+    row gap=8:
+      text `${product.name} · ${usd(product.price)} · ${product.stock} left${product.inCart > 0 ? ` · in cart: ${product.inCart}` : ""}` testId="product"
+      button press=setQty(product.sku, product.name, product.price, product.inCart + 1) disabled=(!canChange || product.inCart >= product.stock) testId="add":
+        text "add"

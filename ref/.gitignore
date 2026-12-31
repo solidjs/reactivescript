@@ -4,3 +4,5 @@ ssr/.out
 oracle/repros/*/.build
 oracle/repros/dv13.build
 .types
+fuzz/.out
+fuzz/.found
