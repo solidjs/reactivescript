@@ -1,0 +1,14 @@
+== hidden
+✗ the new-card input starts empty when the board opens again
+44/45 passed
+== overlap
+26/26 passed
+== fuzz
+board-rx-opus-6: 0/20 seeds found a hole
+== limit
+3/3 passed
+== fuzz limit
+board-rx-opus-6: 1/20 seeds found a hole
+  (the server's Doing limit declined 6 move(s))
+  seed 20 step 36: duplicate card: "Delta 2 (adding…)" shows 1 time(s) with 0 add(s) of it in the air
+    land fetchCards:doing ; land fetchCards:done ; select #3 ; right #3 ; land fetchCards:todo ; land fetchChecklist:3 ; add-item ship 1 ; left #3 ; fail moveCard:3,done,1 ; toggle 1 ; rename Delta ; land fetchCards:todo ; land addItem:3,ship 1 ; toggle 2 ; toggle 0 ; land moveCard:3,doing,1 ; add Delta 2 ; archive #3 ; toggle 0 ; fail toggleItem:3,32,false ; add-item qa 3 ; fail toggleItem:3,31,t

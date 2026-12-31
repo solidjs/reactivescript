@@ -1,0 +1,6 @@
+g-board-rx-opus-3: 0/20 seeds found a hole
+== limit
+g-board-rx-opus-3: 1/20 seeds found a hole
+  (the server's Doing limit declined 3 move(s))
+  seed 10 step 47: duplicate card: "Alpha 1 (adding…)" shows 1 time(s) with 0 add(s) of it in the air
+    tab archive ; tab board ; land fetchCards:todo ; land fetchCards:done ; down #1 ; land fetchArchived: ; up #1 ; select #2 ; other: #1 into Doing ; land fetchCards:doing ; up #4 ; land moveCard:1,todo,0 ; add Alpha 1 ; add Alpha 2 ; add Delta 3 ; land moveCard:4,doing,0 ; fail fetchChecklist:2 ; left #1 ; rename Delta ; other: #1 into Doing ; archive #2 ; land fetchCards:doing ; add Delta 4 ; l

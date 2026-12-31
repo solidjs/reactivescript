@@ -1,0 +1,17 @@
+== hidden
+✗ the move error is cleared when the next move starts
+✗ the add error is cleared when the next add starts
+✗ the rename error is cleared when the next rename starts
+✗ the item error is cleared when the next item action starts
+41/45 passed
+== overlap
+26/26 passed
+== fuzz
+board-rx-haiku-5: 1/20 seeds found a hole
+  seed 10 step 41: duplicate card: "Alpha 3 (adding…)" shows 1 time(s) with 0 add(s) of it in the air
+    tab archive ; tab board ; add Alpha 1 ; land fetchCards:todo ; add Bravo 2 ; land fetchArchived: ; land addCard:todo,Bravo 2 ; land fetchCards:done ; land addCard:todo,Alpha 1 ; select #5 ; land fetchCards:doing ; land fetchCards:todo ; right #3 ; rename Alpha ; rename Alpha ; add Alpha 3 ; rename Bravo ; land addCard:todo,Alpha 3 ; rename Bravo ; land moveCard:3,done,1 ; fail renameCard:5,Bra
+== limit
+3/3 passed
+== fuzz limit
+board-rx-haiku-5: 0/20 seeds found a hole
+  (the server's Doing limit declined 3 move(s))

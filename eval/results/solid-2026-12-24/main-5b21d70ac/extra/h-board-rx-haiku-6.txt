@@ -1,0 +1,10 @@
+h-board-rx-haiku-6: 1/20 seeds found a hole
+  seed 15 step 9: count: card "#3 Review PR · 2/2", progress "0/1 done"
+    land fetchCards:doing ; select #4 ; land fetchCards:done ; land fetchCards:todo ; fail fetchChecklist:4 ; add-item qa 1 ; left #3 ; select #3 ; land fetchChecklist:3
+== limit
+h-board-rx-haiku-6: 2/20 seeds found a hole
+  (the server's Doing limit declined 2 move(s))
+  seed 6 step 47: duplicate card: "Bravo 1 (adding…)" shows 1 time(s) with 0 add(s) of it in the air
+    land fetchCards:doing ; land fetchCards:todo ; land fetchCards:done ; other: #1 into Doing ; add Bravo 1 ; select #5 ; land fetchChecklist:5 ; add-item qa 2 ; fail addItem:5,qa 2 ; land fetchChecklist:5 ; toggle 1 ; rename Alpha ; right #3 ; select #2 ; land fetchCards:doing ; fail fetchCards:done ; select #4 ; land renameCard:5,Alpha ; land fetchCards:done ; rename Delta ; land fetchChecklist
+  seed 15 step 30: count: card "#5 Kickoff · 3/3", progress "3/4 done"
+    add Bravo 1 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; tab archive ; land fetchCards:doing ; land fetchArchived: ; land fetchCards:done ; land fetchCards:todo ; other: #2 into Doing ; tab board ; add Bravo 2 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; land fetchCards:done ; land fetchCards:todo ; land fetchCards:doing ; left #2 ; left #5 ; left #3 ; select #2 ; add

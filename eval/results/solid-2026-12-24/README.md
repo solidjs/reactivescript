@@ -35,3 +35,11 @@ Found on main `2bed5c68c`, both from desk9-rx-opus-6 12:
 |---|---|
 | `pick-in-action-waits` (solidjs/solid#5789) | since solidjs/solid#5739 |
 | `closed-row-comes-back` (solidjs/solid#5790) | also on 2.0.6 |
+
+Both are fixed on main `5b21d70ac` (`main-5b21d70ac/`). Found there, all three unreleased regressions:
+
+| cause | |
+|---|---|
+| `guess-never-ends` | since solidjs/solid#5824; 13 runs |
+| `moved-row-wrong-title` | since solidjs/solid#5778; 5 runs |
+| `edits-never-go-away` | since solidjs/solid#5731; from a random tester |

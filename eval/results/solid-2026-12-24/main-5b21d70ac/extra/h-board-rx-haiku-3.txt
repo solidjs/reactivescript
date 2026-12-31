@@ -1,0 +1,6 @@
+h-board-rx-haiku-3: 1/20 seeds found a hole
+  seed 10 step 42: two views: card "#4 Deploy · 0/1", detail "#1 Deltain Doingrenamearchive[ ] outline toggle[ ] draft toggle0/2 doneadd item"
+    tab archive ; tab board ; add Alpha 1 ; (move failed: locator.fill: Timeout 2000ms exceeded.) ; land fetchCards:todo ; select #1 ; land fetchCards:done ; land fetchChecklist:1 ; land fetchCards:doing ; add Alpha 2 ; land fetchArchived: ; fail addCard:todo,Alpha 2 ; land fetchCards:todo ; select #1 ; toggle 0 ; rename Delta ; land toggleItem:1,11,true ; land fetchCards:done ; land fetchCards:do
+== limit
+h-board-rx-haiku-3: 0/20 seeds found a hole
+  (the server's Doing limit declined 1 move(s))

@@ -1,0 +1,4 @@
+g-board-rx-haiku-6: 0/20 seeds found a hole
+== limit
+g-board-rx-haiku-6: 0/20 seeds found a hole
+  (the server's Doing limit declined 4 move(s))
