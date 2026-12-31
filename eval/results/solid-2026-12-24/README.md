@@ -43,3 +43,12 @@ Both are fixed on main `5b21d70ac` (`main-5b21d70ac/`). Found there, all three u
 | `guess-never-ends` (solidjs/solid#5844) | since solidjs/solid#5824; 13 runs |
 | `moved-row-wrong-title` (solidjs/solid#5845) | since solidjs/solid#5778; 5 runs |
 | `edits-never-go-away` (solidjs/solid#5846) | since solidjs/solid#5731; from a random tester |
+
+The fix for these, solidjs/solid#5848, is on main `ff0c2cf15`. All three tests pass and so do the 13 runs of `guess-never-ends`. The 5 runs put down to `moved-row-wrong-title` still fail:
+
+| runs | cause |
+|---|---|
+| board-rx-opus-2, -3 and -4 10; g-board-rx-opus-4 10 | the rest of solidjs/solid#5845: `moved-row-beside-list.spec.tsx`, the same test with a list in the detail in place of a text. They pass with the source change of solidjs/solid#5847 on `cece03431` |
+| g-board-rx-haiku-1 limit 15 | `limit-misses-second-guess`, also since solidjs/solid#5778 |
+
+Newly failing there: g-board-rx-haiku-6 14 and g-board-rx-opus-6 limit 17, both `toggle-while-switching`, since solidjs/solid#5841. All of this is the same on `cece03431`.
