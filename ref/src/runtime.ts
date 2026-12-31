@@ -419,7 +419,7 @@ export class Runtime {
     if (this.instant === 0) for (const n of this.allNodes()) if (n.kind === "source") { n.changed = true; n.evaluated = true; }
 
     // Phase 2 — settle (E-3) against σ′: readers of the in-flight structure, effect computes, boundaries (H-5/H-6).
-    const settleAll = () => { const holding: Node[] = []; this.heldLanes.clear(); this.bornHeldOwn = []; this.settle(this.view, holding, null); for (const e of this.effects) if (e.alive) for (const c of e.computes) { this.pull(c); if (c.changed) c.changedSinceCommit = true; } return holding; };
+    const settleAll = () => { const holding: Node[] = []; this.heldLanes.clear(); this.bornHeldOwn = []; this.settle(this.view, holding, null); for (const n of this.allNodes()) if (n.deferred) this.pull(n); /* E-3, V-16: a deferred equation is kept up to date like Solid's memo, read or not, so a reader made later finds its last answer */ for (const e of this.effects) if (e.alive) for (const c of e.computes) { this.pull(c); if (c.changed) c.changedSinceCommit = true; } return holding; };
     let holding = settleAll();
     if (this.bodyEndCorrections()) { for (const n of this.allNodes()) if (n.hasGuess && n.corrected) this.notify(n, ""); holding = settleAll(); }
 
@@ -809,7 +809,7 @@ export class Runtime {
       this.tracking = prevTracking;
       const landed = n.landing && !(v instanceof PendingVal); n.landing = false;   // a new answer, even one equal to the truth the guess was made over: it is compared with the guess (D-34)
       this.subscribe(n);
-      if (n.deferred && n.answered && v instanceof PendingVal) { n.lagging = true; v = n.value; }   // D-40: a declared-lag re-ask keeps showing its last answer
+      if (n.deferred && n.answered && v instanceof PendingVal && !n.quiet) { n.lagging = true; v = n.value; }   // D-40: a declared-lag re-ask keeps showing its last answer
       else if (n.deferred) n.lagging = false;
       if (n.quiet && v instanceof PendingVal && n.answered) v = n.value;                              // AC-4: a quiet re-ask reveals silently; nothing pends
       else if (n.quiet && !(v instanceof PendingVal)) { if (n.refreshBy !== null && this.groupOpen(n.refreshBy)) n.heldBy = n.refreshBy; else { n.quiet = false; n.refreshBy = null; } }   // D-31: a refresh in a hold lands into it
@@ -832,7 +832,8 @@ export class Runtime {
       for (const [t, ks] of n.kept) { let s2 = n.deps.get(t); if (!s2) n.deps.set(t, (s2 = new Set())); for (const k of ks) s2.add(k); }
       this.unsubscribe(n, false); this.subscribe(n);   // re-subscribe with kept inputs included
     }
-    if (n.heldBy !== null) n.taint.add(n.heldBy);
+    if (n.deferred && n.lagging) { n.taint = new Set(); n.plainTaint = new Set(); }   // D-40, H-1: a lagging deferred value is its last answer: it carries no hold, so a reader made now shows it at once
+    else if (n.heldBy !== null) n.taint.add(n.heldBy);
     n.state = "clean"; n.evaluated = true;
     return n.value;
   }
