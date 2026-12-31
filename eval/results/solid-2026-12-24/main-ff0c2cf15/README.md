@@ -8,8 +8,8 @@
 | runs | cause |
 |---|---|
 | board-rx-opus-2, -3 and -4 10; g-board-rx-opus-4 10 | the rest of solidjs/solid#5845: `../moved-row-beside-list.spec.tsx` |
-| g-board-rx-haiku-1 limit 15 | `../limit-misses-second-guess.md`, since solidjs/solid#5778 |
-| g-board-rx-haiku-6 14; g-board-rx-opus-6 limit 17; desk9-rx-opus-5 14; desk9-rx-haiku-1 14 | `../toggle-while-switching.md`, since solidjs/solid#5841 |
+| g-board-rx-haiku-1 limit 15 | `../limit-misses-second-guess.md` (solidjs/solid#5861), since solidjs/solid#5778 |
+| g-board-rx-haiku-6 14; g-board-rx-opus-6 limit 17; desk9-rx-opus-5 14; desk9-rx-haiku-1 14 | `../toggle-while-switching.md` (solidjs/solid#5860), since solidjs/solid#5841 |
 
 All nine fail the same way on `cece03431`, the next commit on main. The first four pass there with the source change of solidjs/solid#5847.
 
