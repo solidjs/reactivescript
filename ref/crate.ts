@@ -3,7 +3,8 @@
 // With --lower (CP-1): every program the checker accepts is also compiled by both — ref/compile/emit.ts then Solid's
 // transform(), the crate's emit.rs then compile_program() — for the universal, dom and ssr targets, with a scenario table's
 // handler rows as compile/run.ts passes them; the modules must agree (comments dropped, both printed by esbuild), and the
-// crate's source maps onto .rx must hold (checkMap, CP-1c).
+// crate's source maps onto .rx must hold (checkMap, CP-1c); and each side's page may import no
+// package it takes only `server` JS from, nor use a name it does not declare (checkPage, SF-5a).
 // With --project (TY-1c, CP-8): every program the checker accepts is projected to TSX by both — types/project.ts and the
 // crate's project.rs — and the files must be the same text, line for line; each of the crate's mappings must join the same
 // text on both sides.
@@ -100,6 +101,23 @@ async function lower(): Promise<number> {
   const { lowerViews, STRING_RENDERER } = await import("./compile/jsx.ts");
   const { transformSync } = await import("esbuild");
   const { parseStmts } = await import("./src/parse.ts");
+  const { transformDirectives } = await import("@solidjs/compiler");
+  const ts = (await import("typescript")).default;
+  /** A page's module once Solid's directive pass has taken the server functions out of it, as a bundler's plugin runs it
+   *  (12 SF-7a): it imports no package the module takes only `server` JS from (SF-5a), and declares every name it uses. */
+  const checkPage = (code: string, prog: any): string | null => {
+    const page = code.includes('"use server"') ? transformDirectives(code, { filename: "/main.rx", root: "/", mode: "client" }).code : code;
+    const js = prog.decls.filter((d: any) => d.k === "import" && !d.resolved && !d.from.startsWith("."));
+    const shared = new Set(js.filter((d: any) => d.names.some((n: any) => d.side !== "server" && d.declaredSide?.[n.name] !== "server")).map((d: any) => d.from));
+    const kept = js.find((d: any) => !shared.has(d.from) && page.includes(`from ${JSON.stringify(d.from)}`));
+    if (kept) return `the page imports ${kept.from}, which is \`server\` JS`;
+    const file = ts.createSourceFile("/page.js", page, ts.ScriptTarget.ES2022, true);
+    const host = { ...ts.createCompilerHost({}), getSourceFile: (f: string) => f === "/page.js" ? file : undefined, fileExists: () => false };
+    const lost = ts.createProgram(["/page.js"], { allowJs: true, checkJs: true, noLib: true, noResolve: true, types: [], target: ts.ScriptTarget.ES2022 }, host)
+      .getSemanticDiagnostics(file).filter(d => d.code === 2304 || d.code === 2552)   // Cannot find name (did you mean …)
+      .map(d => page.slice(d.start!, d.start! + d.length!)).find(n => n.includes("$"));   // the compiler's, not a global
+    return lost ? `the page uses ${lost} and does not declare it` : null;
+  };
   const norm = (code: string) => { try { return transformSync(code, { loader: "js", format: "esm", legalComments: "none" }).code; } catch (e) { return `esbuild: ${(e as Error).message}\n${code}`; } };
   const out = execFileSync(join(root, "compiler/target/release/rxc"), ["lower"], { input: JSON.stringify(reqs.map(r => ({ ...r, renderer: STRING_RENDERER, maps: true }))), maxBuffer: 1 << 30 }).toString();
   const got = new Map((JSON.parse(out) as any[]).map(x => [x.id, x]));
@@ -142,6 +160,7 @@ async function lower(): Promise<number> {
       if (!d) for (const name of Object.keys(have.files)) {
         const path = name === "main.mjs" ? set!.entry : set!.order[+name.slice(1, -4)];
         for (const k of ["universal", "dom", "ssr"]) { d = checkMap(have.files[name][k], have.maps?.[name]?.[k], set!.programs.get(path)!, r.files[path] ?? "", k); if (d) { d = `${name} ${k} map: ${d}`; break; } mapped++; }
+        if (!d) for (const [side, files] of [["ref", want.files], ["crate", have.files]]) { d = checkPage(files[name].dom, set!.programs.get(path)!); if (d) { d = `${name} ${side}: ${d}`; break; } }
         if (d) break;
       }
     } else d = diff(want, (({ id: _, ...x }) => x)(have ?? {}));

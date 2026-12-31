@@ -1,0 +1,50 @@
+// The shop page: the products of one aisle, and an `add` beside each. The products are this visit's; the cart and
+// its changes are the app's (cart.rx), so an add started here goes on after the page is left.
+
+import pure { fetchProducts } from "./api"
+import { cartAns, lines, placing, change, usd } from "./cart.rx"
+
+export component ShopPage() {
+  source aisle: string := "fruit"
+  products key sku = await fetchProducts(aisle)
+
+  action retry() {
+    affects products
+    refresh products
+  }
+
+  <section>
+    <div>
+      <button data-testid="aisle-fruit" onClick={() => { aisle := "fruit" }}>Fruit</button>{" "}
+      <button data-testid="aisle-bakery" onClick={() => { aisle := "bakery" }}>Bakery</button>{" "}
+      <button data-testid="aisle-dairy" onClick={() => { aisle := "dairy" }}>Dairy</button>
+    </div>
+    <div data-testid="products">
+      {loading on(aisle) fallback { <p>loading</p> } {
+        {errored fallback(e) {
+          <p>error: {e.message}{" "}<button data-testid="retry" onClick={() => { retry() }}>retry</button></p>
+          {if pending? products { <p>loading</p> }}
+        } {
+          <ul>
+            {for p in products {
+              <li>
+                <span data-testid="product">{p.name} · {usd(p.price)} · {p.stock} left{errored fallback(e) { <span></span> } {
+                  {if lines.some(l => l.sku == p.sku) {
+                    {" · in cart: "}{lines.find(l => l.sku == p.sku).qty}
+                  }}
+                }}</span>{" "}
+                {errored fallback(e) { <button data-testid="add" disabled>add</button> } {
+                  <button data-testid="add"
+                    disabled={cartAns == null || placing || lines.some(l => l.sku == p.sku && l.qty >= p.stock)}
+                    onClick={() => {
+                      change(p.sku, p.name, p.price, (lines.find(l => l.sku == p.sku)?.qty ?? 0) + 1)
+                    }}>add</button>
+                }}
+              </li>
+            }}
+          </ul>
+        }}
+      }}
+    </div>
+  </section>
+}

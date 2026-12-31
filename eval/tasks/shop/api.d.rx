@@ -1,0 +1,17 @@
+// src/api.js, as .rx sees it. fetchProducts, fetchCart, fetchOrders and fetchOrder are loaders (safe to ask from an
+// equation); setQuantity, applyPromo, removePromo, placeOrder, cancelOrder and reorder write.
+export type Product = { sku: string; name: string; price: number; stock: number }
+export type Line = { sku: string; name: string; price: number; qty: number }
+export type Cart = { lines: Line[]; promo: string | null; subtotal: number; discount: number; delivery: number; total: number }
+export type Order = { id: number; items: number; total: number; status: string }
+export type OrderDetail = { id: number; lines: Line[] }
+export pure fn fetchProducts(aisle: string): Promise<Product[]>
+export pure fn fetchCart(): Promise<Cart>
+export fn setQuantity(sku: string, qty: number): Promise<Cart>
+export fn applyPromo(code: string): Promise<Cart>
+export fn removePromo(): Promise<Cart>
+export fn placeOrder(): Promise<{ id: number; total: number }>
+export pure fn fetchOrders(): Promise<Order[]>
+export pure fn fetchOrder(id: number): Promise<OrderDetail>
+export fn cancelOrder(id: number): Promise<{ id: number; status: string }>
+export fn reorder(id: number): Promise<Cart>

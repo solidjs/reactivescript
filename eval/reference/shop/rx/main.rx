@@ -1,0 +1,29 @@
+// The corner shop: three pages behind tabs, and the cart badge. The cart lives with the app (cart.rx), so it is
+// loaded once and kept while pages come and go; the shop and orders pages are mounted only while they are open, so
+// leaving one discards it and opening it asks for its data again.
+
+import { ShopPage } from "./shop.rx"
+import { CartPage } from "./cartpage.rx"
+import { OrdersPage } from "./orders.rx"
+import { CartCount, ChangeError } from "./cart.rx"
+
+export default component App() {
+  source page: string := "shop"
+
+  <div>
+    <nav>
+      <button data-testid="tab-shop" onClick={() => { page := "shop" }}>Shop</button>{" "}
+      <button data-testid="tab-cart" onClick={() => { page := "cart" }}>Cart</button>{" "}
+      <button data-testid="tab-orders" onClick={() => { page := "orders" }}>Orders</button>{" "}
+      <CartCount />
+    </nav>
+    {if page == "shop" {
+      <ShopPage />
+    } else if page == "cart" {
+      <CartPage />
+    } else {
+      <OrdersPage />
+    }}
+    <ChangeError />
+  </div>
+}
