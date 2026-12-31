@@ -4,6 +4,7 @@
 //!   export source products: pending fails(Error) = …        a question (ST-5); `:= …` a plain source
 //!   export discount: pending fails(Error)                   an equation; `io` when bound to an io value
 //!   export pure fn qtyOf(id) rejects(Offline) instantiates  a fn (`ref` params; RG-6); `rejects(…)` absent: none
+//!   export pure fn isShown(id) reads(shown)                 a fn whose body names what is the client's (12 SF-3); `client x`: JS
 //!   export server fn add(id) rejects(Error)                 12 SF-1 (`server pure fn` when no io)
 //!   export action setCoupon
 //!   export error NotFound(id)
@@ -77,7 +78,8 @@ pub struct SigParam {
 pub enum ExportSig {
     Source { question: bool, rows: Vec<String>, fails: Vec<String> },
     Eq { rows: Vec<String>, fails: Vec<String>, io: bool },
-    Fn { params: Vec<SigParam>, instantiating: bool, rows: Vec<String>, fails: Vec<String>, rejects: Vec<String> },
+    /// `reads`: one thing of the client's its body names (12 SF-3)
+    Fn { params: Vec<SigParam>, instantiating: bool, rows: Vec<String>, fails: Vec<String>, rejects: Vec<String>, reads: Option<String> },
     Action,
     Server { io: bool, params: Vec<String>, rejects: Vec<String> },
     ErrClass { params: Vec<String> },
@@ -206,13 +208,14 @@ fn line(file: &str, name: &str, x: &ExportSig) -> String {
             }
             with_rows(format!("export {}", name), rows(&rr, fails))
         }
-        ExportSig::Fn { params, instantiating, rows: r, fails, rejects } => {
+        ExportSig::Fn { params, instantiating, rows: r, fails, rejects, reads } => {
             let ps: Vec<String> = params.iter().map(|p| format!("{}{}{}", if p.r#ref { "ref " } else { "" }, p.name, p.ty.as_ref().map(|t| format!(": {}", t)).unwrap_or_default())).collect();
             format!(
-                "{}{}{}",
+                "{}{}{}{}",
                 with_rows(format!("export pure fn {}({})", name, ps.join(", ")), rows(r, fails)),
                 if rejects.is_empty() { String::new() } else { format!(" rejects({})", rejects.join(" | ")) },
-                if *instantiating { " instantiates" } else { "" }
+                if *instantiating { " instantiates" } else { "" },
+                reads.as_ref().map(|n| format!(" reads({n})")).unwrap_or_default()
             )
         }
         ExportSig::Server { io, params, rejects } => format!(
@@ -301,7 +304,7 @@ re!(T_ACTION, r"^action\s+([A-Za-z_$][A-Za-z0-9_$]*)$");
 re!(T_ERROR, r"^error\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*(?:\(([^)]*)\))?$");
 re!(T_SOURCE, r"^source\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*(?::([^=].*?)?)??\s*(:?=)\s*…$");
 re!(T_SERVER, r"^server\s+(pure\s+)?fn\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*\(([^)]*)\)\s*(?:rejects\(([^)]*)\))?$");
-re!(T_FN, r"^pure\s+fn\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*\((.*?)\)\s*(?::\s*((?:(?:io|pending|lane|fails\([^)]*\))\s*)*))?\s*(?:rejects\(([^)]*)\))?\s*(instantiates)?$");
+re!(T_FN, r"^pure\s+fn\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*\((.*?)\)\s*(?::\s*((?:(?:io|pending|lane|fails\([^)]*\))\s*)*))?\s*(?:rejects\(([^)]*)\))?\s*(instantiates)?\s*(?:reads\(((?:client )?[A-Za-z_$][A-Za-z0-9_$]*)\))?$");
 re!(T_CONTEXT, r"^context\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*(?::\s*(.*?))?\s*(=\s*…)?$");
 re!(T_COMP, r"^component\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*\(props:\s*(\{.*?\}|\{\})\)(.*)$");
 re!(T_EQ, r"^([A-Za-z_$][A-Za-z0-9_$]*)\s*(?::\s*(.*))?$");
@@ -428,6 +431,13 @@ pub fn parse_signature(src: &str, file: &str) -> Result<ModSig, SignatureError> 
             continue;
         }
         if let Some(m) = T_FN.captures(&s) {
+            let mut depth = 0;
+            if m[2].chars().any(|c| {
+                depth += (c == '(') as i32 - (c == ')') as i32;
+                depth < 0
+            }) {
+                return Err(fail("a fn's parameters"));
+            }
             let params = split(&m[2], ',')
                 .into_iter()
                 .map(|p0| {
@@ -443,7 +453,7 @@ pub fn parse_signature(src: &str, file: &str) -> Result<ModSig, SignatureError> 
             if !r.rest.is_empty() {
                 return Err(fail("a fn's rows"));
             }
-            exports.insert(m[1].to_string(), ExportSig::Fn { params, instantiating: m.get(5).is_some(), rows: r.rows, fails: r.fails, rejects: classes_of(m.get(4).map(|x| x.as_str()).unwrap_or("")) });
+            exports.insert(m[1].to_string(), ExportSig::Fn { params, instantiating: m.get(5).is_some(), rows: r.rows, fails: r.fails, rejects: classes_of(m.get(4).map(|x| x.as_str()).unwrap_or("")), reads: m.get(6).map(|x| x.as_str().to_string()) });
             continue;
         }
         if let Some(m) = T_CONTEXT.captures(&s) {

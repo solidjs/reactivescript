@@ -6,7 +6,7 @@
 
 use crate::ast::{Decl, Expr, ExprKind, ImportName, Lit, Markup, MarkupKind, PathSeg, Program, Side, Stmt, StmtKind};
 use crate::awaits::{inner_catches, is_handler, non_tail_awaits, view_readers};
-use crate::check::{children, unwrap_server, Node};
+use crate::check::{children, free_names, free_names_stmts, unwrap_server, Node};
 use crate::js::*;
 use crate::modules::ModuleSet;
 use crate::parse::{JsDecl, Part, Shape as FShape};
@@ -175,6 +175,27 @@ fn deps(e: &Value, self_name: &str, out: &mut IndexSet<String>) {
         _ => {}
     }
 }
+/// The names a function takes from around it: its body's free names, and the classes its catches test.
+fn names_in(free: IndexSet<String>, body: &Value) -> IndexSet<String> {
+    fn classes(x: &Value, out: &mut IndexSet<String>) {
+        match x {
+            Value::Array(xs) => xs.iter().for_each(|y| classes(y, out)),
+            Value::Object(o) => o.iter().for_each(|(k, v)| match v {
+                Value::Array(cs) if k == "classes" || k == "catchClasses" => out.extend(cs.iter().filter_map(Value::as_str).map(str::to_string)),
+                _ => classes(v, out),
+            }),
+            _ => {}
+        }
+    }
+    let mut out: IndexSet<String> = free.iter().map(|n| n.strip_prefix("pre:").unwrap_or(n).to_string()).collect();
+    classes(body, &mut out);
+    out
+}
+fn fn_names(params: &[crate::ast::Param], tail: &Expr) -> IndexSet<String> {
+    let mut free = IndexSet::new();
+    free_names(tail, &params.iter().map(|p| p.name.clone()).collect(), &mut free);
+    names_in(free, &tail.to_json())
+}
 fn has_await_json(v: &Value) -> bool {
     serde_json::to_string(v).unwrap().contains("\"k\":\"await\"")
 }
@@ -225,7 +246,7 @@ pub fn compile_linked(set: &ModuleSet, extra: &[Vec<Stmt>], by_source: bool) -> 
                 }
             }
         }
-        let mut body: Vec<S> = deps.iter().map(|d| S::ImportDefault(g.dep_var(d), if by_source { relative(path, d) } else { format!("./{}", g.out(d)) })).collect();
+        let mut body: Vec<S> = deps.iter().map(|d| S::ImportDefault(g.dep_var(d), g.dep_from(d))).collect();
         if *path == set.entry {
             let root = g.new_env(None);
             let inner = g.block(&p.decls, &p.view, root, None, true)?;
@@ -244,6 +265,7 @@ pub fn compile_linked(set: &ModuleSet, extra: &[Vec<Stmt>], by_source: bool) -> 
             let tail = E::Obj(exported.iter().map(|n| Prop::Kv(Key::Str(n.to_string()), id(if is_comp(n) { cm(n) } else { mg(n) }))).collect());
             let root = g.new_env(None);
             let mut inner = g.block(&p.decls, &[], root, Some(tail), false)?;
+            g.server_part(&exported)?;
             body.append(&mut g.top);
             let mut fbody = vec![konst("__B", dot(id("__rt"), "B"))];
             fbody.append(&mut inner);
@@ -422,6 +444,15 @@ impl<'p> Gen<'p> {
     fn dep_var(&self, path: &str) -> String {
         format!("__m{}", self.mod_index(path))
     }
+    /// What the module being emitted imports its dependency `path` from.
+    fn dep_from(&self, path: &str) -> String {
+        if self.by_source { relative(&self.file, path) } else { format!("./{}", self.out(path)) }
+    }
+    /// The declaration the module `path` exports as `name`: a type of its own with that name does not hide it (MO-6c).
+    fn export_of(&self, path: &str, name: &str) -> Option<&'p Decl> {
+        let ds = || self.set.programs.get(path).into_iter().flat_map(|p| &p.decls).filter(|x| x.exported() && x.name() == Some(name));
+        ds().find(|x| !matches!(x, Decl::TypeDecl { .. })).or_else(|| ds().next())
+    }
     /// Begin a module: what a hoisted server function may name at module level (SF-3: imports, error classes, server fns).
     fn begin_module(&mut self, path: &str, decls: &'p [Decl]) {
         self.file = path.to_string();
@@ -524,11 +555,128 @@ impl<'p> Gen<'p> {
                 f
             }
         };
+        let mut free = IndexSet::new();
+        free_names_stmts(body, &params.iter().cloned().collect(), &mut free);
+        let (env, pre) = self.server_env(names_in(free, &Value::Array(body.iter().map(|s| s.to_json()).collect())))?;
+        let penv = self.params(env, params);
+        // a server function is no action: it holds no answers (AC-1i)
+        let body = self.stmts(body, penv, &Ctx { imp: true, gen: true, held: Some(Default::default()), ..Ctx::default() }, false)?;
+        for x in self.mod_decls {
+            if let Decl::Import { resolved: None, names, .. } = x {
+                let used: Vec<String> = names.iter().filter(|n| self.used(env, &n.alias)).map(|n| n.alias.clone()).collect();
+                self.server_uses.extend(used);
+            }
+        }
+        let mut fbody = vec![konst("__rt", dot(id("globalThis"), "__rx_app")), konst("__B", dot(id("__rt"), "B"))];
+        fbody.extend(pre);
+        fbody.push(S::Return(Some(rtc(
+            "serverCall",
+            vec![
+                str(name),
+                E::Func(Box::new(Func { name: None, params: params.iter().map(|p| P::Id(mg(p))).collect(), directives: vec![], body, is_async: false, generator: true })),
+                id("__a"),
+            ],
+        ))));
+        let func = Func { name: Some(f.clone()), params: vec![P::Rest("__a".into())], directives: vec!["use server".into()], body: fbody, is_async: true, generator: false };
+        if expression {
+            return Ok(E::Func(Box::new(func)));
+        }
+        self.top_fns.insert(f.clone());
+        self.top.push(S::Func(func));
+        Ok(id(f))
+    }
+    /// SF-3: whether a server body may name what the module `path` calls `name`; a value fn, when everything it names may be.
+    fn server_named(&self, path: &str, name: &str, seen: &mut HashSet<(String, String)>) -> bool {
+        if !seen.insert((path.to_string(), name.to_string())) {
+            return true;
+        }
+        let Some(p) = self.set.programs.get(path) else {
+            return match self.set.signatures.get(path).and_then(|s| s.exports.get(name)) {
+                Some(ExportSig::Server { .. } | ExportSig::ErrClass { .. }) => true,
+                Some(ExportSig::Fn { instantiating, reads, .. }) => !instantiating && reads.is_none(),
+                _ => false,
+            };
+        };
+        let named = |d: &&Decl| match d {
+            Decl::Import { names, .. } => names.iter().any(|n| n.alias == name),
+            Decl::TypeDecl { .. } => false,
+            _ => d.name() == Some(name),
+        };
+        match p.decls.iter().find(named) {
+            None => true, // not the module's: a built-in
+            Some(Decl::Import { resolved: None, side, declared_side, names, .. }) => {
+                let js = &names.iter().find(|n| n.alias == name).unwrap().name;
+                *side != Some(Side::Client) && !declared_side.as_ref().is_some_and(|ds| ds.iter().any(|(k, s)| k == js && *s == Side::Client))
+            }
+            Some(Decl::Server { .. } | Decl::Error { .. }) => true,
+            Some(Decl::Import { resolved: Some(r), names, .. }) => self.server_named(r, &names.iter().find(|n| n.alias == name).unwrap().name, seen),
+            Some(Decl::Eq { e, .. }) => unwrap_server(e).is_some(),
+            Some(Decl::Fn { params, decls, tail, .. }) => {
+                if params.iter().any(|p| p.r#ref) || !decls.is_empty() || tail.to_json().to_string().contains(r#""k":"use""#) {
+                    return false;
+                }
+                fn_names(params, tail).iter().all(|n| self.server_named(path, n, seen))
+            }
+            _ => false,
+        }
+    }
+    /// SF-7a: a module's exports that a server body may name, apart from its state: what another module's server fn reads
+    /// (`__rt.module` runs it once per app), so that a request makes none of the module's sources and asks none of its questions.
+    fn server_part(&mut self, exported: &[&str]) -> R<()> {
+        let names: Vec<&str> = exported.iter().copied().filter(|n| self.server_named(&self.file, n, &mut HashSet::new())).collect();
+        if names.is_empty() {
+            return Ok(());
+        }
+        let (env, pre) = self.server_env(names.iter().map(|n| n.to_string()).collect())?;
+        let mut body = vec![konst("__B", dot(id("__rt"), "B"))];
+        body.extend(pre);
+        body.push(S::Return(Some(E::Obj(names.iter().map(|n| Prop::Kv(Key::Str(n.to_string()), id(self.lookup(env, n).unwrap().js))).collect()))));
+        self.top.push(S::Export(Func { name: Some("server".into()), params: vec![P::Id("__rt".into())], directives: vec![], body, is_async: false, generator: false }));
+        Ok(())
+    }
+    /// What a server body may name at module level, and the statements that bind it from the calling app. `needs`: what the
+    /// body names, to which are added what those fns name; no other fn or `.rx` import is bound.
+    fn server_env(&mut self, mut needs: IndexSet<String>) -> R<(Env, Vec<S>)> {
         let env = self.new_env(None);
         let mut pre: Vec<S> = vec![];
         let decls = self.mod_decls;
+        let mut at = 0;
+        while let Some(n) = needs.get_index(at).cloned() {
+            at += 1;
+            for x in decls {
+                if let Decl::Fn { name, params, tail, .. } = x {
+                    if *name == n {
+                        needs.extend(fn_names(params, tail));
+                    }
+                }
+            }
+        }
+        let mut parts: HashSet<&str> = HashSet::new();
         for x in decls {
             match x {
+                Decl::Import { resolved: Some(r), names, .. } => {
+                    for n in names.iter().filter(|n| needs.contains(&n.alias)) {
+                        if self.set.programs.contains_key(r) && !self.server_named(r, &n.name, &mut HashSet::new()) {
+                            return Err(CompileError(format!("a server function cannot use {} of {}", n.name, r))); // the checker refuses most; not a `ref` fn as a value
+                        }
+                        let i = self.mod_index(r);
+                        let (ns, iv) = (format!("__s{i}"), format!("__i{i}"));
+                        // the namespace: a module compiled before it had a `server` part still links, and runs for what uses
+                        // none of its exports (MO-9c)
+                        if !self.top.iter().any(|s| matches!(s, S::ImportNs(local, _) if *local == ns)) {
+                            let from = self.dep_from(r);
+                            self.top.push(S::ImportNs(ns.clone(), from));
+                        }
+                        if parts.insert(r) {
+                            let part = dot(id(ns), "server");
+                            let key = if self.by_source { part.clone() } else { str(format!("{}#server", self.out(r))) };
+                            pre.push(konst(iv.clone(), rtc("module", vec![key, bin("??", part, arrow(&[], E::Obj(vec![])))])));
+                        }
+                        let b = self.import_bind(r, &n.name, &n.alias);
+                        pre.push(konst(b.js.clone(), E::Index(Box::new(id(iv)), Box::new(str(n.name.clone())), false)));
+                        self.set(env, &n.alias, b);
+                    }
+                }
                 Decl::Import { resolved: None, names, from, declared, declared_errors, .. } => {
                     for n in names {
                         if self.js_type(declared, &n.name) {
@@ -559,7 +707,7 @@ impl<'p> Gen<'p> {
                     self.set(env, name, val(js));
                 }
                 // a value fn (SF-3: it reads nothing reactive)
-                Decl::Fn { name, params, decls: ds, .. } if !params.iter().any(|p| p.r#ref) && ds.is_empty() => {
+                Decl::Fn { name, params, .. } if needs.contains(name) => {
                     let mut b = bind(Kind::Fn, mg(name));
                     b.f = Some(FnRef { params: params.iter().map(|p| (p.name.clone(), p.r#ref)).collect(), decl: Some(x as *const Decl) });
                     self.set(env, name, b);
@@ -575,32 +723,7 @@ impl<'p> Gen<'p> {
                 }
             }
         }
-        let penv = self.params(env, params);
-        // a server function is no action: it holds no answers (AC-1i)
-        let body = self.stmts(body, penv, &Ctx { imp: true, gen: true, held: Some(Default::default()), ..Ctx::default() }, false)?;
-        for x in decls {
-            if let Decl::Import { resolved: None, names, .. } = x {
-                let used: Vec<String> = names.iter().filter(|n| self.used(env, &n.alias)).map(|n| n.alias.clone()).collect();
-                self.server_uses.extend(used);
-            }
-        }
-        let mut fbody = vec![konst("__rt", dot(id("globalThis"), "__rx_app")), konst("__B", dot(id("__rt"), "B"))];
-        fbody.extend(pre);
-        fbody.push(S::Return(Some(rtc(
-            "serverCall",
-            vec![
-                str(name),
-                E::Func(Box::new(Func { name: None, params: params.iter().map(|p| P::Id(mg(p))).collect(), directives: vec![], body, is_async: false, generator: true })),
-                id("__a"),
-            ],
-        ))));
-        let func = Func { name: Some(f.clone()), params: vec![P::Rest("__a".into())], directives: vec!["use server".into()], body: fbody, is_async: true, generator: false };
-        if expression {
-            return Ok(E::Func(Box::new(func)));
-        }
-        self.top_fns.insert(f.clone());
-        self.top.push(S::Func(func));
-        Ok(id(f))
+        Ok((env, pre))
     }
 
     // ---- blocks: a region's declarations, then its view
@@ -733,9 +856,7 @@ impl<'p> Gen<'p> {
                 out.push(konst(iv.clone(), rtc("module", vec![key, id(self.dep_var(r))])));
             }
             for n in names {
-                let is_type = self.set.programs.get(r).is_some_and(|p| p.decls.iter().any(|x| matches!(x, Decl::TypeDecl { name, .. } if *name == n.name)))
-                    || self.set.signatures.get(r).and_then(|s| s.exports.get(&n.name)).is_some_and(|x| matches!(x, ExportSig::Type));
-                if is_type {
+                if matches!(self.export_of(r, &n.name), Some(Decl::TypeDecl { .. })) || matches!(self.set.signatures.get(r).and_then(|s| s.exports.get(&n.name)), Some(ExportSig::Type)) {
                     continue; // a type binds nothing
                 }
                 let ib = self.import_bind(r, &n.name, &n.alias);
@@ -1048,7 +1169,7 @@ impl<'p> Gen<'p> {
                 };
             }
         }
-        let Some(d) = self.set.programs.get(path).and_then(|p| p.decls.iter().find(|x| x.name() == Some(name))) else { return val(js) };
+        let Some(d) = self.export_of(path, name) else { return val(js) };
         match d {
             Decl::Fn { params, decls, .. } => {
                 let mut b = bind(if params.iter().any(|p| p.r#ref) || !decls.is_empty() { Kind::Ifn } else { Kind::Fn }, js);
@@ -1057,6 +1178,7 @@ impl<'p> Gen<'p> {
             }
             Decl::Component { .. } => bind(Kind::Comp, cm(alias)),
             Decl::Action { .. } => bind(Kind::Act, js),
+            Decl::Eq { e, .. } if unwrap_server(e).is_some() => val(js), // SF-1d: a server fn, not an accessor
             Decl::Source { .. } | Decl::Eq { .. } => bind(Kind::Acc, js),
             _ => val(js),
         }

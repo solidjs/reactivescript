@@ -165,6 +165,15 @@ impl<'a> Build<'a> {
                 ImportOrExportKind::Value,
                 b,
             ),
+            S::ImportNs(local, src) => Statement::new_import_declaration(
+                SPAN,
+                Some(self.vec([ImportDeclarationSpecifier::new_import_namespace_specifier(SPAN, BindingIdentifier::new(SPAN, self.s(local), b), b)])),
+                StringLiteral::new(SPAN, self.s(src), None, b),
+                None,
+                None,
+                ImportOrExportKind::Value,
+                b,
+            ),
             S::ImportNamed(names, src) => Statement::new_import_declaration(
                 SPAN,
                 Some(self.vec(names.iter().map(|(name, local)| {
@@ -182,6 +191,24 @@ impl<'a> Build<'a> {
                 ImportOrExportKind::Value,
                 b,
             ),
+            S::Export(f) => {
+                let (params, body) = self.func_parts(f, FormalParameterKind::FormalParameter);
+                let decl = Declaration::new_function_declaration(
+                    SPAN,
+                    FunctionType::FunctionDeclaration,
+                    f.name.as_ref().map(|n| BindingIdentifier::new(SPAN, self.s(n), b)),
+                    f.generator,
+                    f.is_async,
+                    false,
+                    None,
+                    None,
+                    params,
+                    None,
+                    Some(body),
+                    b,
+                );
+                Statement::new_export_declaration(SPAN, decl, b)
+            }
             S::ExportDefault(f) => {
                 let (params, body) = self.func_parts(f, FormalParameterKind::FormalParameter);
                 let decl = ExportDefaultDeclarationKind::new_function_declaration(

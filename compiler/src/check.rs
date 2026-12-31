@@ -305,6 +305,8 @@ struct Sym<'a> {
     ctx: Option<CtxInfo>,
     side: Option<Side>,
     io_via: Option<String>,
+    /// an imported fn: what its body names that is the client's, from its signature (12 SF-3)
+    reads: Option<String>,
     server_rejects: Option<ServerRejects<'a>>,
     fn_decl: Option<&'a Decl>,
     /// #116: an action declared here (a run that calls it walks its body), with `decl_env`
@@ -354,6 +356,7 @@ impl<'a> Sym<'a> {
             ctx: None,
             side: None,
             io_via: None,
+            reads: None,
             server_rejects: None,
             fn_decl: None,
             action_decl: None,
@@ -1811,13 +1814,14 @@ impl<'a> Checker<'a> {
                     s.fails_t = Some(FailsT::Fixed(set(fails)));
                     s
                 }
-                ExportSig::Fn { params, instantiating, rows, fails, rejects } => {
+                ExportSig::Fn { params, instantiating, rows, fails, rejects, reads } => {
                     let mut s = Sym::new(SymKind::Fn, alias, region, line);
                     s.params = Some(params.clone());
                     s.instantiating = *instantiating;
                     s.rows = Some(RowsT::Fixed(set(rows)));
                     s.fails_t = Some(FailsT::Fixed(set(fails)));
                     s.rejects = Some(set(rejects));
+                    s.reads = reads.clone();
                     s
                 }
                 ExportSig::Action => {
@@ -2021,7 +2025,8 @@ impl<'a> Checker<'a> {
                         Some((t, te)) => self.rejects(t, te, &mut HashSet::new()),
                         None => self.syms[s].rejects.clone().unwrap_or_default(),
                     };
-                    ExportSig::Fn { params: self.syms[s].params.clone().unwrap_or_default(), instantiating: self.syms[s].instantiating, rows: arr(rows), fails: arr(fails), rejects: arr(rejects) }
+                    let reads = self.reach(s, &mut HashSet::new()).map(|r| r.rsplit(" → ").next().unwrap().trim_start_matches("use ").to_string());
+                    ExportSig::Fn { params: self.syms[s].params.clone().unwrap_or_default(), instantiating: self.syms[s].instantiating, rows: arr(rows), fails: arr(fails), rejects: arr(rejects), reads }
                 }
                 SymKind::Action => ExportSig::Action,
                 SymKind::Server => {
@@ -2536,10 +2541,14 @@ impl<'a> Checker<'a> {
             }
         };
         let via = if what.is_some() { None } else if kind == SymKind::Fn { self.reach(s, &mut HashSet::new()) } else { None };
+        if let Some((_, js)) = via.as_ref().and_then(|v| v.rsplit(" → ").next().unwrap().split_once("client ")).filter(|(before, _)| before.is_empty()) {
+            self.err("CLIENT_IN_SERVER", "SF-5c", format!("{} is a fn that names {}, `client` JS, and this is a server function's body", name, js));
+            return;
+        }
         if what.is_some() || via.is_some() {
             let w = match what {
                 Some(w) => w.to_string(),
-                None => format!("a fn that reads {}", via.unwrap()),
+                None => format!("a fn that names {}", via.unwrap()),
             };
             self.err(
                 "SERVER_CAPTURE",
@@ -2583,8 +2592,12 @@ impl<'a> Checker<'a> {
         }
         false
     }
-    /// SF-3: the reactive state a value fn reads, through the fns it calls; `None` if none.
+    /// SF-3, SF-5c: what a value fn names that is the client's (reactive state, an action, `client` JS, which is written
+    /// `client x`), through the fns it calls; `None` if nothing.
     fn reach(&self, f: SId, seen: &mut HashSet<SId>) -> Option<String> {
+        if let Some(r) = &self.syms[f].reads {
+            return Some(r.clone());
+        }
         if seen.contains(&f) {
             return None;
         }
@@ -2614,7 +2627,10 @@ impl<'a> Checker<'a> {
             let n = strip_pre(&n0);
             let Some(s) = self.lookup(denv, n) else { continue };
             let k = self.syms[s].kind;
-            if k.reactive() || k == SymKind::Context {
+            if self.syms[s].side == Some(Side::Client) {
+                return Some(format!("client {}", n));
+            }
+            if k.reactive() || k == SymKind::Context || k == SymKind::Action {
                 return Some(n.to_string());
             }
             if k == SymKind::Fn {
