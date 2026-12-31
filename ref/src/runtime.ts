@@ -100,7 +100,8 @@ export class Node {
   probed = new Set<Node>();                            // R-11 / Solid D-25: the nodes this pass read ahead (`latest`, `pending?`)
   plainAhead = new Set<Node>();                        // R-11: held nodes this pass read plainly and was given the in-flight value
   screenFor: Set<Node> | null = null;                  // R-11: a re-run pass's probed nodes — a plain read of one is the screen's
-  deferred = false; lagging = false;                   // V-16 / D-40: declared lag — re-asks never hold; readers keep the shown answer
+  deferred = false; lagging = false; refreshPass = false;   // refreshPass: this pass is a refresh's re-ask (AC-4)
+                    // V-16 / D-40: declared lag — re-asks never hold; readers keep the shown answer
   question = false;                                    // ST-5: `source x = e` — an equation until written
   guess: unknown = undefined; hasGuess = false; guessBy: number | null = null; corrected = false; guessPaths: Path[] = [];
   shownGuess: unknown = undefined; guessShown = false; answerCorrected = false;   // D-22/D-34 (Solid decision 3, #4695): the guess as the screen last showed it; `latest x` keeps it after an answer corrects the graph, until the hold commits
@@ -412,7 +413,7 @@ export class Runtime {
       node.corrected = false; this.rebuildGuess(node); this.notify(node, "");
     }
     this.pendingGuesses = [];
-    for (const n of this.pendingRefresh) { n.quiet = true; n.refreshBy = this.instant; if (n.flight) this.flights.delete(n.flight.key); this.markDirty(n); }   // AC-4: re-ask quietly
+    for (const n of this.pendingRefresh) { n.quiet = true; n.refreshPass = true; n.refreshBy = this.instant; if (n.flight) this.flights.delete(n.flight.key); this.markDirty(n); }   // AC-4: re-ask quietly
     this.pendingRefresh = [];
     for (const n of this.pendingAffects) { n.affectedBy = this.instant; this.notifyDeep(n); }                // AC-5: every probe of x re-runs, a row's field's too
     this.pendingAffects = [];
@@ -809,7 +810,7 @@ export class Runtime {
       this.tracking = prevTracking;
       const landed = n.landing && !(v instanceof PendingVal); n.landing = false;   // a new answer, even one equal to the truth the guess was made over: it is compared with the guess (D-34)
       this.subscribe(n);
-      if (n.deferred && n.answered && v instanceof PendingVal && !n.quiet) { n.lagging = true; v = n.value; }   // D-40: a declared-lag re-ask keeps showing its last answer
+      if (n.deferred && n.answered && v instanceof PendingVal && (n.lagging || !n.refreshPass)) { n.lagging = true; v = n.value; }   // D-40: lagging behind a new question keeps the last answer. A refresh starts no lag (AC-4) but ends none, and a new input after it is a new question
       else if (n.deferred) n.lagging = false;
       if (n.quiet && v instanceof PendingVal && n.answered) v = n.value;                              // AC-4: a quiet re-ask reveals silently; nothing pends
       else if (n.quiet && !(v instanceof PendingVal)) { if (n.refreshBy !== null && this.groupOpen(n.refreshBy)) n.heldBy = n.refreshBy; else { n.quiet = false; n.refreshBy = null; } }   // D-31: a refresh in a hold lands into it
@@ -832,7 +833,8 @@ export class Runtime {
       for (const [t, ks] of n.kept) { let s2 = n.deps.get(t); if (!s2) n.deps.set(t, (s2 = new Set())); for (const k of ks) s2.add(k); }
       this.unsubscribe(n, false); this.subscribe(n);   // re-subscribe with kept inputs included
     }
-    if (n.deferred && n.lagging) { n.taint = new Set(); n.plainTaint = new Set(); }   // D-40, H-1: a lagging deferred value is its last answer: it carries no hold, so a reader made now shows it at once
+    if (n.kind === "eq") n.refreshPass = false;
+    if (n.deferred && n.lagging && (!n.hasCommitted || Object.is(n.value, n.committed))) { n.taint = new Set(); n.plainTaint = new Set(); }   // D-40, H-1: a lagging deferred value is its last answer: it carries no hold, so a reader made now shows it at once
     else if (n.heldBy !== null) n.taint.add(n.heldBy);
     n.state = "clean"; n.evaluated = true;
     return n.value;
@@ -916,6 +918,7 @@ export class Runtime {
         if (this.tracking) { this.tracking.lane = true; this.addLane(b); }
         return b.guess;
       }
+      if (b.deferred && b.lagging && b.hasCommitted && !Object.is(b.value, b.committed) && this.tracking?.kind === "reader" && this.demandMode && !this.probing) return b.committed;   // D-40: lagging over an answer still held: a reader (a new one too) shows the committed answer and joins no hold (H-1)
       if (b.lane && this.tracking && this.demandMode) { this.tracking.lane = true; for (const l of b.lanes) this.addLane(l, b.inLanes.has(l)); }   // R-10: lane flows through equations
       if (this.tracking && this.demandMode) {
         const held = b.heldBy !== null && (b.heldBy === this.instant || this.groupOpen(b.heldBy));
