@@ -40,6 +40,6 @@ Both are fixed on main `5b21d70ac` (`main-5b21d70ac/`). Found there, all three u
 
 | cause | |
 |---|---|
-| `guess-never-ends` | since solidjs/solid#5824; 13 runs |
-| `moved-row-wrong-title` | since solidjs/solid#5778; 5 runs |
-| `edits-never-go-away` | since solidjs/solid#5731; from a random tester |
+| `guess-never-ends` (solidjs/solid#5844) | since solidjs/solid#5824; 13 runs |
+| `moved-row-wrong-title` (solidjs/solid#5845) | since solidjs/solid#5778; 5 runs |
+| `edits-never-go-away` (solidjs/solid#5846) | since solidjs/solid#5731; from a random tester |

@@ -7,8 +7,8 @@
 
 | came with | runs | cause |
 |---|---|---|
-| solidjs/solid#5824 | 13, in 9 apps | `../guess-never-ends.md`: a guess stays on screen for good |
-| solidjs/solid#5778 | 5, in 5 apps | `../moved-row-wrong-title.md`: a moved card's detail mixes its new column with its old place |
+| solidjs/solid#5824 | 13, in 9 apps | `../guess-never-ends.md` (solidjs/solid#5844): a guess stays on screen for good |
+| solidjs/solid#5778 | 5, in 5 apps | `../moved-row-wrong-title.md` (solidjs/solid#5845): a moved card's detail mixes its new column with its old place |
 
 The #5824 runs: board-rx-opus-1 11, 14, limit 7 and 20; board-rx-opus-6 limit 20; board-rx-haiku-5 10; g-board-rx-opus-2 11; g-board-rx-opus-3 limit 10; g-board-rx-opus-4 limit 4; g-board-rx-opus-5 11 and limit 20; h-board-rx-haiku-3 10; h-board-rx-haiku-6 limit 6.
 
@@ -16,4 +16,4 @@ The #5778 runs: board-rx-opus-2, -3 and -4 10; g-board-rx-opus-4 10; g-board-rx-
 
 The small tests were cut down from one run of each group. The other runs are matched by commit, so rerun them all once the fixes are in.
 
-A third regression came from a random tester, not from an app: `../edits-never-go-away.md`, since solidjs/solid#5731.
+A third regression came from a random tester, not from an app: `../edits-never-go-away.md` (solidjs/solid#5846), since solidjs/solid#5731.
