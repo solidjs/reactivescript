@@ -1397,8 +1397,9 @@ impl<'p> Gen<'p> {
                     let x = self.expr(e, env, &Ctx { tail: true, ..Ctx::default() })?;
                     return fin(vec![konst(b.js.clone(), rtc("keyed", vec![str(name.clone()), str(k.clone()), thunk(x), E::Bool(matches!(e.k, ExprKind::Rec(_)))]))], self);
                 }
+                let memo = if *deferred { "deferred" } else { "memo" };
                 // R-f-4 over a tail await: the flight is an inner memo, read through a boundary
-                if let (ExprKind::Catch { e: ce, name: cn, classes, alt }, false) = (&e.k, deferred) {
+                if let ExprKind::Catch { e: ce, name: cn, classes, alt } = &e.k {
                     let inner = self.new_env(Some(env));
                     if let Some(n) = cn {
                         self.set(inner, n, val(mg(n)));
@@ -1416,7 +1417,7 @@ impl<'p> Gen<'p> {
                         x
                     };
                     let out = vec![
-                        konst(i.clone(), rtc("memo", vec![str(name.clone()), arrow(&["__prev"], body), lv])),
+                        konst(i.clone(), rtc(memo, vec![str(name.clone()), arrow(&["__prev"], body), lv])),
                         konst(
                             b.js.clone(),
                             rtc(
@@ -1430,7 +1431,7 @@ impl<'p> Gen<'p> {
                 }
                 let x = self.expr(e, env, &Ctx { tail: true, self_: Some(name.clone()), ..Ctx::default() })?;
                 let lv = self.loading_value(e, env)?;
-                fin(vec![konst(b.js.clone(), rtc(if *deferred { "deferred" } else { "memo" }, vec![str(name.clone()), arrow(&["__prev"], x), lv]))], self)
+                fin(vec![konst(b.js.clone(), rtc(memo, vec![str(name.clone()), arrow(&["__prev"], x), lv]))], self)
             }
             _ => fail("unreachable"),
         }
