@@ -1,0 +1,20 @@
+== hidden
+✗ the new-card input starts empty when the board opens again
+✗ a heading counts only once its column has loaded
+✗ a column's retry shows loading, then the cards
+✗ the move error is cleared when the next move starts
+✗ the add error is cleared when the next add starts
+✗ the rename error is cleared when the next rename starts
+✗ the item error is cleared when the next item action starts
+38/45 passed
+== overlap
+✗ a rename and a move out together, the move declined: the card goes back with its new title
+✗ a declined archive of a card whose rename is out brings it back with the new title
+24/26 passed
+== fuzz
+board-rx-haiku-6: 0/20 seeds found a hole
+== limit
+3/3 passed
+== fuzz limit
+board-rx-haiku-6: 0/20 seeds found a hole
+  (the server's Doing limit declined 0 move(s))

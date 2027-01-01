@@ -52,3 +52,5 @@ The fix for these, solidjs/solid#5848, is on main `ff0c2cf15`. All three tests p
 | g-board-rx-haiku-1 limit 15 | `limit-misses-second-guess` (solidjs/solid#5861), also since solidjs/solid#5778 |
 
 Newly failing there: g-board-rx-haiku-6 14, g-board-rx-opus-6 limit 17, desk9-rx-opus-5 14 and desk9-rx-haiku-1 14, all `toggle-while-switching` (solidjs/solid#5860), since solidjs/solid#5841. All nine fail the same way on `cece03431`. Results: `main-ff0c2cf15/`.
+
+The rest of `moved-row-wrong-title`, `limit-misses-second-guess` and `toggle-while-switching` are fixed on main `0ae98a423`. All nine runs pass, and nothing newly fails in the 62 apps against `2bed5c68c`. Results: `main-0ae98a423/`.

@@ -1,0 +1,11 @@
+== hidden
+✗ base: help: the current search failing shows its error, a later search clears it
+✗ selecting another issue clears the label error
+75/77 passed
+== overlap
+✗ base: a declined assignment keeps a rename in flight on the same issue
+✗ base: a declined rename keeps an assignment in flight on the same issue
+✗ base: a post on one issue does not show on another
+✗ a label added on one issue does not show on another
+✗ rows: a declined row close leaves a rename out on another issue
+33/38 passed
