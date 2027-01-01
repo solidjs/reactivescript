@@ -1154,7 +1154,7 @@ export class Runtime {
   /** AC-1 accepts any settled reading. AC-6 needs authoritative confirmation. */
   private waitFor(pred: Expr, region: Region, env: Map<string, unknown> | undefined, reading: boolean): Flight {
     const w = { flight: new Flight(`until#${this.untilSeq++}`), pred, region, env, reading };
-    const r = this.untilEval(w);
+    const r = reading && this.pendingWrites.length > 0 ? null : this.untilEval(w);   // AC-1: the run's own writes land first (`n := 2; await x` waits for x's answer to the new n, as Solid's resolve does)
     if (r) { w.flight.state = r.state; w.flight.value = r.value; w.flight.first = r; } else this.untils.push(w);
     return w.flight;
   }
