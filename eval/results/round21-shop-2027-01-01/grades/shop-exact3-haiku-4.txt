@@ -1,0 +1,144 @@
+== visible
+build failed (compile):
+findings: web.input-invalid: 2
+--
+✗ on open: the shop page loads, then shows the fruit aisle and the cart badge
+    build failed (compile)
+✗ a product list that fails shows its error, and retry asks again
+    build failed (compile)
+✗ another aisle shows its products
+    build failed (compile)
+✗ add puts one in the cart at once and asks the server
+    build failed (compile)
+✗ add on a product in the cart asks for one more than shown
+    build failed (compile)
+✗ a declined add goes back and shows the change error
+    build failed (compile)
+✗ add is disabled once the cart holds the product's stock
+    build failed (compile)
+✗ the cart page shows the lines and the server's totals
+    build failed (compile)
+✗ plus asks for one more than shown; the totals say updating until it is answered
+    build failed (compile)
+✗ minus to zero and remove take the line away
+    build failed (compile)
+✗ a declined change on the cart page goes back and shows the change error
+    build failed (compile)
+✗ a cart that fails to load shows its error on the cart page, and retry asks again
+    build failed (compile)
+✗ an applied promo shows while it is applied, then the server's discount
+    build failed (compile)
+✗ a declined promo shows its error and keeps the code
+    build failed (compile)
+✗ remove-promo takes the promo away at once
+    build failed (compile)
+✗ placing the order empties the cart and shows the order
+    build failed (compile)
+✗ a declined order keeps the cart and shows the order error
+    build failed (compile)
+✗ place-order is disabled while a change is waiting for the server
+    build failed (compile)
+✗ the cart stays as it is across pages, a change in the air included
+    build failed (compile)
+✗ the orders page lists the orders, and selecting one shows its lines
+    build failed (compile)
+✗ cancel shows cancelled at once; declined, it goes back with the error
+    build failed (compile)
+✗ reorder adds the order's lines to the cart at once
+    build failed (compile)
+
+0/22 passed
+== hidden
+build failed (compile):
+findings: web.input-invalid: 2
+--
+✗ another aisle: loading at once, or the old list kept whole with loading, then the new list
+    build failed (compile)
+✗ an aisle's answer that lands after another aisle was chosen never shows
+    build failed (compile)
+✗ three quick adds ask for 3, 4 and 5, and the shop shows 5
+    build failed (compile)
+✗ add is disabled at stock counting adds still waiting for the server
+    build failed (compile)
+✗ a declined add, then an accepted one: the error is gone and the shop shows the server's cart
+    build failed (compile)
+✗ two adds, the first declined after the second was accepted
+    build failed (compile)
+✗ the shop shows its products while the cart can't load, and its adds stay disabled
+    build failed (compile)
+✗ a product list that failed leaves the cart page working
+    build failed (compile)
+✗ opening the shop again starts it on fruit, loading again
+    build failed (compile)
+✗ an add made on the shop page, answered while the cart page is open
+    build failed (compile)
+✗ an add made on the shop page, declined while the orders page is open
+    build failed (compile)
+✗ a change made on the cart page, declined after going back to the shop
+    build failed (compile)
+✗ two lines changed, the first answered first: the second line keeps its change, the totals wait
+    build failed (compile)
+✗ two lines changed, the second answered first
+    build failed (compile)
+✗ two lines changed, the first declined after the second was accepted
+    build failed (compile)
+✗ two lines changed, the second declined after the first was accepted
+    build failed (compile)
+✗ one line changed twice: the first answer doesn't take the second change back
+    build failed (compile)
+✗ a line taken out and declined comes back in its place
+    build failed (compile)
+✗ a line taken out while another line's change is out
+    build failed (compile)
+✗ a promo applied while a change is out: the totals wait for both
+    build failed (compile)
+✗ a promo answered before a change made earlier: the line keeps its change, the totals wait
+    build failed (compile)
+✗ a declined promo keeps the promo that was applied
+    build failed (compile)
+✗ a declined promo while a change is out: the change's answer gives the totals
+    build failed (compile)
+✗ remove-promo declined after a change was accepted: the promo comes back with the server's totals
+    build failed (compile)
+✗ a promo error is gone once a later promo is accepted
+    build failed (compile)
+✗ place-order is disabled while a promo is being applied
+    build failed (compile)
+✗ while the order is placed, nothing can change the cart, on any page
+    build failed (compile)
+✗ after an order, the shop adds to an empty cart
+    build failed (compile)
+✗ a declined order leaves the cart as it was, ready to order again
+    build failed (compile)
+✗ an order error is gone once a later order is accepted
+    build failed (compile)
+✗ place-order is disabled with an empty cart
+    build failed (compile)
+✗ the orders page shows a new order when it opens
+    build failed (compile)
+✗ another order: loading at once, or the old detail kept whole with loading, then its lines
+    build failed (compile)
+✗ an order's lines that land after another order was selected never show
+    build failed (compile)
+✗ a cancelled order has no cancel button; an accepted cancel stays
+    build failed (compile)
+✗ a cancel declined after another order was selected: its row goes back, its error doesn't show there
+    build failed (compile)
+✗ reorder while a change to one of its lines is out: the badge counts both
+    build failed (compile)
+✗ reorder declined after a later change was accepted: the cart is the change's answer
+    build failed (compile)
+✗ a declined reorder shows its error in the detail; selecting another order clears it
+    build failed (compile)
+✗ a reorder declined after the orders page was left: the cart goes back
+    build failed (compile)
+✗ applying the code that is already applied reads applying
+    build failed (compile)
+✗ remove-promo out, then the same code applied again reads applying
+    build failed (compile)
+✗ a code typed while another is applied survives its answer
+    build failed (compile)
+
+0/43 passed
+== fuzz
+shop-exact3-haiku-4: build failed

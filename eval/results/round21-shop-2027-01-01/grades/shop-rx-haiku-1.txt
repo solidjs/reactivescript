@@ -1,0 +1,12 @@
+== visible
+22/22 passed
+== hidden
+✗ a promo answered before a change made earlier: the line keeps its change, the totals wait
+    expected [promo] to show "promo SAVE10", it shows "applying SAVE10…"
+--
+✗ reorder while a change to one of its lines is out: the badge counts both
+    locator.click: Timeout 30000ms exceeded.
+--
+41/43 passed
+== fuzz
+shop-rx-haiku-1: 0/20 seeds found a hole

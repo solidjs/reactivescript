@@ -1,0 +1,12 @@
+rx opus 6 107k tokens 425s
+rx haiku 6 154k tokens 445s
+react opus 6 67k tokens 207s
+react haiku 6 112k tokens 389s
+exact3 opus 6 169k tokens 387s
+exact3 haiku 6 233k tokens 477s
+xstate opus 6 86k tokens 312s
+xstate haiku 6 161k tokens 564s
+effectui opus 6 151k tokens 394s
+effectui haiku 6 185k tokens 459s
+vanilla opus 6 68k tokens 213s
+vanilla haiku 6 109k tokens 302s

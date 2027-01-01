@@ -1,0 +1,5 @@
+✓ SERIAL two changes, the first accepted, then the second
+✓ SERIAL two changes, the first declined, the second accepted
+✓ SERIAL a promo after a change
+
+3/3 passed

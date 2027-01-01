@@ -1,0 +1,6 @@
+== visible
+22/22 passed
+== hidden
+43/43 passed
+== fuzz
+shop-effectui-haiku-2: 0/20 seeds found a hole

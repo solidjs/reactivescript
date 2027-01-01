@@ -1,0 +1,27 @@
+== visible
+22/22 passed
+== hidden
+✗ an add made on the shop page, declined while the orders page is open
+    expected [change-error] to show "change error: out of stock", it shows nothing (no such element)
+--
+42/43 passed
+== fuzz
+shop-vanilla-haiku-6: 9/20 seeds found a hole
+  seed 2 step 2: place-order: enabled with 0 line(s)
+    aisle fruit ; tab-cart
+  seed 3 step 10: place-order: enabled with 0 line(s)
+    aisle bakery ; aisle bakery ; land fetchProducts:fruit ; aisle dairy ; land fetchProducts:dairy ; tab-orders ; land fetchOrders: ; select #41 ; fail fetchOrder:41 ; tab-cart
+  seed 4 step 3: place-order: enabled with 0 line(s)
+    aisle fruit ; fail fetchProducts:fruit ; tab-cart
+  seed 5 step 4: place-order: enabled with 0 line(s)
+    tab-orders ; tab-shop ; aisle dairy ; tab-cart
+  seed 9 step 2: place-order: enabled with 0 line(s)
+    land fetchProducts:fruit ; tab-cart
+  seed 10 step 6: place-order: enabled with 0 line(s)
+    tab-orders ; tab-shop ; fail fetchCart: ; aisle bakery ; tab-orders ; tab-cart
+  seed 11 step 1: place-order: enabled with 0 line(s)
+    tab-cart
+  seed 13 step 23: place-order: enabled with 0 line(s)
+    aisle fruit ; fail fetchCart: ; tab-orders ; tab-shop ; aisle bakery ; land fetchOrders: ; land fetchProducts:fruit ; fail fetchProducts:bakery ; aisle dairy ; aisle bakery ; aisle bakery ; land fetchProducts:dairy ; land fetchProducts:bakery ; tab-orders ; land fetchOrders: ; tab-shop ; land fetchProducts:fruit ; aisle fruit ; tab-orders ; land fetchOrders: ; tab-shop ; tab-orders ; tab-cart
+  seed 18 step 2: place-order: enabled with 0 line(s)
+    land fetchProducts:fruit ; tab-cart

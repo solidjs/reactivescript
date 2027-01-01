@@ -1,0 +1,15 @@
+== visible
+22/22 passed
+== hidden
+✗ an add made on the shop page, declined while the orders page is open
+    expected [change-error] to show "change error: out of stock", it shows nothing (no such element)
+--
+✗ a promo answered before a change made earlier: the line keeps its change, the totals wait
+    expected [promo] to show "promo SAVE10", it shows "applying SAVE10…"
+--
+✗ a cancel declined after another order was selected: its row goes back, its error doesn't show there
+    expected [order-detail] not to show "already shipped", it shows "order #41 · cancelledcancel error: already shippedBread × 1reorder"
+--
+40/43 passed
+== fuzz
+shop-rx-haiku-2: 0/20 seeds found a hole

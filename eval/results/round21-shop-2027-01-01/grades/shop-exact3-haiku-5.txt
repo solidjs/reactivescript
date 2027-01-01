@@ -1,0 +1,23 @@
+== visible
+22/22 passed
+== hidden
+✗ two adds, the first declined after the second was accepted [serial]
+    page.evaluate: Error: no flight in the air for setQuantity:apple,3; in the air: setQuantity:banana,1
+--
+✗ two lines changed, the second answered first [serial]
+    page.evaluate: Error: no flight in the air for setQuantity:banana,2; in the air: setQuantity:apple,3
+✗ two lines changed, the first declined after the second was accepted [serial]
+    page.evaluate: Error: no flight in the air for setQuantity:banana,2; in the air: setQuantity:apple,3
+--
+✗ a promo answered before a change made earlier: the line keeps its change, the totals wait [serial]
+    page.evaluate: Error: no flight in the air for applyPromo:SAVE10; in the air: setQuantity:apple,3
+--
+✗ remove-promo declined after a change was accepted: the promo comes back with the server's totals [serial]
+    page.evaluate: Error: no flight in the air for setQuantity:apple,3; in the air: removePromo:
+--
+✗ reorder declined after a later change was accepted: the cart is the change's answer [serial]
+    page.evaluate: Error: no flight in the air for setQuantity:apple,3; in the air: reorder:42
+--
+37/43 passed
+== fuzz
+shop-exact3-haiku-5: 0/20 seeds found a hole

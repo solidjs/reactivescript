@@ -1,0 +1,3 @@
+✓ HOLD a promo answered before a change made earlier: the line keeps its change, the totals wait
+
+1/1 passed

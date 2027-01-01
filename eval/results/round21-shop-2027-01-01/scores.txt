@@ -1,0 +1,28 @@
+shop-rx-haiku-1 hidden 2 hold 1 serial 0 fuzz 0 => 1
+shop-rx-haiku-2 hidden 3 hold 1 serial 0 fuzz 0 => 2
+shop-rx-haiku-3 hidden 3 hold 1 serial 0 fuzz 0 => 2
+shop-rx-haiku-5 hidden 2 hold 1 serial 0 fuzz 0 => 1
+shop-rx-haiku-6 hidden 2 hold 1 serial 0 fuzz 0 => 1
+shop-exact3-haiku-2 hidden 1 hold 0 serial 0 fuzz 0 => 1
+shop-exact3-haiku-4 hidden 43 hold 0 serial 0 fuzz 20 => 63
+shop-exact3-haiku-5 hidden 6 hold 0 serial 6 fuzz 0 => 0
+shop-exact3-haiku-6 hidden 1 hold 0 serial 0 fuzz 0 => 1
+shop-xstate-haiku-2 hidden 6 hold 0 serial 6 fuzz 0 => 0
+shop-xstate-haiku-3 hidden 6 hold 0 serial 6 fuzz 6 => 6
+shop-xstate-haiku-4 hidden 6 hold 0 serial 6 fuzz 0 => 0
+shop-xstate-haiku-5 hidden 2 hold 0 serial 0 fuzz 0 => 2
+shop-effectui-haiku-3 hidden 1 hold 0 serial 0 fuzz 0 => 1
+shop-vanilla-haiku-6 hidden 1 hold 0 serial 0 fuzz 0 => 1
+
+rx opus [0, 0, 0, 0, 0, 0] mean 0.00 clean 6
+rx haiku [1, 2, 2, 0, 1, 1] mean 1.17 clean 1
+react opus [0, 0, 0, 0, 0, 0] mean 0.00 clean 6
+react haiku [0, 0, 0, 0, 0, 0] mean 0.00 clean 6
+exact3 opus [0, 0, 0, 0, 0, 0] mean 0.00 clean 6
+exact3 haiku [0, 1, 0, 63, 0, 1] mean 10.83 clean 3
+xstate opus [0, 0, 0, 0, 0, 0] mean 0.00 clean 6
+xstate haiku [0, 0, 6, 0, 2, 0] mean 1.33 clean 4
+effectui opus [0, 0, 0, 0, 0, 0] mean 0.00 clean 6
+effectui haiku [0, 0, 1, 0, 0, 0] mean 0.17 clean 5
+vanilla opus [0, 0, 0, 0, 0, 0] mean 0.00 clean 6
+vanilla haiku [0, 0, 0, 0, 0, 1] mean 0.17 clean 5

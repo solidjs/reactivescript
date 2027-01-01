@@ -163,7 +163,7 @@ async function session(browser, url, seed, steps, log) {
           const want = totalsOf(lines.map(l => ({ sku: byName[l.name].sku, qty: l.qty })), promo);
           for (const k of shown) if (usd(want[k]).slice(1) !== amounts[k]) { note("totals", `${k} reads $${amounts[k]}; for the cart on screen (${names.map((n, i) => `${n} × ${lines[i].qty}`).join(", ") || "empty"}, ${promo ?? "no promo"}) the server says ${usd(want[k])}`); break; }
         }
-        if (await exists("place-order") && !(await page.locator(sel("place-order")).first().isDisabled())) {
+        if (await page.locator(sel("place-order")).first().isVisible() && !(await page.locator(sel("place-order")).first().isDisabled())) {
           const upd = (await Promise.all(["subtotal", "discount", "delivery", "total"].map(text))).some(t => t != null && /updating/.test(t));
           if (!lines.length || upd || placing || promo === "applying") note("place-order", `enabled with ${lines.length} line(s)${upd ? ", amounts updating" : ""}${placing ? ", an order in the air" : ""}${promo === "applying" ? ", a promo being applied" : ""}`);
         }

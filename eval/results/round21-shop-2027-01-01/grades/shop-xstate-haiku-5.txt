@@ -1,0 +1,12 @@
+== visible
+22/22 passed
+== hidden
+✗ an add made on the shop page, declined while the orders page is open
+    expected [change-error] to show "change error: out of stock", it shows nothing (no such element)
+--
+✗ a cancel declined after another order was selected: its row goes back, its error doesn't show there
+    expected [order-detail] not to show "already shipped", it shows "order #41 · cancelledBread × 1 reordercancel error: already shipped"
+--
+41/43 passed
+== fuzz
+shop-xstate-haiku-5: 0/20 seeds found a hole
