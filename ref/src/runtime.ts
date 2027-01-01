@@ -914,6 +914,7 @@ export class Runtime {
   private readNode0(b: Node): unknown {
       this.track(b, ""); const v = this.pull(b); this.probeReads?.add(b);
       if (this.authoritative && [...b.lanes].some(l => l.hasGuess)) throw NOT_YET;                   // AC-6: a derivation of a guess has no authoritative value until the guess is confirmed (D-31)
+      if (this.authoritative && this.reaskOut(b)) throw NOT_YET;                                         // AC-6: a quiet re-ask (`refresh x`) still out is pending to until, as in Solid: the wait ends with the new answer
       if (b.hasGuess && this.demandMode && !this.committedView && !this.authoritative) {                                     // AC-3 / H-11: the guess is the graph's and the screen's value, display-ahead (a lane with identity b)
         if (this.tracking) { this.tracking.lane = true; this.addLane(b); }
         return b.guess;
@@ -1341,6 +1342,13 @@ export class Runtime {
   }
   /** H-11: whether change `g` (a group root) made a guess on `n` that is still live. */
   private guessedBy(n: Node, g: number) { return n.guessEntries.some(e => this.find(e.by) === g); }
+  /** AC-6: a quiet re-ask of `n`, or of anything it reads, is still out (until waits for its answer). */
+  private reaskOut(n: Node, seen = new Set<Node>()): boolean {
+    if (seen.has(n)) return false; seen.add(n);
+    if (n.quiet && n.flight?.state === "pending") return true;
+    for (const d of n.deps.keys()) if (d instanceof Node && this.reaskOut(d, seen)) return true;
+    return false;
+  }
   /** AC-4, D-34: a re-ask issued by the action of change `g` is still answering. */
   private refreshPending(g: number) { return this.allNodes().some(n => n.quiet && n.refreshInAction && n.refreshBy !== null && this.find(n.refreshBy) === g && n.flight?.state === "pending"); }
   /** D-34: a corrected guess's readers keep what they showed until the hold commits (the lane is frozen, not held). */
