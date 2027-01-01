@@ -119,6 +119,7 @@ const reading = await until(() => ({ value: temperature }))
 
 A pending read keeps the action waiting. The first truthy result ends the wait. The object lets
 even a settled `0` or `null` end it, so the action can decide what to do with that value.
+If the read fails, `until` fails with the same error, so catch it in the action's `try`.
 Use `await until(() => temperature > 0)` if you want to keep waiting through zero.
 
 ## 2. Failures: a region where they're read
