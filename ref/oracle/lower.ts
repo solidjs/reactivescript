@@ -10,7 +10,7 @@ import { Show, For, Loading, Errored, dynamicComponent } from "solid-js";
 import { getObserver } from "@solidjs/signals";
 import {
   createSignal, createMemo, createEffect, createOptimistic, createOptimisticStore, createStore, reconcile, createProjection, createDeferred,
-  createRoot, createRenderEffect, flush, untrack, latest, isPending, action, refresh, affects, until, onSettled, onFlush, NotReadyError, resetErrorHalt, createContext, getContext, setContext, getOwner, runWithOwner, $PROXY, $RECORD, createErrorBoundary, omit, merge
+  createRoot, createRenderEffect, flush, untrack, latest, isPending, action, refresh, affects, resolve, until, onSettled, onFlush, NotReadyError, resetErrorHalt, createContext, getContext, setContext, getOwner, runWithOwner, $PROXY, $RECORD, createErrorBoundary, omit, merge
 } from "@solidjs/signals";
 
 const noFlight = (v: unknown) => { if (v instanceof Flight || v instanceof Promise) throw new Unsupported("`await` not in tail position (the oracle lowers a tail `await` to the memo's result)"); };
@@ -264,6 +264,7 @@ export class Oracle {
   forget(key: string) { this.flights.delete(key); }
 
   // ---- declarations ----
+  private equations = new WeakSet<Binding>();
   declare(decls: Decl[], scope: Scope) {
     for (const d of decls) {
       if (d.k === "import" && d.resolved) { const ms = this.moduleScopes.get(d.resolved); if (!ms) throw new Error(`MO-9: ${d.from} is known by its signature only: there is no body to run`); for (const { name, alias } of d.names) { const b = ms.vars.get(name); if (b) scope.vars.set(alias, b); } continue; }   // MO-1: the module's own bindings
@@ -397,6 +398,10 @@ export class Oracle {
           } as any);
           break;
         }
+      }
+      if (d.k === "eq") {
+        const binding = scope.vars.get(d.name);
+        if (binding) this.equations.add(binding);
       }
     }
   }
@@ -660,7 +665,13 @@ export class Oracle {
         const awaited = top?.k === "await" ? top : caught ? caught.e as Extract<Expr, { k: "await" }> : null;
         if (awaited) {                                                  // AC-1 / R-f-4: with its catch, a try around the yield
           let r: unknown;
-          try { const v = untrack(() => self.ev(awaited.e, scope, env)); const h = env.get("__h") as (ReturnType<typeof holds> & { sites: Set<Expr> }) | undefined; if (h && awaited.e.k === "id" && h.sites.has(awaited.e)) h.take(v); r = v instanceof Flight ? yield v.first : v instanceof Promise ? yield v : v; }
+          try {
+            const b = !awaited.stream && awaited.e.k === "id" && !env.has(awaited.e.name) ? scope.lookup(awaited.e.name) : undefined;
+            const v = b && self.equations.has(b) && "get" in b ? resolve(b.get) : untrack(() => self.ev(awaited.e, scope, env));
+            const h = env.get("__h") as (ReturnType<typeof holds> & { sites: Set<Expr> }) | undefined;
+            if (h && awaited.e.k === "id" && h.sites.has(awaited.e)) h.take(v);
+            r = v instanceof Flight ? yield v.first : v instanceof Promise ? yield v : v;
+          }
           catch (e) { if (!caught || e instanceof NotReadyError || !isA(e, self.classValues(caught.classes, scope))) throw e; const en = new Map(env); if (caught.name) en.set(caught.name, e); self.imperative++; try { r = untrack(() => self.ev(caught.alt, scope, en)); } finally { self.imperative--; } }
           if (s.k === "let") env.set(s.name, r);
           continue;
