@@ -313,7 +313,7 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
     },
     hoistedOf(get: Acc, hs: Acc[]) { hoistedOf.set(get, hs); },   // an app build's form of `hoisted` + `reg` (CP-4c, #80)
     hoisted(name: string, get: Acc) { let l = hoistedBy.get(name); if (!l) hoistedBy.set(name, (l = [])); l.push(get); },
-    resolve,
+    resolve: (get: Acc) => resolve(() => latestWhole(get())),              // AC-1: a store is pending only where it is read, and the action's later reads see the committed one, so its settled value is handed out as a copy (as `latest` does)
     until: (p: () => unknown) => until(p),                                   // AC-6
     onSettled: (f: () => void) => onSettled(f),                             // EF-7
     onFlush: (f: () => void) => onFlush(f),                                 // EF-8

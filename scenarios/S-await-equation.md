@@ -61,3 +61,39 @@ export default component App() {
 | 2 | handler `reload()` | `5-` |
 | 3 | handler `go()` | `5-` |
 | 4 | resolve "t1" 7 | `7got 7` |
+
+## Variant program: a keyed equation
+
+```rx
+export default component App() {
+  source n := 1
+  source out := "-"
+  rows key id = await fetch("t" + n)
+  action reload() { refresh rows }
+  action go() {
+    try {
+      const r = await rows
+      out := "got " + r.map(i => i.t).join(",")
+    } catch (e) { out := "failed" }
+  }
+  errored fallback(e) { <p>error</p> } { <p>{rows.map(i => i.t).join(",")}</p> }
+  <b>{out}</b>
+}
+```
+
+| instant | action | frame |
+| - | - | - |
+| 0 | mount | `` |
+| 1 | resolve "t1" [{"id":1,"t":"a"}] | `a-` |
+| 2 | handler `n := 2` | `a-` |
+| 3 | handler `go()` | `a-` |
+| 4 | resolve "t2" [{"id":1,"t":"b"}] | `bgot b` |
+| 5 | handler `reload()` | `bgot b` |
+| 6 | handler `go()` | `bgot b` |
+| 7 | resolve "t2" [{"id":1,"t":"c"}] | `cgot c` |
+| 8 | handler `n := 3` | `cgot c` |
+| 9 | handler `go()` | `cgot c` |
+| 10 | reject "t3" "no" | `errorfailed` |
+
+A keyed equation is a store, which is pending only where it is read. The wait reads it whole and hands
+out a copy, as `latest` does.

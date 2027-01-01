@@ -667,7 +667,7 @@ export class Oracle {
           let r: unknown;
           try {
             const b = !awaited.stream && awaited.e.k === "id" && !env.has(awaited.e.name) ? scope.lookup(awaited.e.name) : undefined;
-            const v = b && self.equations.has(b) && "get" in b ? resolve(b.get) : untrack(() => self.ev(awaited.e, scope, env));
+            const v = b && self.equations.has(b) && "get" in b ? resolve(() => { const x = b.get(); return isStore(x) ? readCopy(x) : x; }) : untrack(() => self.ev(awaited.e, scope, env));
             const h = env.get("__h") as (ReturnType<typeof holds> & { sites: Set<Expr> }) | undefined;
             if (h && awaited.e.k === "id" && h.sites.has(awaited.e)) h.take(v);
             r = v instanceof Flight ? yield v.first : v instanceof Promise ? yield v : v;
