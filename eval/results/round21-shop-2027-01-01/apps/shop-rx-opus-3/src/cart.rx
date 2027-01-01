@@ -1,0 +1,182 @@
+// The cart belongs to the whole app: the server's last answer, and the changes still waiting for theirs, laid over it.
+//
+// The server answers every change with the whole cart, and its answers arrive in the order it handled them. So the
+// last answer is always the truth, and the cart on screen is that answer with the unanswered changes applied. Each
+// change settles on its own: a decline takes back only what it changed, and shows its error at once, whatever else is
+// still out. (A `guess` on the cart would hold a declined change, and its error, until every other change had ended.)
+import pure { fetchCart } from "./api"
+import { setQuantity, applyPromo, removePromo, placeOrder, reorder, Cart, Line } from "./api"
+
+type Change = {
+  key: number
+  kind: "set" | "add" | "apply" | "unapply"
+  lines: Line[]      // set: the one line, at its new quantity; add: the lines to add
+  code: string       // apply: the code
+  hidden: boolean    // a newer quantity of the same product was already accepted: that one shows
+}
+
+type Declined = (message: string) => void
+
+source cart: Cart | null := null              // the server's last answer
+source changes: Change[] := []                // sent and not answered, in the order they were made
+source lastKey: number := 0
+source answers: number := 0                   // how many answers to changes have landed
+source amountsKnown: boolean := true          // false from an order until the server gives the emptied cart's amounts
+
+export source cartFailure: string | null := null
+export source changeError: string | null := null
+export source promoError: string | null := null
+export source orderError: string | null := null
+export source placing: boolean := false
+export source placed: { id: number; total: number } | null := null
+export source promoInput: string := ""
+
+fn withLine(lines: Line[], l: Line): Line[] =>
+  l.qty <= 0 ? lines.filter(x => x.sku !== l.sku)
+  : lines.some(x => x.sku === l.sku) ? lines.map(x => x.sku === l.sku ? { ...x, qty: l.qty } : x)
+  : [...lines, { ...l }]
+
+export fn qtyIn(lines: Line[], sku: string): number => lines.reduce((n, l) => l.sku === sku ? n + l.qty : n, 0)
+
+fn withChange(lines: Line[], c: Change): Line[] =>
+  c.hidden ? lines
+  : c.kind === "set" ? c.lines.reduce((ls, l) => withLine(ls, l), lines)
+  : c.kind === "add" ? c.lines.reduce((ls, l) => withLine(ls, { ...l, qty: qtyIn(ls, l.sku) + l.qty }), lines)
+  : lines
+
+// what the screen shows
+export loaded: boolean = cart != null
+export lines: Line[] key sku = cart == null ? [] : changes.reduce((ls, c) => withChange(ls, c), cart.lines)
+export units: number = lines.reduce((n, l) => n + l.qty, 0)
+export locked: boolean = !loaded || placing
+export updating: boolean = changes.length > 0 || !amountsKnown
+export canPlace: boolean = !locked && !updating && lines.length > 0
+promoChange = changes.findLast(c => c.kind === "apply" || c.kind === "unapply")
+export applying: string | null = promoChange != null && promoChange.kind === "apply" ? promoChange.code : null
+export promo: string | null = cart == null || (promoChange != null && promoChange.kind === "unapply") ? null : cart.promo
+fn amountsOf(c: Cart | null) =>
+  ({ subtotal: c?.subtotal ?? 0, discount: c?.discount ?? 0, delivery: c?.delivery ?? 0, total: c?.total ?? 0 })
+export amounts = amountsOf(cart)
+
+export action loadCart() {
+  onFlush(() => { cartFailure := null })
+  try {
+    let c = await fetchCart()
+    cart := c
+  } catch (e) {
+    cartFailure := e.message
+  }
+}
+
+// Asks for the emptied cart's amounts. An answer that a change overtook is dropped: the change's own is as good or newer.
+action askAmounts() {
+  let before = answers
+  try {
+    let c = await fetchCart()
+    if (answers === before && changes.length === 0) {
+      cart := c
+      amountsKnown := true
+    }
+  } catch (e) {
+    log("the cart's amounts could not be loaded", e.message)
+  }
+}
+
+action accept(key: number, c: Cart) {
+  cart := c
+  amountsKnown := true
+  answers := n => n + 1
+  changes := cs => cs.filter(x => x.key !== key)
+}
+
+action decline(key: number) {
+  changes := cs => cs.filter(x => x.key !== key)
+  if (!amountsKnown) { onFlush(() => { askAmounts() }) }
+}
+
+/** sets a line's quantity; an error is shown from the decline until the next quantity change */
+export action setLine(sku: string, name: string, price: number, qty: number) {
+  let key = latest lastKey + 1
+  onFlush(() => {
+    lastKey := key
+    changeError := null
+    changes := cs => [...cs, { key, kind: "set", lines: [{ sku, name, price, qty }], code: "", hidden: false }]
+  })
+  try {
+    let c = await setQuantity(sku, qty)
+    accept(key, c)
+    changes := cs => cs.map(x => x.key < key && x.kind === "set" && x.lines[0].sku === sku ? { ...x, hidden: true } : x)
+  } catch (e) {
+    decline(key)
+    changeError := e.message
+  }
+}
+
+export action typePromo(text: string) { promoInput := text }
+
+export action applyCode(code: string) {
+  let key = latest lastKey + 1
+  onFlush(() => {
+    lastKey := key
+    promoError := null
+    changes := cs => [...cs, { key, kind: "apply", lines: [], code, hidden: false }]
+  })
+  try {
+    let c = await applyPromo(code)
+    accept(key, c)
+    promoInput := t => t.trim() === code ? "" : t
+  } catch (e) {
+    decline(key)
+    promoError := e.message
+  }
+}
+
+export action takePromoAway() {
+  let key = latest lastKey + 1
+  onFlush(() => {
+    lastKey := key
+    promoError := null
+    changes := cs => [...cs, { key, kind: "unapply", lines: [], code: "", hidden: false }]
+  })
+  try {
+    let c = await removePromo()
+    accept(key, c)
+  } catch (e) {
+    decline(key)
+    promoError := e.message
+  }
+}
+
+/** adds an order's lines; the page that asked shows the error */
+export action orderAgain(id: number, added: Line[], onDeclined: Declined) {
+  let key = latest lastKey + 1
+  onFlush(() => {
+    lastKey := key
+    changes := cs => [...cs, { key, kind: "add", lines: added, code: "", hidden: false }]
+  })
+  try {
+    let c = await reorder(id)
+    accept(key, c)
+  } catch (e) {
+    decline(key)
+    onDeclined(e.message)
+  }
+}
+
+export action place() {
+  onFlush(() => {
+    placing := true
+    placed := null
+    orderError := null
+  })
+  try {
+    let order = await placeOrder()
+    placed := order
+    cart := { lines: [], promo: null, subtotal: 0, discount: 0, delivery: 0, total: 0 }
+    amountsKnown := false
+    onFlush(() => { askAmounts() })
+  } catch (e) {
+    orderError := e.message
+  }
+  placing := false
+}

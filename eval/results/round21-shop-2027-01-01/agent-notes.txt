@@ -1,0 +1,6 @@
+- rx-opus-2, -4, -6 all avoid `guess` for the cart: overlapping guesses wait for each other, the brief wants a decline to show as it arrives.
+- rx-opus-2, rx-haiku-3: `await x -> v catch (e) => alt` passes ./check, fails the build ("await outside an equation's result position is not lowered yet"); also await in a ternary arm.
+- rx-haiku-6: an action param typed as a function = parse error (needs a named type).
+- exact3-haiku-4: no report, never ran check/test. react-haiku-3, xstate-haiku-2, effectui-haiku-2: no report, tests green.
+- rx-opus-3: avoids guess too. Possible OUR BUG: 'held = lines.find(..)' no match, then held == null ? 0 : held.qty gave a non-number (setQuantity:banana,null).
+- rx-opus-1, -5: avoid guess too (ALL SIX Opus). opus-1 possible OUR BUG: exported equation reading lines.length from a keyed collection stayed false after load (place-order disabled; 3 visible tests). opus-5: `x != null` is strict (true for undefined) -- same as opus-3's find() trap; parser rejects typeof, leading | in a union, inline function type on an action param; await equation for the cart: clicking the cart tab during first load did nothing until it arrived (hold).

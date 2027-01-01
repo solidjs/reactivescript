@@ -1,0 +1,219 @@
+// The cart, which belongs to the whole app.
+//
+// `server` is the last cart the server answered. `changes` are the changes it hasn't answered yet, in the order they
+// were made. The cart on screen is always the first with the second applied to it. The server's answers arrive in the
+// order it handled the changes, so the newest answer is always the truth and whatever is left in `changes` is still to
+// come. Each answer lands in an instant of its own (`onFlush`), so a change is settled the moment the server answers
+// it, whatever else is still out.
+import pure { fetchCart } from "./api"
+import { setQuantity, applyPromo, removePromo, placeOrder, reorder } from "./api"
+import { Cart, Line } from "./api"
+
+type Change = { id: number; kind: "quantity" | "apply" | "remove" | "reorder"; lines: Line[]; code: string }
+// `synced` is false once an order has emptied the cart, until the server says what the empty cart's amounts are
+type OnDeclined = (message: string) => void
+type Server = { cart: Cart | null; error: string; synced: boolean }
+type Shown = { lines: Line[]; promo: string | null; applying: string | null }
+
+source server: Server := { cart: null, error: "", synced: true }
+source changes: Change[] := []
+source lastId := 0
+source placing := false
+
+export source changeError: string := ""
+export source promoError: string := ""
+export source orderError: string := ""
+export source orderStatus: string := ""
+export source promoInput: string := ""
+
+fn setLine(lines: Line[], line: Line): Line[] =>
+  line.qty <= 0 ? lines.filter(l => l.sku !== line.sku)
+    : lines.some(l => l.sku === line.sku) ? lines.map(l => l.sku === line.sku ? { ...l, qty: line.qty } : l)
+    : [...lines, { ...line }]
+
+fn addLine(lines: Line[], line: Line): Line[] =>
+  setLine(lines, { ...line, qty: line.qty + quantityOf(lines, line.sku) })
+
+fn applied(cart: Shown, c: Change): Shown =>
+  c.kind === "quantity" ? { ...cart, lines: c.lines.reduce(setLine2, cart.lines) }
+    : c.kind === "reorder" ? { ...cart, lines: c.lines.reduce(addLine2, cart.lines) }
+    : c.kind === "apply" ? { ...cart, applying: c.code }
+    : { ...cart, promo: null, applying: null }
+
+fn setLine2(lines: Line[], line: Line): Line[] => setLine(lines, line)
+fn addLine2(lines: Line[], line: Line): Line[] => addLine(lines, line)
+
+export fn quantityOf(lines: Line[], sku: string): number =>
+  lines.reduce((n, l) => l.sku === sku ? n + l.qty : n, 0)
+
+shown: Shown = changes.reduce((cart, c) => applied(cart, c), {
+  lines: server.cart == null ? [] : server.cart.lines,
+  promo: server.cart == null ? null : server.cart.promo,
+  applying: null,
+})
+
+export cartLoaded = server.cart != null
+export cartError = server.error
+export lines key sku = shown.lines
+export promo = shown.promo
+export applying = shown.applying
+export hasLines = shown.lines.length > 0
+export units = lines.reduce((n, l) => n + l.qty, 0)
+export updating = changes.length > 0 || !server.synced
+export amounts = {
+  subtotal: server.cart == null ? 0 : server.cart.subtotal,
+  discount: server.cart == null ? 0 : server.cart.discount,
+  delivery: server.cart == null ? 0 : server.cart.delivery,
+  total: server.cart == null ? 0 : server.cart.total,
+}
+/** nothing can change the cart before it has loaded or while an order is being placed */
+export locked = !cartLoaded || placing
+export canOrder = cartLoaded && hasLines && !updating && !placing
+
+// Loading
+
+export action loadCart() {
+  try {
+    let cart = await fetchCart()
+    onFlush(() => { server := { cart: cart, error: "", synced: true } })
+  } catch (e) {
+    onFlush(() => { server := { cart: null, error: e.message, synced: true } })
+  }
+}
+
+export action retryCart() {
+  server := { cart: null, error: "", synced: true }
+  onFlush(() => { loadCart() })
+}
+
+// Changes: each shows at once, and its request goes out in an instant of its own
+
+action answered(id: number, cart: Cart) {
+  server := { cart: cart, error: "", synced: true }
+  changes := cs => cs.filter(c => c.id !== id)
+}
+
+action declined(id: number) {
+  changes := cs => cs.filter(c => c.id !== id)
+}
+
+// An error is cleared when a later try starts, never by an answer: an earlier change that is accepted afterwards says
+// nothing about the one that was declined.
+export action changeQuantity(sku: string, name: string, price: number, qty: number) {
+  let id = latest lastId + 1
+  lastId := id
+  changeError := ""
+  changes := cs => [...cs, { id: id, kind: "quantity", lines: [{ sku: sku, name: name, price: price, qty: qty }], code: "" }]
+  onFlush(() => { sendQuantity(id, sku, qty) })
+}
+
+action sendQuantity(id: number, sku: string, qty: number) {
+  try {
+    let cart = await setQuantity(sku, qty)
+    onFlush(() => { answered(id, cart) })
+  } catch (e) {
+    onFlush(() => { declined(id); changeError := e.message })
+  }
+}
+
+export action typePromo(text: string) { promoInput := text }
+
+export action usePromo(code: string) {
+  let id = latest lastId + 1
+  lastId := id
+  promoError := ""
+  changes := cs => [...cs, { id: id, kind: "apply", lines: [], code: code }]
+  onFlush(() => { sendPromo(id, code) })
+}
+
+action sendPromo(id: number, code: string) {
+  try {
+    let cart = await applyPromo(code)
+    onFlush(() => {
+      answered(id, cart)
+      promoInput := text => text.trim() === code ? "" : text
+    })
+  } catch (e) {
+    onFlush(() => { declined(id); promoError := e.message })
+  }
+}
+
+export action dropPromo() {
+  let id = latest lastId + 1
+  lastId := id
+  promoError := ""
+  changes := cs => [...cs, { id: id, kind: "remove", lines: [], code: "" }]
+  onFlush(() => { sendPromoRemoval(id) })
+}
+
+action sendPromoRemoval(id: number) {
+  try {
+    let cart = await removePromo()
+    onFlush(() => { answered(id, cart) })
+  } catch (e) {
+    onFlush(() => { declined(id); promoError := e.message })
+  }
+}
+
+/** adds an order's lines; the page that asked shows the error, if it is still open */
+export action orderAgain(order: number, added: Line[], onDeclined: OnDeclined) {
+  let id = latest lastId + 1
+  lastId := id
+  let copies = added.map(l => ({ sku: l.sku, name: l.name, price: l.price, qty: l.qty }))
+  changes := cs => [...cs, { id: id, kind: "reorder", lines: copies, code: "" }]
+  onFlush(() => { sendReorder(id, order, onDeclined) })
+}
+
+action sendReorder(id: number, order: number, onDeclined: OnDeclined) {
+  try {
+    let cart = await reorder(order)
+    onFlush(() => { answered(id, cart) })
+  } catch (e) {
+    onFlush(() => { declined(id); onDeclined(e.message) })
+  }
+}
+
+// Placing the order
+
+export action order() {
+  if (latest placing) { return }
+  placing := true
+  orderError := ""
+  orderStatus := "placing order…"
+  onFlush(() => { sendOrder() })
+}
+
+action sendOrder() {
+  try {
+    let placed = await placeOrder()
+    onFlush(() => {
+      placing := false
+      orderStatus := `order #${placed.id} placed · ${usd(placed.total)}`
+      server := {
+        cart: { lines: [], promo: null, subtotal: 0, discount: 0, delivery: 0, total: 0 },
+        error: "",
+        synced: false,
+      }
+      onFlush(() => { syncEmptied() })
+    })
+  } catch (e) {
+    onFlush(() => {
+      placing := false
+      orderStatus := ""
+      orderError := e.message
+    })
+  }
+}
+
+// The amounts are the server's, the empty cart's too. A change answered meanwhile brings the whole cart and is newer.
+// If this fails the amounts stay `updating…` until the next change is answered; an empty cart can't be ordered anyway.
+action syncEmptied() {
+  try {
+    let cart = await fetchCart()
+    onFlush(() => { server := s => s.synced ? s : { cart: cart, error: "", synced: true } })
+  } catch (e) {
+    log(e.message)
+  }
+}
+
+export fn usd(cents: number): string => `$${(cents / 100).toFixed(2)}`

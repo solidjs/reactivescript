@@ -1,0 +1,22 @@
+import { ShopPage } from "./ShopPage.rx"
+import { CartPage } from "./CartPage.rx"
+import { OrdersPage } from "./OrdersPage.rx"
+import { loaded, units, changeError, loadCart } from "./cart.rx"
+
+export default component App() {
+  source page := "shop"
+  effect (true) { onFlush(() => { loadCart() }) }       // once, when the app opens
+  <div>
+    <nav>
+      {for name in ["shop", "cart", "orders"] {
+        <button data-testid={`tab-${name}`} aria-pressed={page === name ? "true" : "false"}
+          onClick={() => { page := name }}>{name}</button>
+      }}{" "}
+      <span data-testid="cart-count">{loaded ? `cart (${units})` : "cart"}</span>
+    </nav>
+    {if changeError !== "" { <p data-testid="change-error" role="alert">change error: {changeError}</p> }}
+    <main>
+      {if page === "shop" { <ShopPage /> } else if page === "cart" { <CartPage /> } else { <OrdersPage /> }}
+    </main>
+  </div>
+}

@@ -1,0 +1,27 @@
+import { ShopPage } from "./ShopPage.rx"
+import { CartPage } from "./CartPage.rx"
+import { OrdersPage } from "./OrdersPage.rx"
+import { cartLabel } from "./cart.rx"
+
+export default component App() {
+  source page := "shop"
+  <main>
+    <nav>
+      <button data-testid="tab-shop" onClick={() => { page := "shop" }}>shop</button>{" "}
+      <button data-testid="tab-cart" onClick={() => { page := "cart" }}>cart page</button>{" "}
+      <button data-testid="tab-orders" onClick={() => { page := "orders" }}>orders</button>{" "}
+      {errored fallback(e) {
+        <span data-testid="cart-count">cart</span>
+      } {
+        <span data-testid="cart-count">{cartLabel}</span>
+      }}
+    </nav>
+    {if page == "shop" {
+      <ShopPage />
+    } else if page == "cart" {
+      <CartPage />
+    } else {
+      <OrdersPage />
+    }}
+  </main>
+}

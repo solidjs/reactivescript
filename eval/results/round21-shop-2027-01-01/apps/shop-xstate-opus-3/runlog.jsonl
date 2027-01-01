@@ -1,0 +1,6 @@
+{"at":"2027-01-01T15:37:08.177Z","ms":3415,"cmd":"check","ok":false,"out":"src/cartMachine.ts(64,43): error TS2550: Property 'findLast' does not exist on type 'Change[]'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2023' or later.\nsrc/cartMachine.ts(64,52): error TS7006: Parameter 'c' implicitly has an 'any' type."}
+{"at":"2027-01-01T15:37:36.981Z","ms":28494,"cmd":"test","ok":false,"build":true,"passed":21,"total":22}
+{"at":"2027-01-01T15:38:36.546Z","ms":4207,"cmd":"check","ok":true,"out":"ok"}
+{"at":"2027-01-01T15:39:05.926Z","ms":29053,"cmd":"test","ok":true,"build":true,"passed":22,"total":22}
+{"at":"2027-01-01T15:39:16.021Z","ms":3576,"cmd":"check","ok":true,"out":"ok"}
+{"at":"2027-01-01T15:39:45.569Z","ms":29211,"cmd":"test","ok":true,"build":true,"passed":22,"total":22}

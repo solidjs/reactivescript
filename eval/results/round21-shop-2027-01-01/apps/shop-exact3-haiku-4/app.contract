@@ -1,0 +1,217 @@
+type Product = { sku: string, name: string, price: number, stock: number }
+type Ln = { sku: string, name: string, price: number, qty: number }
+type CartView = {
+  ready: bool,
+  loadError: string,
+  count: number,
+  lines: Ln[100],
+  updating: bool,
+  subtotal: number,
+  discount: number,
+  delivery: number,
+  total: number,
+  hasPromo: bool,
+  promoLabel: string,
+  promoRemovable: bool,
+  promoError: string,
+  changeError: string,
+  locked: bool,
+  canPlace: bool,
+  orderState: string,
+  orderId: number,
+  orderTotal: number,
+  orderError: string,
+}
+type Order = { id: number, items: number, total: number, status: string }
+type OrderDetail = { id: number, lines: Ln[50] }
+type Cancelled = { id: number, status: string }
+
+fn money(c: number) -> string:
+  let d = floor(c / 100)
+  let r = c % 100
+  `$${d}.${r < 10 ? "0" : ""}${r}`
+
+fn qtyOf(lines: Ln[], sku: string) -> number = lines.find(l => l.sku == sku)?.qty ?? 0
+
+fn lineLabel(l: Ln) -> string = `${l.name} × ${l.qty} · ${money(l.price * l.qty)}`
+
+fn productLabel(p: Product, qty: number) -> string = qty > 0 ? `${p.name} · ${money(p.price)} · ${p.stock} left · in cart: ${qty}` : `${p.name} · ${money(p.price)} · ${p.stock} left`
+
+fn statusOf(o: Order, cancelling: number, done: number[50]) -> string = (o.id == cancelling || done.includes(o.id) || o.status == "cancelled") ? "cancelled" : o.status
+
+component App:
+  state tab = "shop"
+  state visit = 0
+  state promoCode = ""
+  state promoSent = ""
+  resource cart = cartView() as shape CartView
+  mutation cartWrite as shape bool
+  mutation promoApplied as shape bool
+    then promoDone
+  mutation promoRemoved as shape bool
+  mutation placed as shape bool
+  mutation retried as shape bool
+  action promoDone(ok: bool):
+    if ok && promoCode == promoSent:
+      promoCode = ""
+  action goShop:
+    if tab != "shop":
+      visit = visit + 1
+      tab = "shop"
+  action goCart:
+    tab = "cart"
+  action goOrders:
+    if tab != "orders":
+      visit = visit + 1
+      tab = "orders"
+  action setLine(sku: string, name: string, price: number, qty: number):
+    send cartWrite = setQty(sku, name, price, qty)
+  action applyCode:
+    if promoCode != "":
+      promoSent = promoCode
+      send promoApplied = promoApply(promoCode)
+  action unpromo:
+    send promoRemoved = promoRemove()
+  action place:
+    send placed = placeOrder()
+  action retry:
+    send retried = retryCart()
+  view:
+    column(gap=12, padding=16):
+      row(gap=8):
+        button "Shop" press=goShop testId="tab-shop"
+        button "Cart" press=goCart testId="tab-cart"
+        button "Orders" press=goOrders testId="tab-orders"
+        text (cart.ready ? `cart (${cart.count})` : "cart") testId="cart-count"
+      for v in (tab == "shop" ? [visit] : []) key=v:
+        ShopPage(cart=cart)
+      for v in (tab == "orders" ? [visit] : []) key=v:
+        OrdersPage(cart=cart)
+      if tab == "cart":
+        if !cart.ready:
+          if cart.loadError != "":
+            text cart.loadError role="alert" testId="cart-error"
+            button "retry" press=retry testId="retry-cart"
+          else:
+            text "loading cart"
+        else:
+          for l in cart.lines key=l.sku:
+            row(gap=8, testId="line"):
+              text lineLabel(l)
+              button "−" press=setLine(l.sku, l.name, l.price, l.qty - 1) disabled=cart.locked testId="minus"
+              button "+" press=setLine(l.sku, l.name, l.price, l.qty + 1) disabled=cart.locked testId="plus"
+              button "remove" press=setLine(l.sku, l.name, l.price, 0) disabled=cart.locked testId="remove"
+          if cart.lines.length == 0:
+            text "your cart is empty" testId="empty"
+          text (cart.updating ? "subtotal updating…" : `subtotal ${money(cart.subtotal)}`) testId="subtotal"
+          if cart.hasPromo:
+            text (cart.updating ? "discount updating…" : `discount -${money(cart.discount)}`) testId="discount"
+          text (cart.updating ? "delivery updating…" : `delivery ${money(cart.delivery)}`) testId="delivery"
+          text (cart.updating ? "total updating…" : `total ${money(cart.total)}`) testId="total"
+          text cart.promoLabel testId="promo"
+          if cart.promoRemovable:
+            button "remove promo" press=unpromo disabled=cart.locked testId="remove-promo"
+          row(gap=8):
+            input(bind=promoCode, aria-label="Promo code", testId="promo-input")
+            button "apply" press=applyCode disabled=cart.locked testId="apply"
+          if cart.promoError != "":
+            text cart.promoError role="alert" testId="promo-error"
+          button "place order" press=place disabled=!cart.canPlace testId="place-order"
+          if cart.orderState == "placing":
+            text "placing order…" testId="order-status"
+          if cart.orderState == "placed":
+            text `order #${cart.orderId} placed · ${money(cart.orderTotal)}` testId="order-status"
+          if cart.orderError != "":
+            text cart.orderError role="alert" testId="order-error"
+      if cart.changeError != "":
+        text cart.changeError role="alert" testId="change-error"
+
+component ShopPage(cart: CartView):
+  state aisle = "fruit"
+  resource products = listProducts(aisle) as shape Product[100]
+  mutation added as shape bool
+  action pick(a: string):
+    aisle = a
+  action again:
+    refresh products
+  action addItem(sku: string, name: string, price: number):
+    send added = setQty(sku, name, price, qtyOf(cart.lines, sku) + 1)
+  view:
+    column(gap=8):
+      row(gap=8):
+        button "Fruit" press=pick("fruit") testId="aisle-fruit"
+        button "Bakery" press=pick("bakery") testId="aisle-bakery"
+        button "Dairy" press=pick("dairy") testId="aisle-dairy"
+      column(gap=4, testId="products"):
+        if pending(products):
+          text "loading"
+        elif failed(products):
+          text `error: ${failure(products)?.message ?? ""}`
+          button "retry" press=again testId="retry"
+        else:
+          for p in products key=p.sku:
+            row(gap=8, testId="product"):
+              text productLabel(p, qtyOf(cart.lines, p.sku))
+              button "add" press=addItem(p.sku, p.name, p.price) disabled=(cart.locked || qtyOf(cart.lines, p.sku) >= p.stock) testId="add"
+
+component OrdersPage(cart: CartView):
+  state selected = 0
+  state cancelling = 0
+  state cancelledIds: number[50] = []
+  state cancelError = ""
+  state reorderError = ""
+  resource orders = listOrders() as shape Order[100]
+  resource detail = orderDetail(selected) when selected != 0 as shape OrderDetail
+  derive selStatus = match orders.find(o => o.id == selected) { case some(o) => statusOf(o, cancelling, cancelledIds), case none => "" }
+  mutation cancelled as shape Cancelled
+    then cancelDone
+    on failed(e):
+      cancelling = 0
+      cancelError = `cancel error: ${e.message}`
+  mutation reordered as shape bool
+    on failed(e):
+      reorderError = `reorder error: ${e.message}`
+  action pick(id: number):
+    selected = id
+    cancelError = ""
+    reorderError = ""
+  action cancelDone(c: Cancelled):
+    cancelledIds = cancelledIds.concat([c.id])
+    cancelling = 0
+  action cancelSel(id: number):
+    cancelError = ""
+    cancelling = id
+    send cancelled = cancelOrder(id)
+  action reorderSel:
+    reorderError = ""
+    if current(detail):
+      send reordered = reorderCart(selected, detail.lines)
+  view:
+    row(gap=16, width="100%"):
+      column(gap=4, testId="orders"):
+        if pending(orders):
+          text "loading orders"
+        elif failed(orders):
+          text `orders error: ${failure(orders)?.message ?? ""}`
+        else:
+          for o in orders key=o.id:
+            button `#${o.id} · ${o.items} items · ${money(o.total)} · ${statusOf(o, cancelling, cancelledIds)}` press=pick(o.id) testId="order"
+      column(gap=8, testId="order-detail"):
+        if selected == 0:
+          text "select an order"
+        else:
+          text `order #${selected} · ${selStatus}`
+          if current(detail):
+            for l in detail.lines key=l.sku:
+              text `${l.name} × ${l.qty}` testId="order-line"
+            button "reorder" press=reorderSel disabled=cart.locked testId="reorder"
+          elif pending(detail):
+            text "loading order"
+          else:
+            text `order error: ${failure(detail)?.message ?? ""}`
+          if selStatus == "placed":
+            button "cancel" press=cancelSel(selected) testId="cancel"
+          if cancelError != "":
+            text cancelError role="alert"
+          if reorderError != "":
+            text reorderError role="alert"

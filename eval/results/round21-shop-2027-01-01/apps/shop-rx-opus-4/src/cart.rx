@@ -1,0 +1,173 @@
+// The cart belongs to the whole app: the server's last answer, and the changes it hasn't answered yet.
+// What every page shows is those changes, in the order they were made, over that answer. Each answer is the whole cart
+// as the server holds it, and answers arrive in the order the server handled the changes, so the last one is the truth.
+//
+// Each change is shown by the click's own instant and sent from an `onFlush` of its own. The sending action writes only
+// once its answer is in, so one change's answer or decline shows at once, whatever else is still out.
+import { Cart, Line } from "./api"
+import pure { fetchCart } from "./api"
+import { setQuantity, applyPromo, removePromo, placeOrder, reorder } from "./api"
+
+// set: the line's quantity becomes `qty` (0 takes it out); add: the lines' quantities are added;
+// promo: `code` is being applied; unpromo: the promo is being removed
+type Change = { key: number; kind: "set" | "add" | "promo" | "unpromo"; lines: Line[]; code: string }
+
+type Told = (message: string) => void
+
+source cart: Cart | null := null
+source changes: Change[] := []
+source seq: number := 0
+
+export source loadTries: number := 0
+export source cartError: string := ""
+export source changeError: string := ""
+export source promoError: string := ""
+export source promoDraft: string := ""
+export source orderError: string := ""
+export source placing: boolean := false
+export source placed: { id: number; total: number } | null := null
+
+fn withQuantity(lines: Line[], line: Line): Line[] =>
+  line.qty <= 0 ? lines.filter(l => l.sku !== line.sku)
+  : lines.some(l => l.sku === line.sku) ? lines.map(l => l.sku === line.sku ? { ...l, qty: line.qty } : l)
+  : [...lines, { ...line }]
+
+fn withAdded(lines: Line[], line: Line): Line[] =>
+  withQuantity(lines, { ...line, qty: line.qty + lines.filter(l => l.sku === line.sku).reduce((n, l) => n + l.qty, 0) })
+
+fn withChange(lines: Line[], c: Change): Line[] =>
+  c.kind === "set" ? c.lines.reduce((ls, l) => withQuantity(ls, l), lines)
+  : c.kind === "add" ? c.lines.reduce((ls, l) => withAdded(ls, l), lines)
+  : lines
+
+fn applyingCode(cs: Change[]): string =>
+  cs.reduce((code, c) => c.kind === "promo" ? c.code : c.kind === "unpromo" ? "" : code, "")
+
+fn amountsOf(c: Cart | null) =>
+  c == null ? { subtotal: 0, discount: 0, delivery: 0, total: 0 } : { subtotal: c.subtotal, discount: c.discount, delivery: c.delivery, total: c.total }
+
+export loaded = cart != null
+/** nothing may change the cart before it loads, or while it is being ordered */
+export locked = cart == null || placing
+export lines key sku = cart == null ? [] : changes.reduce((ls, c) => withChange(ls, c), cart.lines)
+export count = lines.reduce((n, l) => n + l.qty, 0)
+/** the server hasn't worked out the amounts of the cart on screen */
+export updating = changes.length > 0
+export applying = applyingCode(changes)
+export promo = cart == null || changes.some(c => c.kind === "unpromo") ? null : cart.promo
+export amounts = amountsOf(cart)
+
+// Loading
+
+export action loadCart() {
+  try {
+    let answer = await fetchCart()
+    cart := answer
+  } catch (e) {
+    cartError := e.message
+  }
+}
+
+export action retryCart() {
+  cartError := ""
+  loadTries := n => n + 1
+}
+
+// Quantities
+
+export action changeQuantity(sku: string, name: string, price: number, qty: number) {
+  let key = latest seq + 1
+  seq := key
+  changeError := ""
+  changes := cs => [...cs, { key, kind: "set", lines: [{ sku, name, price, qty }], code: "" }]
+  onFlush(() => { sendQuantity(key, sku, qty) })
+}
+
+action sendQuantity(key: number, sku: string, qty: number) {
+  try {
+    let answer = await setQuantity(sku, qty)
+    cart := answer
+  } catch (e) {
+    changeError := e.message
+  }
+  changes := cs => cs.filter(c => c.key !== key)
+}
+
+// The promo code
+
+export action typePromo(text: string) { promoDraft := text }
+
+export action applyCode(code: string) {
+  let key = latest seq + 1
+  seq := key
+  promoError := ""
+  changes := cs => [...cs, { key, kind: "promo", lines: [], code }]
+  onFlush(() => { sendPromo(key, code) })
+}
+
+action sendPromo(key: number, code: string) {
+  try {
+    let answer = await applyPromo(code)
+    cart := answer
+    promoDraft := text => text.trim() === code ? "" : text
+  } catch (e) {
+    promoError := e.message
+  }
+  changes := cs => cs.filter(c => c.key !== key)
+}
+
+export action dropPromo() {
+  let key = latest seq + 1
+  seq := key
+  promoError := ""
+  changes := cs => [...cs, { key, kind: "unpromo", lines: [], code: "" }]
+  onFlush(() => { sendDropPromo(key) })
+}
+
+action sendDropPromo(key: number) {
+  try {
+    let answer = await removePromo()
+    cart := answer
+  } catch (e) {
+    promoError := e.message
+  }
+  changes := cs => cs.filter(c => c.key !== key)
+}
+
+// Orders
+
+export action order() {
+  placing := true
+  orderError := ""
+  placed := null
+  onFlush(() => { sendOrder() })
+}
+
+action sendOrder() {
+  try {
+    let answer = await placeOrder()
+    placed := answer
+    cart := { lines: [], promo: null, subtotal: 0, discount: 0, delivery: 0, total: 0 }
+  } catch (e) {
+    orderError := e.message
+  }
+  placing := false
+}
+
+/** adds a past order's lines; `onDeclined` tells the page that asked */
+export action orderAgain(id: number, added: Line[], onDeclined: Told) {
+  let key = latest seq + 1
+  seq := key
+  changes := cs => [...cs, { key, kind: "add", lines: added, code: "" }]
+  onFlush(() => { sendReorder(key, id, onDeclined) })
+}
+
+action sendReorder(key: number, id: number, onDeclined: Told) {
+  try {
+    let answer = await reorder(id)
+    cart := answer
+  } catch (e) {
+    onDeclined(e.message)
+  }
+  changes := cs => cs.filter(c => c.key !== key)
+}

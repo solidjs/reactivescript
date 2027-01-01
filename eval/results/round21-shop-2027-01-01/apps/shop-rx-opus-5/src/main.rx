@@ -1,0 +1,20 @@
+import { cartReady, units, changeError, loadCart } from "./cart.rx"
+import { Shop } from "./Shop.rx"
+import { CartPage } from "./CartPage.rx"
+import { Orders } from "./Orders.rx"
+
+export default component App() {
+  source page: string := "shop"
+  source opened: boolean := true
+  effect (opened) { loadCart() }
+  <main>
+    <nav>
+      {for p in ["shop", "cart", "orders"] {
+        <button data-testid={`tab-${p}`} aria-current={page === p ? "page" : undefined} onClick={() => { page := p }}>{p}</button>
+      }}
+      <span data-testid="cart-count">{cartReady ? `cart (${units})` : "cart"}</span>
+    </nav>
+    {if changeError !== "" { <p data-testid="change-error" role="alert">change error: {changeError}</p> }}
+    {if page === "shop" { <Shop /> } else if page === "cart" { <CartPage /> } else { <Orders /> }}
+  </main>
+}

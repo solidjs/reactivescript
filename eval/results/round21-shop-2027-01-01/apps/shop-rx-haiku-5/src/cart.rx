@@ -1,0 +1,123 @@
+import pure { fetchCart } from "./api"
+import { Cart, Line, setQuantity, applyPromo, removePromo, placeOrder, reorder } from "./api"
+
+// The cart belongs to the whole app. `null` until the first answer.
+export source cart = await fetchCart() -> null
+
+export source changeError: string := ""
+export source promoInput: string := ""
+export source promoError: string := ""
+export source applying: string := ""
+export source orderStatus: string := ""
+export source orderError: string := ""
+export source placing: boolean := false
+export source reorderError: string := ""
+
+// true while the cart on screen has a change the server has not answered
+export unsettled = pending? cart
+
+export fn money(c: number): string => "$" + (c / 100).toFixed(2)
+export fn qtyOf(c: Cart | null, sku: string): number =>
+  c == null ? 0 : c.lines.filter(l => l.sku === sku).reduce((n, l) => n + l.qty, 0)
+export fn cartCount(c: Cart | null): number =>
+  c == null ? 0 : c.lines.reduce((n, l) => n + l.qty, 0)
+export fn badgeText(c: Cart | null): string => c == null ? "cart" : "cart (" + cartCount(c) + ")"
+export fn linesOf(c: Cart | null): Line[] => c == null ? [] : c.lines
+
+export fn withLine(c: Cart | null, sku: string, name: string, price: number, qty: number): Cart | null =>
+  c == null ? null : ({
+    ...c,
+    lines: qty === 0 ? c.lines.filter(l => l.sku !== sku)
+      : c.lines.some(l => l.sku === sku) ? c.lines.map(l => l.sku === sku ? { ...l, qty } : l)
+      : [...c.lines, { sku, name, price, qty }]
+  })
+
+fn addLine(ls: Line[], a: Line): Line[] =>
+  ls.some(l => l.sku === a.sku) ? ls.map(l => l.sku === a.sku ? { ...l, qty: l.qty + a.qty } : l) : [...ls, a]
+
+export fn withLines(c: Cart | null, add: Line[]): Cart | null =>
+  c == null ? null : ({ ...c, lines: add.reduce((ls, a) => addLine(ls, a), c.lines) })
+
+export action setLine(sku: string, name: string, price: number, qty: number) {
+  guess cart := c => withLine(c, sku, name, price, qty)
+  affects cart
+  try {
+    let r = await setQuantity(sku, qty)
+    cart := r
+    changeError := ""
+  } catch (e) {
+    changeError := e.message
+  }
+}
+
+export action applyCode(code: string) {
+  promoError := ""
+  guess applying := code
+  affects cart
+  try {
+    let r = await applyPromo(code)
+    cart := r
+    applying := ""
+    onFlush(() => { promoInput := p => p === code ? "" : p })
+  } catch (e) {
+    promoError := e.message
+  }
+}
+
+export action removeCode() {
+  promoError := ""
+  guess cart := c => c == null ? null : ({ ...c, promo: null })
+  affects cart
+  try {
+    let r = await removePromo()
+    cart := r
+  } catch (e) {
+    promoError := e.message
+  }
+}
+
+export action placeCart() {
+  orderError := ""
+  guess placing := true
+  guess orderStatus := "placing order…"
+  try {
+    let r = await placeOrder()
+    orderStatus := "order #" + r.id + " placed · " + money(r.total)
+    placing := false
+    refresh cart
+  } catch (e) {
+    placing := false
+    orderError := e.message
+  }
+}
+
+export action reorderCart(id: number, lines: Line[]) {
+  reorderError := ""
+  guess cart := c => withLines(c, lines)
+  affects cart
+  try {
+    let r = await reorder(id)
+    cart := r
+  } catch (e) {
+    reorderError := e.message
+  }
+}
+
+export action clearOrderErrors() {
+  reorderError := ""
+}
+
+export action retryCart() {
+  refresh cart
+}
+
+export fn subOf(c: Cart | null): number => c == null ? 0 : c.subtotal
+export fn discOf(c: Cart | null): number => c == null ? 0 : c.discount
+export fn delOf(c: Cart | null): number => c == null ? 0 : c.delivery
+export fn totOf(c: Cart | null): number => c == null ? 0 : c.total
+export fn promoOf(c: Cart | null): string | null => c == null ? null : c.promo
+export fn lineCount(c: Cart | null): number => c == null ? 0 : c.lines.length
+
+export action typePromo(v: string) {
+  promoInput := v
+}

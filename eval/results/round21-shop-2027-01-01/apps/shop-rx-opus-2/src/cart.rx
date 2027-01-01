@@ -1,0 +1,159 @@
+// The cart belongs to the whole app. `server` is the last cart the server answered; `changes` are the ones it hasn't
+// answered yet, in the order they were made. What every page shows is the one laid over the other, so each change
+// shows, lands or goes back on its own, whatever else is in the air.
+import { Cart, Line, fetchCart, setQuantity, applyPromo, removePromo, placeOrder, reorder } from "./api"
+import { usd } from "./money.rx"
+
+type Change = {
+  id: number
+  kind: "quantity" | "apply" | "remove" | "reorder"
+  lines: Line[]         // quantity: the line as it should be; reorder: the lines to add
+  code: string          // apply: the promo code
+  superseded: boolean   // a later quantity of the same product was accepted first: that one shows
+}
+type Declined = (message: string) => void
+type Shown = { lines: Line[]; promo: string | null; applying: string | null }
+
+fn withQuantity(lines: Line[], line: Line): Line[] =>
+  line.qty <= 0 ? lines.filter(l => l.sku !== line.sku)
+    : lines.some(l => l.sku === line.sku) ? lines.map(l => l.sku === line.sku ? { ...l, qty: line.qty } : l)
+    : [...lines, { ...line }]
+fn quantityIn(lines: Line[], sku: string): number => lines.reduce((n, l) => l.sku === sku ? n + l.qty : n, 0)
+fn withAdded(lines: Line[], added: Line[]): Line[] =>
+  added.reduce((all, l) => withQuantity(all, { ...l, qty: quantityIn(all, l.sku) + l.qty }), lines)
+fn withChange(s: Shown, c: Change): Shown =>
+  c.superseded ? s
+    : c.kind === "quantity" ? { ...s, lines: c.lines.reduce((all, l) => withQuantity(all, l), s.lines) }
+    : c.kind === "reorder" ? { ...s, lines: withAdded(s.lines, c.lines) }
+    : c.kind === "apply" ? { ...s, applying: c.code }
+    : { ...s, promo: null, applying: null }
+fn overlaid(cart: Cart | null, changes: Change[]): Shown | null =>
+  cart == null ? null
+    : changes.reduce((s, c) => withChange(s, c), { lines: cart.lines, promo: cart.promo, applying: null })
+fn without(changes: Change[], id: number): Change[] => changes.filter(c => c.id !== id)
+
+// Loading it is an action, not a question: a cart that failed to load is something every page shows (the badge, the
+// disabled buttons), so its failure is state, not an error each reader would have to catch.
+/** the server's cart as last answered (null until it has loaded): its amounts hold for the cart on screen only while
+ * `updating` is false */
+export source server: Cart | null := null
+export source cartLoading: boolean := true
+export source cartError: string := ""
+source changes: Change[] := []
+source seq: number := 0
+
+export source placing: boolean := false
+export source placed: string := ""
+export source orderError: string := ""
+export source changeError: string := ""
+export source promoError: string := ""
+export source promoInput: string := ""
+
+/** the cart as shown; null until it has loaded */
+export cart = overlaid(server, changes)
+export updating = changes.length > 0
+export count = cart == null ? null : cart.lines.reduce((n, l) => n + l.qty, 0)
+/** nothing can change the cart now */
+export locked = cart == null || placing
+
+export fn inCart(shown: Shown | null, sku: string): number => shown == null ? 0 : quantityIn(shown.lines, sku)
+
+/** asks for the cart: when the app opens, and on a retry */
+export action loadCart() {
+  onFlush(() => { cartLoading := true })
+  try {
+    let next = await fetchCart()
+    server := next
+  } catch (e) {
+    cartError := e.message
+  }
+  cartLoading := false
+}
+export action typePromo(text: string) { promoInput := text }
+
+// Each change below goes on `changes` in an instant of its own, so it shows now and waits for nothing. Clearing the
+// old error there too means an answer to a change made before a decline never clears that decline's error.
+
+export action changeQuantity(line: Line, qty: number) {
+  let id = latest seq + 1
+  let { sku, name, price } = line
+  onFlush(() => {
+    seq := id
+    changeError := ""
+    changes := cs => [...cs, { id, kind: "quantity", lines: [{ sku, name, price, qty }], code: "", superseded: false }]
+  })
+  try {
+    let next = await setQuantity(sku, qty)
+    server := next
+    changes := cs => without(cs, id).map(c =>
+      c.kind === "quantity" && c.id < id && c.lines[0].sku === sku ? { ...c, superseded: true } : c)
+  } catch (e) {
+    changeError := e.message
+    changes := cs => without(cs, id)
+  }
+}
+
+export action applyCode(code: string) {
+  let id = latest seq + 1
+  onFlush(() => {
+    seq := id
+    promoError := ""
+    changes := cs => [...cs, { id, kind: "apply", lines: [], code, superseded: false }]
+  })
+  try {
+    let next = await applyPromo(code)
+    server := next
+    promoInput := text => text.trim() === code ? "" : text
+  } catch (e) {
+    promoError := e.message
+  }
+  changes := cs => without(cs, id)
+}
+
+export action dropPromo() {
+  let id = latest seq + 1
+  onFlush(() => {
+    seq := id
+    promoError := ""
+    changes := cs => [...cs, { id, kind: "remove", lines: [], code: "", superseded: false }]
+  })
+  try {
+    let next = await removePromo()
+    server := next
+  } catch (e) {
+    promoError := e.message
+  }
+  changes := cs => without(cs, id)
+}
+
+/** adds an order's lines; a decline goes to `onDeclined`, as its error belongs to the page that asked */
+export action orderAgain(order: number, lines: Line[], onDeclined: Declined) {
+  let id = latest seq + 1
+  onFlush(() => {
+    seq := id
+    changes := cs => [...cs, { id, kind: "reorder", lines, code: "", superseded: false }]
+  })
+  try {
+    let next = await reorder(order)
+    server := next
+  } catch (e) {
+    onDeclined(e.message)
+  }
+  changes := cs => without(cs, id)
+}
+
+export action order() {
+  onFlush(() => {
+    placing := true
+    placed := ""
+    orderError := ""
+  })
+  try {
+    let done = await placeOrder()
+    placed := `order #${done.id} placed · ${usd(done.total)}`
+    server := { lines: [], promo: null, subtotal: 0, discount: 0, delivery: 0, total: 0 }
+  } catch (e) {
+    orderError := e.message
+  }
+  placing := false
+}

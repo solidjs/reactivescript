@@ -1,0 +1,5 @@
+{"at":"2027-01-01T16:34:03.227Z","ms":2849,"cmd":"check","ok":true,"out":"ok"}
+{"at":"2027-01-01T16:34:31.040Z","ms":27529,"cmd":"test","ok":false,"build":true,"passed":21,"total":22}
+{"at":"2027-01-01T16:35:18.746Z","ms":3431,"cmd":"check","ok":true,"out":"ok"}
+{"at":"2027-01-01T16:35:47.948Z","ms":28902,"cmd":"test","ok":true,"build":true,"passed":22,"total":22}
+{"at":"2027-01-01T16:35:54.431Z","ms":3425,"cmd":"check","ok":true,"out":"ok"}

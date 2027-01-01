@@ -1,0 +1,10 @@
+{
+  "name": "shop-exact3-haiku-5",
+  "app": {
+    "id": "com.example.shopexact3haiku5",
+    "name": "shop-exact3-haiku-5"
+  },
+  "modules": [
+    "app-sources"
+  ]
+}

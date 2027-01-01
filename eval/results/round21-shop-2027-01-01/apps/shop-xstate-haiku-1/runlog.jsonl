@@ -1,0 +1,3 @@
+{"at":"2027-01-01T15:39:34.741Z","ms":3487,"cmd":"check","ok":false,"out":"src/OrdersPage.tsx(4,10): error TS2724: '\"./machines/app\"' has no exported member named 'cartReady'. Did you mean 'isCartReady'?"}
+{"at":"2027-01-01T15:39:42.122Z","ms":3754,"cmd":"check","ok":true,"out":"ok"}
+{"at":"2027-01-01T15:40:13.412Z","ms":28786,"cmd":"test","ok":true,"build":true,"passed":22,"total":22}

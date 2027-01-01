@@ -1,0 +1,7 @@
+{"at":"2027-01-01T15:57:24.418Z","ms":817,"cmd":"check","ok":false,"out":"src/cart.ts(26,32): error TS2339: Property 'value' does not exist on type 'HTMLElement'.\nsrc/cart.ts(29,82): error TS2339: Property 'value' does not exist on type 'HTMLElement'.\nsrc/cart.ts(95,17): error TS2339: Property 'disabled' does not exist on type 'HTMLElement'.\nsrc/cart.ts(97,15): error TS2339: Property 'value' does not exist on type 'HTMLElement'.\nsrc/cart.ts(97,49): error TS2339: Property 'value' does not exist on type 'HTMLElement'.\nsrc/cart.ts(98,11): error TS2339: Property 'disabled' does not exist on type 'HTMLElement'.\nsrc/cart.ts(100,16): error TS2339: Property 'disabled' does not exist on type 'HTMLElement'."}
+{"at":"2027-01-01T15:57:30.985Z","ms":969,"cmd":"check","ok":true,"out":"ok"}
+{"at":"2027-01-01T15:57:58.348Z","ms":24584,"cmd":"test","ok":false,"build":true,"passed":16,"total":22}
+{"at":"2027-01-01T15:58:05.692Z","ms":1494,"cmd":"check","ok":true,"out":"ok"}
+{"at":"2027-01-01T15:58:31.913Z","ms":25897,"cmd":"test","ok":true,"build":true,"passed":22,"total":22}
+{"at":"2027-01-01T15:58:43.815Z","ms":1441,"cmd":"check","ok":true,"out":"ok"}
+{"at":"2027-01-01T15:59:10.494Z","ms":26345,"cmd":"test","ok":true,"build":true,"passed":22,"total":22}

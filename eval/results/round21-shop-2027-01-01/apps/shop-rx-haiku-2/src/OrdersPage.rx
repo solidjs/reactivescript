@@ -1,0 +1,75 @@
+import pure { fetchOrders, fetchOrder } from "./api"
+import { cancelOrder } from "./api"
+import { Order, Line } from "./api"
+import { cartAns, placing, reorderOrder, reorderError, clearReorderError, usd } from "./cart.rx"
+
+fn statusOf(os: Order[], id: number | null): string => os.reduce((s, o) => o.id === id ? o.status : s, "")
+
+export component OrdersPage() {
+  source selected: number | null := null
+  source cancelError: string := ""
+  orders key id = await fetchOrders()
+  detail = selected == null ? null : await fetchOrder(selected)
+  detailLines: Line[] = detail == null ? [] : detail.lines
+
+  action cancelNow(id: number, i: number) {
+    guess orders[i].status := "cancelled"
+    cancelError := ""
+    guess cancelError := ""
+    affects orders
+    try {
+      await cancelOrder(id)
+    } catch (e) {
+      cancelError := `cancel error: ${e.message}`
+    }
+    refresh orders
+  }
+
+  <section data-testid="orders">
+    {loading fallback { <p>loading orders</p> } {
+      {errored fallback(e) {
+        <p>orders error: {e.message}</p>
+      } {
+        <div>
+          <ul>{for o in orders {
+            <li data-testid="order" onClick={() => { selected := o.id; cancelError := ""; clearReorderError() }}>#{o.id} · {o.items} items · {usd(o.total)} · {o.status}</li>
+          }}</ul>
+          <section data-testid="order-detail">
+            {if selected == null {
+              <p>select an order</p>
+            } else {
+              <div>
+                {loading on(selected) fallback { <p>loading order</p> } {
+                  {errored fallback(e) {
+                    <p>order error: {e.message}</p>
+                  } {
+                    <div>
+                      <p>order #{selected} · {statusOf(orders, selected)}</p>
+                      {if cancelError != "" {
+                        <p data-testid="cancel-error">{cancelError}</p>
+                      }}
+                      {if statusOf(orders, selected) == "placed" {
+                        <button data-testid="cancel" disabled={placing} onClick={() => { cancelNow(selected, orders.findIndex(o => o.id === selected)) }}>cancel</button>
+                      }}
+                      <ul>{for l in detailLines {
+                        <li data-testid="order-line">{l.name} × {l.qty}</li>
+                      }}</ul>
+                      {if reorderError != "" {
+                        <p data-testid="reorder-error">{reorderError}</p>
+                      }}
+                      {errored fallback(e) {
+                        <button data-testid="reorder" disabled={true}>reorder</button>
+                      } {
+                        <button data-testid="reorder" disabled={cartAns == null || placing} onClick={() => { reorderOrder(selected, [...detailLines]) }}>reorder</button>
+                      }}
+                    </div>
+                  }}
+                }}
+              </div>
+            }}
+          </section>
+        </div>
+      }}
+    }}
+  </section>
+}

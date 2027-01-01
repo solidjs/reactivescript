@@ -1,0 +1,166 @@
+// Corner shop. app.ts holds the cart, the products and the orders, and yields what the screens show
+// (`snapshot`). This file draws it and sends each press to app.ts.
+
+type Row = {
+  rid: string,
+  label: string,
+  num: number,
+  ok: bool,
+}
+
+type Screen = {
+  screenName: string,
+  cartCount: string,
+  changeError: string,
+  aisle: string,
+  productsState: string,
+  productsError: string,
+  products: Row[],
+  cartState: string,
+  cartError: string,
+  lines: Row[],
+  canChange: bool,
+  canPlace: bool,
+  canApply: bool,
+  canRemovePromo: bool,
+  promoText: string,
+  promoLine: string,
+  promoError: string,
+  showDiscount: bool,
+  subtotal: string,
+  discount: string,
+  delivery: string,
+  total: string,
+  orderStatus: string,
+  orderError: string,
+  ordersState: string,
+  ordersError: string,
+  orders: Row[],
+  detailText: string,
+  detailState: string,
+  detailError: string,
+  detailLines: Row[],
+  canCancel: bool,
+  cancelError: string,
+  canReorder: bool,
+  reorderError: string,
+}
+
+component App:
+  mutation act as shape bool queue
+  resource s = snapshot() as shape Screen
+
+  action onGo(name: string):
+    send act = openPage(name)
+  action onAisle(name: string):
+    send act = chooseAisle(name)
+  action onBump(sku: string, delta: number):
+    send act = changeQty(sku, delta)
+  action onDrop(sku: string):
+    send act = removeLine(sku)
+  action onTyped(typed: string):
+    send act = setPromoText(typed)
+  action onApply:
+    send act = applyPromoCode()
+  action onDropPromo:
+    send act = removePromoCode()
+  action onOrder:
+    send act = placeOrderNow()
+  action onRetryProducts:
+    send act = retryProducts()
+  action onRetryCart:
+    send act = retryCart()
+  action onPick(id: number):
+    send act = selectOrder(id)
+  action onCancel:
+    send act = cancelSelected()
+  action onReorder:
+    send act = reorderSelected()
+
+  view:
+    column(gap=12, padding=16):
+      row(gap=8, align-items="center"):
+        button "Shop" press=onGo("shop") testId="tab-shop"
+        button "Cart" press=onGo("cart") testId="tab-cart"
+        button "Orders" press=onGo("orders") testId="tab-orders"
+        text s.cartCount testId="cart-count"
+      if s.changeError != "":
+        text s.changeError role="alert" testId="change-error"
+
+      if s.screenName == "shop":
+        column(gap=8):
+          row(gap=8):
+            button "Fruit" press=onAisle("fruit") testId="aisle-fruit"
+            button "Bakery" press=onAisle("bakery") testId="aisle-bakery"
+            button "Dairy" press=onAisle("dairy") testId="aisle-dairy"
+          column(gap=6, testId="products"):
+            if s.productsState == "loading":
+              text "loading"
+            if s.productsState == "error":
+              text s.productsError
+              button "retry" press=onRetryProducts testId="retry"
+            for r in s.products key=r.rid:
+              row(gap=8):
+                text r.label testId="product"
+                button "add" press=onBump(r.rid, 1) disabled=!r.ok testId="add"
+
+      if s.screenName == "cart":
+        column(gap=8):
+          if s.cartState == "loading":
+            text "loading cart"
+          if s.cartState == "error":
+            text s.cartError
+            button "retry" press=onRetryCart testId="retry-cart"
+          if s.cartState == "ok":
+            column(gap=4):
+              for r in s.lines key=r.rid:
+                row(gap=8):
+                  text r.label testId="line"
+                  button "−" press=onBump(r.rid, -1) disabled=!r.ok testId="minus"
+                  button "+" press=onBump(r.rid, 1) disabled=!r.ok testId="plus"
+                  button "remove" press=onDrop(r.rid) disabled=!r.ok testId="remove"
+              if s.lines.length == 0:
+                text "your cart is empty" testId="empty"
+            column(gap=2):
+              text s.subtotal testId="subtotal"
+              if s.showDiscount:
+                text s.discount testId="discount"
+              text s.delivery testId="delivery"
+              text s.total testId="total"
+            row(gap=8):
+              input value=s.promoText input=onTyped aria-label="Promo code" testId="promo-input"
+              button "apply" press=onApply disabled=!s.canApply testId="apply"
+            row(gap=8):
+              text s.promoLine testId="promo"
+              if s.canRemovePromo:
+                button "remove promo" press=onDropPromo disabled=!s.canRemovePromo testId="remove-promo"
+            if s.promoError != "":
+              text s.promoError role="alert" testId="promo-error"
+            button "place order" press=onOrder disabled=!s.canPlace testId="place-order"
+            text s.orderStatus role="status" testId="order-status"
+            if s.orderError != "":
+              text s.orderError role="alert" testId="order-error"
+
+      if s.screenName == "orders":
+        column(gap=8, testId="orders"):
+          if s.ordersState == "loading":
+            text "loading orders"
+          if s.ordersState == "error":
+            text s.ordersError
+          for r in s.orders key=r.rid:
+            button r.label press=onPick(r.num) testId="order"
+          column(gap=4, testId="order-detail"):
+            text s.detailText
+            if s.detailState == "error":
+              text s.detailError
+            if s.detailState == "ok":
+              for r in s.detailLines key=r.rid:
+                text r.label testId="order-line"
+              if s.canCancel:
+                button "cancel" press=onCancel testId="cancel"
+              if s.cancelError != "":
+                text s.cancelError role="alert"
+              if s.canReorder:
+                button "reorder" press=onReorder testId="reorder"
+              if s.reorderError != "":
+                text s.reorderError role="alert"

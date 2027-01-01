@@ -1,0 +1,332 @@
+import pure { fetchProducts, fetchCart, fetchOrders, fetchOrder } from "./api"
+import { Cart, Line, Order, Product, setQuantity, applyPromo, removePromo, placeOrder, reorder, cancelOrder } from "./api"
+
+// ---- money and cart helpers -------------------------------------------------
+
+fn usd(c: number): string => "$" + (c / 100).toFixed(2)
+fn qtyIn(c: Cart, sku: string): number => c.lines.filter(l => l.sku === sku).reduce((n, l) => n + l.qty, 0)
+fn withQty(c: Cart, sku: string, name: string, price: number, qty: number): Cart =>
+  qty <= 0 ? ({ ...c, lines: c.lines.filter(l => l.sku !== sku) })
+  : c.lines.some(l => l.sku === sku) ? ({ ...c, lines: c.lines.map(l => l.sku === sku ? { ...l, qty } : l) })
+  : ({ ...c, lines: [...c.lines, { sku, name, price, qty }] })
+fn addLines(c: Cart, add: Line[]): Cart =>
+  add.reduce((acc, l) => withQty(acc, l.sku, l.name, l.price, qtyIn(acc, l.sku) + l.qty), c)
+fn rowText(p: Product, q: number): string =>
+  p.name + " · " + usd(p.price) + " · " + p.stock + " left" + (q > 0 ? " · in cart: " + q : "")
+fn lineText(l: Line): string => l.name + " × " + l.qty + " · " + usd(l.price * l.qty)
+fn orderLabel(o: Order): string =>
+  "#" + o.id + " · " + o.items + " items · " + usd(o.total) + " · " + o.status
+fn statusOf(os: Order[], id: number | null): string =>
+  os.filter(o => o.id === id).reduce((s, o) => o.status, "")
+
+// ---- app-wide state: the cart and the cart page's own state -------------------
+
+export source cartAns: Cart := { lines: [], promo: null, subtotal: 0, discount: 0, delivery: 0, total: 0 }
+source cartLoaded := false
+source cartError := ""
+source changeError := ""
+source promoCode := ""
+source promoApplying := ""
+source promoError := ""
+source orderStatus := ""
+source orderError := ""
+source placing := false
+
+cartBusy = pending? cartAns
+cartIdle = cartLoaded && !placing
+cartCanOrder = cartIdle && cartAns.lines.length > 0 && !cartBusy
+cartLabel = cartLoaded ? "cart (" + cartAns.lines.reduce((n, l) => n + l.qty, 0) + ")" : "cart"
+
+export action loadCart() {
+  guess cartLoaded := false
+  guess cartError := ""
+  cartError := ""
+  try {
+    let c = await fetchCart()
+    cartAns := c
+    cartLoaded := true
+  } catch (e) {
+    cartError := "cart error: " + e.message
+  }
+}
+
+action refreshCart() {
+  try {
+    let c = await fetchCart()
+    cartAns := c
+  } catch (e) {
+    cartLoaded := false
+    cartError := "cart error: " + e.message
+  }
+}
+
+action setQty(sku: string, qty: number, name: string, price: number) {
+  affects cartAns
+  guess cartAns := c => withQty(c, sku, name, price, qty)
+  try {
+    let c = await setQuantity(sku, qty)
+    cartAns := c
+    onFlush(() => { changeError := "" })
+  } catch (e) {
+    let m = "change error: " + e.message
+    onFlush(() => { changeError := m })
+  }
+}
+
+action applyCode(code: string) {
+  guess promoApplying := code
+  guess promoError := ""
+  promoError := ""
+  affects cartAns
+  try {
+    let c = await applyPromo(code)
+    cartAns := c
+    promoCode := v => v === code ? "" : v
+  } catch (e) {
+    promoError := "promo error: " + e.message
+  }
+}
+
+action dropPromo() {
+  guess promoError := ""
+  promoError := ""
+  affects cartAns
+  guess cartAns := c => ({ ...c, promo: null })
+  try {
+    let c = await removePromo()
+    cartAns := c
+  } catch (e) {
+    promoError := "promo error: " + e.message
+  }
+}
+
+action placeNow() {
+  guess placing := true
+  guess orderStatus := "placing order…"
+  guess orderError := ""
+  orderError := ""
+  affects cartAns
+  try {
+    let r = await placeOrder()
+    orderStatus := "order #" + r.id + " placed · " + usd(r.total)
+    await refreshCart()
+  } catch (e) {
+    orderStatus := ""
+    orderError := "order error: " + e.message
+  }
+}
+
+// ---- the app ------------------------------------------------------------------
+
+export default component App() {
+  source tab := "shop"
+  effect () { loadCart() }
+
+  <main>
+    <nav>
+      <button data-testid="tab-shop" onClick={() => { tab := "shop" }}>shop</button>{" "}
+      <button data-testid="tab-cart" onClick={() => { tab := "cart" }}>cart</button>{" "}
+      <button data-testid="tab-orders" onClick={() => { tab := "orders" }}>orders</button>{" "}
+      <span data-testid="cart-count">{cartLabel}</span>
+    </nav>
+    {if changeError != "" {
+      <p data-testid="change-error">{changeError}</p>
+    }}
+    {if tab == "shop" {
+      <ShopPage />
+    } else if tab == "cart" {
+      <CartPage />
+    } else {
+      <OrdersPage />
+    }}
+  </main>
+}
+
+// ---- the shop page -------------------------------------------------------------
+
+component ShopPage() {
+  source aisle := "fruit"
+  source retries := 0
+  source products = await fetchProducts(aisle)
+  panel = aisle + ":" + retries
+
+  <section>
+    <div>
+      <button data-testid="aisle-fruit" onClick={() => { aisle := "fruit" }}>fruit</button>{" "}
+      <button data-testid="aisle-bakery" onClick={() => { aisle := "bakery" }}>bakery</button>{" "}
+      <button data-testid="aisle-dairy" onClick={() => { aisle := "dairy" }}>dairy</button>
+    </div>
+    {loading on(panel) fallback { <p data-testid="products">loading</p> } {
+      errored fallback(e) {
+        <p data-testid="products">error: {e.message}{" "}
+          <button data-testid="retry" onClick={() => { retries := n => n + 1; refresh products }}>retry</button>
+        </p>
+      } {
+        <ul data-testid="products">
+          {for p in products {
+            q = qtyIn(cartAns, p.sku)
+            <li>
+              <span data-testid="product">{rowText(p, q)}</span>{" "}
+              <button data-testid="add" disabled={!cartIdle || q >= p.stock}
+                onClick={() => { setQty(p.sku, q + 1, p.name, p.price) }}>add</button>
+            </li>
+          }}
+        </ul>
+      }
+    }}
+  </section>
+}
+
+// ---- the cart page -------------------------------------------------------------
+
+component CartPage() {
+  promoText = promoApplying != "" ? "applying " + promoApplying + "…"
+    : cartAns.promo != null ? "promo " + cartAns.promo : "no promo"
+
+  <section>
+    {if !cartLoaded {
+      {if cartError != "" {
+        <div>
+          <p data-testid="cart-error">{cartError}</p>
+          <button data-testid="retry-cart" onClick={() => { loadCart() }}>retry</button>
+        </div>
+      } else {
+        <p data-testid="cart-state">loading cart</p>
+      }}
+    } else {
+      <div>
+        {if cartAns.lines.length == 0 {
+          <p data-testid="empty">your cart is empty</p>
+        } else {
+          <ul>
+            {for l in cartAns.lines {
+              <li>
+                <span data-testid="line">{lineText(l)}</span>{" "}
+                <button data-testid="minus" disabled={!cartIdle}
+                  onClick={() => { setQty(l.sku, l.qty - 1, l.name, l.price) }}>minus</button>{" "}
+                <button data-testid="plus" disabled={!cartIdle}
+                  onClick={() => { setQty(l.sku, l.qty + 1, l.name, l.price) }}>plus</button>{" "}
+                <button data-testid="remove" disabled={!cartIdle}
+                  onClick={() => { setQty(l.sku, 0, l.name, l.price) }}>remove</button>
+              </li>
+            }}
+          </ul>
+        }}
+
+        <p data-testid="subtotal">{cartBusy ? "subtotal updating…" : "subtotal " + usd(cartAns.subtotal)}</p>
+        {if cartAns.promo != null {
+          <p data-testid="discount">{cartBusy ? "discount updating…" : "discount -" + usd(cartAns.discount)}</p>
+        }}
+        <p data-testid="delivery">{cartBusy ? "delivery updating…" : "delivery " + usd(cartAns.delivery)}</p>
+        <p data-testid="total">{cartBusy ? "total updating…" : "total " + usd(cartAns.total)}</p>
+
+        <p data-testid="promo">{promoText}</p>
+        {if cartAns.promo != null && promoApplying == "" {
+          <button data-testid="remove-promo" disabled={!cartIdle}
+            onClick={() => { dropPromo() }}>remove promo</button>
+        }}
+        <input data-testid="promo-input" value={promoCode}
+          onInput={(e) => { promoCode := e.target.value }} />{" "}
+        <button data-testid="apply" disabled={!cartIdle}
+          onClick={() => { if (promoCode != "") { applyCode(promoCode) } }}>apply</button>
+        {if promoError != "" {
+          <p data-testid="promo-error">{promoError}</p>
+        }}
+
+        <div>
+          <button data-testid="place-order" disabled={!cartCanOrder}
+            onClick={() => { placeNow() }}>place order</button>
+          <p data-testid="order-status">{orderStatus}</p>
+          {if orderError != "" {
+            <p data-testid="order-error">{orderError}</p>
+          }}
+        </div>
+      </div>
+    }}
+  </section>
+}
+
+// ---- the orders page -----------------------------------------------------------
+
+component OrdersPage() {
+  source orders = await fetchOrders()
+  source selected: number | null := null
+  source opErrId: number := 0
+  source opErr := ""
+  detail = selected == null ? { id: 0, lines: [] } : await fetchOrder(selected)
+
+  action cancelPicked(id: number) {
+    guess orders := os => os.map(o => o.id === id ? { ...o, status: "cancelled" } : o)
+    guess opErr := ""
+    opErr := ""
+    try {
+      await cancelOrder(id)
+    } catch (e) {
+      opErrId := id
+      opErr := "cancel error: " + e.message
+    }
+    refresh orders
+  }
+
+  action reorderPicked(id: number, lines: Line[]) {
+    guess cartAns := c => addLines(c, lines)
+    guess opErr := ""
+    opErr := ""
+    affects cartAns
+    try {
+      let c = await reorder(id)
+      cartAns := c
+    } catch (e) {
+      opErrId := id
+      opErr := "reorder error: " + e.message
+    }
+  }
+
+  <section>
+    {loading fallback { <p data-testid="orders">loading orders</p> } {
+      errored fallback(e) {
+        <p data-testid="orders">orders error: {e.message}</p>
+      } {
+        <div>
+          <ul>
+            {for o in orders {
+              <li>
+                <button data-testid="order" onClick={() => { selected := o.id; opErr := "" }}>{orderLabel(o)}</button>
+              </li>
+            }}
+          </ul>
+          <div data-testid="order-detail">
+            {if selected == null {
+              <p>select an order</p>
+            } else {
+              <div>
+                <p>order #{selected} · {statusOf(orders, selected)}</p>
+                {loading on(selected) fallback { <p>loading order</p> } {
+                  errored fallback(e) {
+                    <p>order error: {e.message}</p>
+                  } {
+                    <div>
+                      <ul>
+                        {for l in detail.lines {
+                          <li data-testid="order-line">{l.name} × {l.qty}</li>
+                        }}
+                      </ul>
+                      {if statusOf(orders, selected) == "placed" {
+                        <button data-testid="cancel" onClick={() => { cancelPicked(selected) }}>cancel</button>
+                      }}{" "}
+                      <button data-testid="reorder" disabled={!cartIdle}
+                        onClick={() => { reorderPicked(selected, [...detail.lines]) }}>reorder</button>
+                    </div>
+                  }
+                }}
+                {if opErr != "" && opErrId == selected {
+                  <p>{opErr}</p>
+                }}
+              </div>
+            }}
+          </div>
+        </div>
+      }
+    }}
+  </section>
+}

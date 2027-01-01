@@ -1,0 +1,63 @@
+import pure { fetchOrders, fetchOrder } from "./api"
+import { cancelOrder, Order, OrderDetail } from "./api"
+import { reorderNow, clearReorderFail, reorderFail, locked } from "./cart.rx"
+import { usd } from "./money.rx"
+
+fn noDetail(): OrderDetail => ({ id: 0, lines: [] })
+fn statusOf(os: Order[], id: number): string => os.filter(o => o.id == id).map(o => o.status).join("")
+
+export component Orders() {
+  source sel := 0
+  source cancelErr := ""
+  source orders = await fetchOrders()
+  detail = sel == 0 ? noDetail() : await fetchOrder(sel)
+
+  action cancelNow(id: number) {
+    guess orders := os => os.map(o => o.id == id ? { ...o, status: "cancelled" } : o)
+    try {
+      await cancelOrder(id)
+      cancelErr := ""
+    } catch (e) {
+      cancelErr := e.message
+    }
+    refresh orders
+  }
+
+  <section data-testid="orders">
+    {loading fallback { <p>loading orders</p> } {
+      {errored fallback(e) { <p>orders error: {e.message}</p> } {
+        <ul>
+          {for o in orders {
+            <li><span data-testid="order" onClick={() => { sel := o.id; cancelErr := ""; clearReorderFail() }}>#{o.id} · {o.items} items · {usd(o.total)} · {o.status}</span></li>
+          }}
+        </ul>
+      }}
+    }}
+  </section>
+  <section data-testid="order-detail">
+    {if sel == 0 {
+      <p>select an order</p>
+    } else {
+      {loading on(sel) fallback { <p>loading order</p> } {
+        {errored fallback(e) { <p>order error: {e.message}</p> } {
+          <div>
+            <p>order #{sel} · {statusOf(orders, sel)}</p>
+            <ul>
+              {for l in detail.lines {
+                <li><span data-testid="order-line">{l.name} × {l.qty}</span></li>
+              }}
+            </ul>
+            {if statusOf(orders, sel) == "placed" {
+              <button data-testid="cancel" onClick={() => { cancelNow(sel) }}>cancel</button>
+            }}
+            {errored fallback { <button data-testid="reorder" disabled={true}>reorder</button> } {
+              <button data-testid="reorder" disabled={locked} onClick={() => { reorderNow(sel, detail.lines) }}>reorder</button>
+            }}
+            {if cancelErr != "" { <p data-testid="cancel-error">cancel error: {cancelErr}</p> }}
+            {if reorderFail.id == sel && reorderFail.msg != "" { <p data-testid="reorder-error">reorder error: {reorderFail.msg}</p> }}
+          </div>
+        }}
+      }}
+    }}
+  </section>
+}

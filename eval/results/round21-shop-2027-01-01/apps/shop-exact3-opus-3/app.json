@@ -1,0 +1,10 @@
+{
+  "name": "shop-exact3-opus-3",
+  "app": {
+    "id": "com.example.shopexact3opus3",
+    "name": "shop-exact3-opus-3"
+  },
+  "modules": [
+    "app-sources"
+  ]
+}

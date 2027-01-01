@@ -1,0 +1,62 @@
+import { Line } from "./api"
+import {
+  cart, server, cartError, cartLoading, updating, locked, placing, placed, orderError, promoError, promoInput,
+  loadCart, typePromo, changeQuantity, applyCode, dropPromo, order
+} from "./cart.rx"
+import { usd } from "./money.rx"
+
+component LineRow(props: { line: Line }) {
+  l = props.line
+  <li>
+    <span data-testid="line">{`${l.name} × ${l.qty} · ${usd(l.price * l.qty)}`}</span>{" "}
+    <button data-testid="minus" aria-label={`one less ${l.name}`} disabled={locked} onClick={() => { changeQuantity(l, l.qty - 1) }}>−</button>
+    <button data-testid="plus" aria-label={`one more ${l.name}`} disabled={locked} onClick={() => { changeQuantity(l, l.qty + 1) }}>+</button>
+    <button data-testid="remove" aria-label={`remove ${l.name}`} disabled={locked} onClick={() => { changeQuantity(l, 0) }}>remove</button>
+  </li>
+}
+
+component Amount(props: { name: string; sign?: string; cents: number }) {
+  <p data-testid={props.name}>{`${props.name} ${updating ? "updating…" : `${props.sign ?? ""}${usd(props.cents)}`}`}</p>
+}
+
+component Promo() {
+  applying = cart == null ? null : cart.applying
+  promo = cart == null ? null : cart.promo
+  code = promoInput.trim()
+  <div>
+    <p>
+      <span data-testid="promo">{applying != null ? `applying ${applying}…` : promo != null ? `promo ${promo}` : "no promo"}</span>{" "}
+      {if applying == null && promo != null {
+        <button data-testid="remove-promo" disabled={locked} onClick={() => { dropPromo() }}>remove promo</button>
+      }}
+    </p>
+    <input data-testid="promo-input" aria-label="promo code" value={promoInput} onInput={(e) => { typePromo(e.target.value) }} />
+    <button data-testid="apply" disabled={locked || code === "" || code === applying} onClick={() => { applyCode(code) }}>apply</button>
+    {if promoError !== "" { <p data-testid="promo-error" role="alert">promo error: {promoError}</p> }}
+  </div>
+}
+
+export component CartPage() {
+  lines key sku = cart == null ? [] : cart.lines
+  <section>
+    {if cartLoading {
+      <p>loading cart</p>
+    } else if cart == null {
+      <p role="alert">cart error: {cartError}</p>
+      <button data-testid="retry-cart" onClick={() => { loadCart() }}>retry</button>
+    } else {
+      {if lines.length === 0 { <p data-testid="empty">your cart is empty</p> }}
+      <ul>
+        {for l in lines { <LineRow line={l} /> }}
+      </ul>
+      <Amount name="subtotal" cents={server?.subtotal ?? 0} />
+      {if cart?.promo != null { <Amount name="discount" sign="-" cents={server?.discount ?? 0} /> }}
+      <Amount name="delivery" cents={server?.delivery ?? 0} />
+      <Amount name="total" cents={server?.total ?? 0} />
+      <Promo />
+      <button data-testid="place-order" disabled={locked || updating || lines.length === 0} onClick={() => { order() }}>place order</button>
+      <p data-testid="order-status" role="status">{placing ? "placing order…" : placed}</p>
+      {if orderError !== "" { <p data-testid="order-error" role="alert">order error: {orderError}</p> }}
+    }}
+  </section>
+}

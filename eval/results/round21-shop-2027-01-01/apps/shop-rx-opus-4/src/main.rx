@@ -1,0 +1,21 @@
+import { loaded, count, changeError, loadTries, loadCart } from "./cart.rx"
+import { Shop } from "./Shop.rx"
+import { CartPage } from "./CartPage.rx"
+import { Orders } from "./Orders.rx"
+
+export default component App() {
+  source page: "shop" | "cart" | "orders" := "shop"
+
+  effect (loadTries) { loadCart() }        // when the app opens, and on each retry
+
+  <main>
+    <nav>
+      <button data-testid="tab-shop" aria-pressed={page === "shop" ? "true" : "false"} onClick={() => { page := "shop" }}>shop</button>{" "}
+      <button data-testid="tab-cart" aria-pressed={page === "cart" ? "true" : "false"} onClick={() => { page := "cart" }}>cart</button>{" "}
+      <button data-testid="tab-orders" aria-pressed={page === "orders" ? "true" : "false"} onClick={() => { page := "orders" }}>orders</button>{" "}
+      <span data-testid="cart-count">{loaded ? `cart (${count})` : "cart"}</span>
+    </nav>
+    {if changeError !== "" { <p data-testid="change-error" role="alert">change error: {changeError}</p> }}
+    {if page === "shop" { <Shop /> } else if page === "cart" { <CartPage /> } else { <Orders /> }}
+  </main>
+}

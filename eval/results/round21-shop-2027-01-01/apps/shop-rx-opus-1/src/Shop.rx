@@ -1,0 +1,45 @@
+import pure { fetchProducts } from "./api"
+import { Product } from "./api"
+import { lines, locked, quantityOf, changeQuantity, usd } from "./cart.rx"
+
+// `attempt` makes a retry a new question, so the list shows `loading` again
+fn productsOf(aisle: string, attempt: number) => fetchProducts(aisle)
+
+export component Shop() {
+  source aisle := "fruit"
+  source attempt := 0
+  products key sku = await productsOf(aisle, attempt)
+
+  <main>
+    <nav aria-label="Aisles">
+      {for name in ["fruit", "bakery", "dairy"] {
+        <button data-testid={`aisle-${name}`} aria-pressed={aisle === name ? "true" : "false"} onClick={() => { aisle := name }}>{name}</button>
+      }}
+    </nav>
+    <section data-testid="products">
+      {loading on([aisle, attempt]) fallback { <p>loading</p> } {
+        {errored fallback(e) {
+          <p role="alert">error: {e.message}</p>
+          <button data-testid="retry" onClick={() => { attempt := n => n + 1 }}>retry</button>
+        } {
+          <ul>
+            {for p in products { <ProductRow product={p} /> }}
+          </ul>
+        }}
+      }}
+    </section>
+  </main>
+}
+
+component ProductRow(props: { product: Product }) {
+  held = quantityOf(lines, props.product.sku)
+  <li>
+    <span data-testid="product">{`${props.product.name} · ${usd(props.product.price)} · ${props.product.stock} left${held > 0 ? ` · in cart: ${held}` : ""}`}</span>{" "}
+    <button
+      data-testid="add"
+      aria-label={`add ${props.product.name}`}
+      disabled={locked || held >= props.product.stock}
+      onClick={() => { changeQuantity(props.product.sku, props.product.name, props.product.price, held + 1) }}
+    >add</button>
+  </li>
+}

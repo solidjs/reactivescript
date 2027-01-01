@@ -1,0 +1,166 @@
+// The cart belongs to the whole app: what the server last answered, with the changes it hasn't answered yet on top.
+//
+// The brief lets one change be declined, and its error show, while others are still out. So each change is kept by id
+// in `changes` and leaves with its own answer, rather than as guesses on one cart, which would all end together.
+import pure { fetchCart } from "./api"
+import { setQuantity, applyPromo, removePromo, placeOrder, reorder } from "./api"
+import { Cart, Line } from "./api"
+
+type OnDeclined = (message: string) => void
+type Change = { id: number; kind: "quantity"; line: Line } | { id: number; kind: "reorder"; lines: Line[] } | { id: number; kind: "promo"; code: string | null }
+
+export fn usd(cents: number): string => `$${(cents / 100).toFixed(2)}`
+
+fn withQuantity(lines: Line[], line: Line): Line[] =>
+  line.qty <= 0 ? lines.filter(l => l.sku !== line.sku)
+  : lines.some(l => l.sku === line.sku) ? lines.map(l => l.sku === line.sku ? { ...l, qty: line.qty } : l)
+  : [...lines, line]
+
+fn withAdded(lines: Line[], line: Line): Line[] =>
+  withQuantity(lines, { ...line, qty: line.qty + (lines.find(l => l.sku === line.sku)?.qty ?? 0) })
+
+fn withChange(lines: Line[], c: Change): Line[] =>
+  c.kind === "quantity" ? withQuantity(lines, c.line)
+  : c.kind === "reorder" ? c.lines.reduce((ls, l) => withAdded(ls, l), lines)
+  : lines
+
+fn emptyCart(): Cart => ({ lines: [], promo: null, subtotal: 0, discount: 0, delivery: 0, total: 0 })
+
+// The server's last answer, null until the first. The cart is loaded by an action (`loadCart`), not a question, so that
+// a page opened while it is still out shows at once instead of waiting for it. `stale`: its amounts aren't the server's (an order just emptied it).
+source answered: { cart: Cart | null; stale: boolean } := { cart: null, stale: false }
+source changes: Change[] := []
+source seq: number := 0
+
+truth: Cart | null = answered.cart
+
+export cartReady = truth != null
+export lines: Line[] key sku = truth == null ? [] : changes.reduce((ls, c) => withChange(ls, c), truth.lines.map(l => ({ ...l })))
+export units = lines.reduce((n, l) => n + l.qty, 0)
+export updating = changes.length > 0 || answered.stale
+export amounts = truth == null ? { subtotal: 0, discount: 0, delivery: 0, total: 0 }
+  : { subtotal: truth.subtotal, discount: truth.discount, delivery: truth.delivery, total: truth.total }
+
+promoChange = changes.findLast(c => c.kind === "promo") ?? null
+export applying: string | null = promoChange != null && promoChange.kind === "promo" ? promoChange.code : null
+// the promo on the cart as shown; one being applied isn't on it yet
+export promo: string | null = truth == null || changes.some(c => c.kind === "promo" && c.code == null) ? null : truth.promo
+
+export source cartError: string := ""
+export source changeError: string := ""
+export source promoError: string := ""
+export source orderError: string := ""
+export source orderPlaced: string := ""
+export source placing: boolean := false
+export source totalsError: string := ""
+export source promoText: string := ""
+export action typePromo(text: string) { promoText := text }
+
+export canChange = cartReady && !placing
+export canPlace = canChange && lines.length > 0 && !updating
+
+// Asked when the app opens, and again by `retry-cart`.
+export action loadCart() {
+  onFlush(() => { cartError := "" })
+  try {
+    let answer = await fetchCart()
+    answered := { cart: answer, stale: false }
+  } catch (e) {
+    cartError := e.message
+  }
+}
+
+// Each action shows its change in an instant of its own (`onFlush`), so that it lands now and waits for no other.
+
+export action changeQuantity(sku: string, name: string, price: number, qty: number) {
+  let id = latest seq + 1
+  onFlush(() => {
+    seq := id
+    changeError := ""
+    changes := cs => [...cs, { id, kind: "quantity", line: { sku, name, price, qty } }]
+  })
+  try {
+    let answer = await setQuantity(sku, qty)
+    answered := { cart: answer, stale: false }
+  } catch (e) {
+    changeError := e.message
+  }
+  changes := cs => cs.filter(c => c.id !== id)
+}
+
+export action apply(code: string) {
+  let id = latest seq + 1
+  onFlush(() => {
+    seq := id
+    promoError := ""
+    changes := cs => [...cs, { id, kind: "promo", code }]
+  })
+  try {
+    let answer = await applyPromo(code)
+    answered := { cart: answer, stale: false }
+    promoText := t => t.trim() === code ? "" : t
+  } catch (e) {
+    promoError := e.message
+  }
+  changes := cs => cs.filter(c => c.id !== id)
+}
+
+export action dropPromo() {
+  let id = latest seq + 1
+  onFlush(() => {
+    seq := id
+    promoError := ""
+    changes := cs => [...cs, { id, kind: "promo", code: null }]
+  })
+  try {
+    let answer = await removePromo()
+    answered := { cart: answer, stale: false }
+  } catch (e) {
+    promoError := e.message
+  }
+  changes := cs => cs.filter(c => c.id !== id)
+}
+
+// `onDeclined` belongs to the page that asked: the error shows there, the cart's change is the app's.
+export action orderAgain(order: number, added: Line[], onDeclined: OnDeclined) {
+  let id = latest seq + 1
+  onFlush(() => {
+    seq := id
+    changes := cs => [...cs, { id, kind: "reorder", lines: added }]
+  })
+  try {
+    let answer = await reorder(order)
+    answered := { cart: answer, stale: false }
+  } catch (e) {
+    onDeclined(e.message)
+  }
+  changes := cs => cs.filter(c => c.id !== id)
+}
+
+export action place() {
+  onFlush(() => {
+    placing := true
+    orderError := ""
+    orderPlaced := ""
+  })
+  try {
+    let order = await placeOrder()
+    orderPlaced := `order #${order.id} placed · ${usd(order.total)}`
+    answered := { cart: emptyCart(), stale: true }
+    onFlush(() => { askTotals() })
+  } catch (e) {
+    orderError := e.message
+  }
+  placing := false
+}
+
+// The emptied cart's amounts are the server's to say. An answer to a later change says them too, and is newer.
+export action askTotals() {
+  onFlush(() => { totalsError := "" })
+  try {
+    let answer = await fetchCart()
+    answered := a => a.stale ? { cart: answer, stale: false } : a
+  } catch (e) {
+    totalsError := e.message
+  }
+}

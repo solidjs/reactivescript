@@ -1,0 +1,268 @@
+// A corner shop: three pages behind tabs, over one cart. The cart, its unanswered changes and their errors live
+// in `app.ts`, which sends the whole `Shop` after each change. This file holds what belongs to a page.
+
+type Product = { sku: string, name: string, price: number, stock: number }
+type Line = { sku: string, name: string, price: number, qty: number }
+type Order = { id: number, items: number, total: number, status: string }
+type Shelf = { products: Product[], error: string? }
+type History = { orders: Order[], error: string? }
+type OrderLines = { id: number, lines: Line[], error: string? }
+type Placed = { id: number, total: number }
+type Applied = { accepted: bool, code: string }
+type Shop = {
+  cart: string,
+  cartError: string,
+  lines: Line[],
+  count: number,
+  promo: string?,
+  applying: string?,
+  subtotal: number,
+  discount: number,
+  delivery: number,
+  total: number,
+  updating: bool,
+  placing: bool,
+  placed: Placed?,
+  changeError: string?,
+  promoError: string?,
+  orderError: string?,
+  cancelled: number[],
+  cancelError: string?,
+  reorderError: string?,
+}
+
+fn usd(cents: number) -> string = `$${(cents / 100).toFixed(2)}`
+
+fn amount(shop: Shop, cents: number) -> string = shop.updating ? "updating…" : usd(cents)
+
+// The server's message, or Exact's own when an answer could not be read at all.
+fn why(error: string?, failure: Failure?) -> string = match failure { case some(f) => f.message, case none => error ?? "" }
+
+fn inCart(shop: Shop, sku: string) -> number = shop.cart == "ready" ? shop.lines.find(l => l.sku == sku)?.qty ?? 0 : 0
+
+fn productText(p: Product, qty: number) -> string =
+  `${p.name} · ${usd(p.price)} · ${p.stock} left${qty > 0 ? ` · in cart: ${qty}` : ""}`
+
+fn statusOf(shop: Shop, order: Order) -> string = shop.cancelled.includes(order.id) ? "cancelled" : order.status
+
+style Row:
+  align-items="center"
+  justify-content="space-between"
+  flex-wrap="wrap"
+  gap=8
+  padding="8px 0"
+
+style Group:
+  align-items="center"
+  flex-wrap="wrap"
+  gap=8
+
+style Problem:
+  color="-exact-system-red"
+
+component App:
+  state page = "shop"
+  state aisle = "fruit"
+  state code = ""
+  state selected: number? = none
+
+  resource shop = shop() as shape Shop else empty()
+  resource shelf = loadProducts(aisle) when page == "shop" as shape Shelf else empty()
+  resource history = loadOrders() when page == "orders" as shape History else empty()
+  resource detail = loadOrder(selected ?? 0) when page == "orders" && selected != none as shape OrderLines else empty()
+
+  // `app.ts` keeps what these do and shows it in `shop`.
+  mutation told as shape bool parallel
+  mutation applied as shape Applied parallel then codeAnswered
+  mutation ordered as shape bool parallel then orderAnswered
+
+  derive shelfReady = current(shelf) && shelf.error == none
+  derive shelfFailed = !pending(shelf) && (failed(shelf) || shelf.error != none)
+  derive historyReady = current(history) && history.error == none
+  derive historyFailed = !pending(history) && (failed(history) || history.error != none)
+  derive detailReady = current(detail) && detail.error == none
+  derive detailFailed = !pending(detail) && (failed(detail) || detail.error != none)
+  derive open = shop.cart == "ready" && !shop.placing
+
+  action go(to: string):
+    if to != page:
+      page = to
+      aisle = "fruit"
+      selected = none
+      send told = leaveOrder()
+
+  action pickAisle(to: string):
+    aisle = to
+  action retryProducts:
+    refresh shelf
+  action add(p: Product):
+    send told = addProduct(p)
+
+  action retryCart:
+    send told = retryCart()
+  action step(sku: string, by: number):
+    send told = stepLine(sku, by)
+  action remove(sku: string):
+    send told = removeLine(sku)
+
+  action editCode(text: string):
+    code = text
+  action apply:
+    if open && code.trim() != "":
+      send applied = applyCode(code.trim())
+  action codeAnswered(r: Applied):
+    if r.accepted && code.trim() == r.code:
+      code = ""
+  action removePromo:
+    send told = removeCode()
+
+  action order:
+    send ordered = placeOrder()
+  action orderAnswered(accepted: bool):
+    if accepted && page == "orders":
+      refresh history
+
+  action select(id: number):
+    if selected != some(id):
+      selected = some(id)
+      send told = watchOrder(id)
+    elif detailFailed:
+      refresh detail
+  action cancel(id: number):
+    send told = cancelOrder(id)
+  action again:
+    if detailReady:
+      send told = reorder(detail.id, detail.lines)
+
+  view:
+    main max-width=640 margin="0 auto" padding=16 display="flex" flex-direction="column" gap=16:
+      row style=[Row]:
+        row style=[Group] role="group" aria-label="Pages":
+          Tab(label="Shop", name="shop", current=page, pick=go, id="tab-shop")
+          Tab(label="Cart", name="cart", current=page, pick=go, id="tab-cart")
+          Tab(label="Orders", name="orders", current=page, pick=go, id="tab-orders")
+        text (shop.cart == "ready" ? `cart (${shop.count})` : "cart") testId="cart-count" role="status"
+      match shop.changeError:
+        some(message):
+          text `change error: ${message}` testId="change-error" role="alert" style=[Problem]
+        none:
+
+      if page == "shop":
+        text "Shop" role="heading" aria-level=1 font-size=24 font-weight=700
+        row style=[Group] role="group" aria-label="Aisles":
+          Tab(label="Fruit", name="fruit", current=aisle, pick=pickAisle, id="aisle-fruit")
+          Tab(label="Bakery", name="bakery", current=aisle, pick=pickAisle, id="aisle-bakery")
+          Tab(label="Dairy", name="dairy", current=aisle, pick=pickAisle, id="aisle-dairy")
+        column testId="products":
+          if shelfReady:
+            for p in shelf.products key=p.sku:
+              let qty = inCart(shop, p.sku)
+              row style=[Row]:
+                text productText(p, qty) testId="product"
+                button "Add" press=add(p) disabled=(!open || qty >= p.stock) testId="add" aria-label=`Add ${p.name}`
+          elif shelfFailed:
+            row style=[Group]:
+              text `error: ${why(shelf.error, failure(shelf))}` role="alert" style=[Problem]
+              button "Retry" press=retryProducts testId="retry"
+          else:
+            text "loading" role="status"
+
+      elif page == "cart":
+        text "Cart" role="heading" aria-level=1 font-size=24 font-weight=700
+        if shop.cart == "failed":
+          row style=[Group]:
+            text `cart error: ${shop.cartError}` role="alert" style=[Problem]
+            button "Retry" press=retryCart testId="retry-cart"
+        elif shop.cart != "ready":
+          text "loading cart" role="status"
+        else:
+          column:
+            if shop.lines.length == 0:
+              text "your cart is empty" testId="empty"
+            for l in shop.lines key=l.sku:
+              row style=[Row]:
+                text `${l.name} × ${l.qty} · ${usd(l.price * l.qty)}` testId="line"
+                row style=[Group]:
+                  button "−" press=step(l.sku, -1) disabled=(!open) testId="minus" aria-label=`One less ${l.name}`
+                  button "+" press=step(l.sku, 1) disabled=(!open) testId="plus" aria-label=`One more ${l.name}`
+                  button "Remove" press=remove(l.sku) disabled=(!open) testId="remove" aria-label=`Remove ${l.name}`
+          column gap=4:
+            text `subtotal ${amount(shop, shop.subtotal)}` testId="subtotal"
+            if shop.promo != none:
+              text `discount ${shop.updating ? "updating…" : `-${usd(shop.discount)}`}` testId="discount"
+            text `delivery ${amount(shop, shop.delivery)}` testId="delivery"
+            text `total ${amount(shop, shop.total)}` testId="total" font-weight=700
+          row style=[Group]:
+            match shop.applying:
+              some(asked):
+                text `applying ${asked}…` testId="promo" role="status"
+              none:
+                text (shop.promo != none ? `promo ${shop.promo ?? ""}` : "no promo") testId="promo" role="status"
+                if shop.promo != none:
+                  button "Remove promo" press=removePromo disabled=(!open) testId="remove-promo"
+        // Kept on screen while the cart loads, so a code being typed stays.
+        row style=[Group]:
+          input value=code input=editCode submit=apply placeholder="Promo code" aria-label="Promo code" testId="promo-input"
+          button "Apply" press=apply disabled=(!open) testId="apply"
+        match shop.promoError:
+          some(message):
+            text `promo error: ${message}` testId="promo-error" role="alert" style=[Problem]
+          none:
+        row style=[Group]:
+          button "Place order" press=order disabled=(!open || shop.updating || shop.lines.length == 0) testId="place-order"
+          if shop.placing:
+            text "placing order…" testId="order-status" role="status"
+          else:
+            match shop.placed:
+              some(o):
+                text `order #${o.id} placed · ${usd(o.total)}` testId="order-status" role="status"
+              none:
+        match shop.orderError:
+          some(message):
+            text `order error: ${message}` testId="order-error" role="alert" style=[Problem]
+          none:
+
+      else:
+        text "Orders" role="heading" aria-level=1 font-size=24 font-weight=700
+        column gap=4 align-items="flex-start" testId="orders":
+          if historyReady:
+            for o in history.orders key=o.id:
+              button `#${o.id} · ${o.items} items · ${usd(o.total)} · ${statusOf(shop, o)}` press=select(o.id) aria-pressed=(selected == some(o.id)) testId="order"
+            if history.orders.length == 0:
+              text "no orders yet"
+          elif historyFailed:
+            text `orders error: ${why(history.error, failure(history))}` role="alert" style=[Problem]
+          else:
+            text "loading orders" role="status"
+        column gap=8 testId="order-detail":
+          match history.orders.find(o => some(o.id) == selected):
+            none:
+              text "select an order"
+            some(o):
+              text `order #${o.id}` role="heading" aria-level=2 font-size=18 font-weight=700
+              row style=[Group]:
+                text statusOf(shop, o)
+                if statusOf(shop, o) == "placed":
+                  button "Cancel order" press=cancel(o.id) testId="cancel"
+              if detailReady:
+                column:
+                  for l, i in detail.lines key=i:
+                    text `${l.name} × ${l.qty}` testId="order-line"
+                row:
+                  button "Order again" press=again disabled=(!open) testId="reorder"
+              elif detailFailed:
+                text `order error: ${why(detail.error, failure(detail))}` role="alert" style=[Problem]
+              else:
+                text "loading order" role="status"
+              match shop.cancelError:
+                some(message):
+                  text `cancel error: ${message}` role="alert" style=[Problem]
+                none:
+              match shop.reorderError:
+                some(message):
+                  text `reorder error: ${message}` role="alert" style=[Problem]
+                none:
+
+component Tab(label: string, name: string, current: string, pick: action(string), id: string):
+  view:
+    button label press=pick(name) aria-pressed=(current == name) testId=id font-weight=(current == name ? 700 : 400)

@@ -1,0 +1,61 @@
+import { typePromo, subOf, discOf, delOf, totOf, promoOf, lineCount, cart, unsettled, placing, promoInput, promoError, applying, orderStatus, orderError, setLine, applyCode, removeCode, placeCart, retryCart, money, linesOf } from "./cart.rx"
+import { Line } from "./api"
+
+component LineRow(props: { l: Line }) {
+  <li>
+    <span data-testid="line">{props.l.name + " × " + props.l.qty + " · " + money(props.l.price * props.l.qty)}</span>{" "}
+    <button data-testid="minus" disabled={placing} onClick={() => { setLine(props.l.sku, props.l.name, props.l.price, props.l.qty - 1) }}>minus</button>{" "}
+    <button data-testid="plus" disabled={placing} onClick={() => { setLine(props.l.sku, props.l.name, props.l.price, props.l.qty + 1) }}>plus</button>{" "}
+    <button data-testid="remove" disabled={placing} onClick={() => { setLine(props.l.sku, props.l.name, props.l.price, 0) }}>remove</button>
+  </li>
+}
+
+component CartBody() {
+  {if cart == null {
+    <p>loading cart</p>
+  } else {
+    {if linesOf(cart).length == 0 {
+      <p data-testid="empty">your cart is empty</p>
+    } else {
+      <ul>
+        {for l in linesOf(cart) { <LineRow l={l} /> }}
+      </ul>
+    }}
+    <div>
+      <p data-testid="subtotal">{unsettled ? "updating…" : "subtotal " + money(subOf(cart))}</p>
+      {if promoOf(cart) != null {
+        <p data-testid="discount">{unsettled ? "updating…" : "discount -" + money(discOf(cart))}</p>
+      }}
+      <p data-testid="delivery">{unsettled ? "updating…" : "delivery " + money(delOf(cart))}</p>
+      <p data-testid="total">{unsettled ? "updating…" : "total " + money(totOf(cart))}</p>
+    </div>
+    <div>
+      <p data-testid="promo">{applying !== "" ? "applying " + applying + "…" : promoOf(cart) == null ? "no promo" : "promo " + promoOf(cart)}</p>
+      {if applying === "" && promoOf(cart) != null {
+        <button data-testid="remove-promo" disabled={placing} onClick={() => { removeCode() }}>remove promo</button>
+      }}
+      <input data-testid="promo-input" value={promoInput} onInput={(e) => { typePromo(e.target.value) }} />
+      <button data-testid="apply" disabled={placing || promoInput === ""} onClick={() => { applyCode(promoInput) }}>apply</button>
+      {if promoError !== "" { <p data-testid="promo-error">promo error: {promoError}</p> }}
+    </div>
+    <div>
+      <button data-testid="place-order" disabled={placing || unsettled || lineCount(cart) == 0} onClick={() => { placeCart() }}>place order</button>
+      <p data-testid="order-status">{orderStatus}</p>
+      {if orderError !== "" { <p data-testid="order-error">order error: {orderError}</p> }}
+    </div>
+  }}
+}
+
+export component CartPage() {
+  source tries := 0
+  <section>
+    {loading on(tries) fallback { <p>loading cart</p> } {
+      {errored fallback(e) {
+        <p data-testid="cart-error">cart error: {e.message}</p>
+        <button data-testid="retry-cart" onClick={() => { tries := n => n + 1; retryCart() }}>retry</button>
+      } {
+        <CartBody />
+      }}
+    }}
+  </section>
+}

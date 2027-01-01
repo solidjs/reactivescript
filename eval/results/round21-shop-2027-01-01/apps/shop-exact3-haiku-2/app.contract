@@ -1,0 +1,399 @@
+// Corner shop: three pages behind tabs, one cart for the whole app.
+
+type Line = { sku: string, name: string, price: number, qty: number }
+type Cart = { lines: Line[64], promo: string?, subtotal: number, discount: number, delivery: number, total: number }
+type Product = { sku: string, name: string, price: number, stock: number }
+type Listing = { ok: bool, message: string, items: Product[64] }
+type OrderRow = { id: number, items: number, total: number, status: string }
+type Orders = { ok: bool, message: string, items: OrderRow[64] }
+type Detail = { ok: bool, message: string, lines: Line[64] }
+type CartReply = { op: number, ok: bool, message: string, code: string, cart: Cart, orderId: number, orderTotal: number }
+// A quantity the app has asked for and the server has not answered yet (one per product, the latest ask).
+type Pend = { op: number, sku: string, name: string, price: number, qty: number }
+// A cart call in the air: its op, what it is, and the promo code for an apply.
+type Flight = { op: number, kind: string, code: string }
+
+fn money(c: number) -> string = `$${floor(c / 100)}.${(c % 100 < 10) ? "0" : ""}${c % 100}`
+
+fn units(lines: Line[64]) -> number = lines.slice(0, 64).map(l => range(min(l.qty, 64))).flat().length
+
+fn lineQty(lines: Line[64], sku: string) -> number = lines.find(l => l.sku == sku)?.qty ?? 0
+
+fn pendQty(pend: Pend[64], base: Cart, sku: string) -> number = pend.find(p => p.sku == sku)?.qty ?? lineQty(base.lines, sku)
+
+fn shownLines(base: Cart, pend: Pend[64]) -> Line[64]:
+  let kept = base.lines.filter(l => pendQty(pend, base, l.sku) > 0).map(l => l with { qty: pendQty(pend, base, l.sku) })
+  let added = pend.filter(p => p.qty > 0 && !base.lines.some(l => l.sku == p.sku)).map(p => Line(sku=p.sku, name=p.name, price=p.price, qty=p.qty))
+  kept.concat(added).slice(0, 64)
+
+fn putQty(pend: Pend[64], op: number, sku: string, name: string, price: number, qty: number) -> Pend[64]:
+  let fresh = Pend(op=op, sku=sku, name=name, price=price, qty=qty)
+  pend.some(p => p.sku == sku) ? pend.map(p => p.sku == sku ? fresh : p) : pend.concat([fresh]).slice(0, 64)
+
+fn addLines(pend: Pend[64], base: Cart, items: Line[64], op: number) -> Pend[64]:
+  let mine = pend.map(p => items.some(l => l.sku == p.sku) ? Pend(op=op, sku=p.sku, name=p.name, price=p.price, qty=pendQty(pend, base, p.sku) + lineQty(items, p.sku)) : p)
+  let fresh = items.filter(l => !pend.some(p => p.sku == l.sku)).map(l => Pend(op=op, sku=l.sku, name=l.name, price=l.price, qty=pendQty(pend, base, l.sku) + l.qty))
+  mine.concat(fresh).slice(0, 64)
+
+fn kindOf(fl: Flight[64], op: number) -> string = fl.find(f => f.op == op)?.kind ?? ""
+
+fn appliedCode(fl: Flight?, promo: string?) -> string = match fl {
+  case some(f) => "",
+  case none => promo ?? "",
+}
+
+fn promoLabel(fl: Flight?, promo: string?) -> string = match fl {
+  case some(f) => f.kind == "apply" ? `applying ${f.code}…` : "no promo",
+  case none => match promo {
+    case some(c) => `promo ${c}`,
+    case none => "no promo",
+  },
+}
+
+fn productLine(p: Product, qty: number) -> string:
+  let tail = qty > 0 ? ` · in cart: ${qty}` : ""
+  `${p.name} · ${money(p.price)} · ${p.stock} left${tail}`
+
+fn statusOf(items: OrderRow[64], cancelled: number[], id: number) -> string:
+  let st = items.find(o => o.id == id)?.status ?? ""
+  cancelled.includes(id) ? "cancelled" : st
+
+fn orderRowText(o: OrderRow, cancelled: number[]) -> string:
+  let st = cancelled.includes(o.id) ? "cancelled" : o.status
+  `#${o.id} · ${o.items} items · ${money(o.total)} · ${st}`
+
+component App:
+  state pageName = "shop"
+  state server = Cart(lines=[], promo=none, subtotal=0, discount=0, delivery=0, total=0)
+  state loaded = false
+  state loadErr = ""
+  state pend: Pend[64] = []
+  state flights: Flight[64] = []
+  state seq = 0
+  state changeErr = ""
+  state changeMark = 0
+  state promoText = ""
+  state promoErr = ""
+  state orderDone = ""
+  state orderErr = ""
+  state cancelled: number[64] = []
+  state detailErr = ""
+  state aisle = "fruit"
+  state shopTries = 0
+  state selected = 0
+
+  // The cart loads once when the app opens.
+  task boot mount:
+    after(1, loadCart)
+
+  mutation cartSent as shape CartReply parallel then landed
+
+  derive busy = flights.some(f => f.kind == "order")
+  derive cartBusy = flights.some(f => f.kind == "qty" || f.kind == "apply" || f.kind == "remove" || f.kind == "reorder")
+  derive editable = loaded && !busy
+  derive shown = shownLines(server, pend)
+  derive countLabel = loaded ? `cart (${units(shown)})` : "cart"
+  derive lastPromo = flights.filter(f => f.kind == "apply" || f.kind == "remove").at(-1)
+  derive applied = appliedCode(lastPromo, server.promo)
+  derive promoLine = promoLabel(lastPromo, server.promo)
+  derive orderLine = busy ? "placing order…" : orderDone
+  derive placeable = editable && !cartBusy && shown.length > 0
+
+  provide:
+    server
+    loaded
+    loadErr
+    shown
+    editable
+    cartBusy
+    applied
+    promoLine
+    promoText
+    promoErr
+    orderLine
+    orderErr
+    placeable
+    cancelled
+    detailErr
+    setQty
+    reorderOrder
+    cancelOrderAt
+    pickAisle
+    pickOrder
+    retryProducts
+    applyCode
+    dropPromo
+    typePromo
+    placeNow
+    loadCart
+
+  // Opening a page again starts it afresh: leaving it discards its inputs and selections.
+  action goTab(t: string):
+    if t != pageName:
+      pageName = t
+      promoText = ""
+      aisle = "fruit"
+      shopTries = 0
+      selected = 0
+
+  action typePromo(t: string):
+    promoText = t
+
+  action loadCart:
+    let op = seq + 1
+    loadErr = ""
+    flights = flights.concat([Flight(op=op, kind="load", code="")]).slice(0, 64)
+    seq = op
+    send cartSent = cartCall("load", "", 0, "", 0, op)
+
+  action setQty(sku: string, name: string, price: number, qty: number):
+    if editable:
+      let op = seq + 1
+      pend = putQty(pend, op, sku, name, price, qty).slice(0, 64)
+      flights = flights.concat([Flight(op=op, kind="qty", code="")]).slice(0, 64)
+      seq = op
+      send cartSent = cartCall("qty", sku, qty, "", 0, op)
+
+  action applyCode:
+    if editable && promoText != "":
+      let op = seq + 1
+      flights = flights.concat([Flight(op=op, kind="apply", code=promoText)]).slice(0, 64)
+      promoErr = ""
+      seq = op
+      send cartSent = cartCall("apply", "", 0, promoText, 0, op)
+
+  action dropPromo:
+    if editable:
+      let op = seq + 1
+      flights = flights.concat([Flight(op=op, kind="remove", code="")]).slice(0, 64)
+      promoErr = ""
+      seq = op
+      send cartSent = cartCall("remove", "", 0, "", 0, op)
+
+  action placeNow:
+    if placeable:
+      let op = seq + 1
+      flights = flights.concat([Flight(op=op, kind="order", code="")]).slice(0, 64)
+      orderErr = ""
+      orderDone = ""
+      seq = op
+      send cartSent = cartCall("order", "", 0, "", 0, op)
+
+  action reorderOrder(id: number, items: Line[64]):
+    if editable:
+      let op = seq + 1
+      pend = addLines(pend, server, items, op).slice(0, 64)
+      flights = flights.concat([Flight(op=op, kind="reorder", code="")]).slice(0, 64)
+      detailErr = ""
+      seq = op
+      send cartSent = cartCall("reorder", "", 0, "", id, op)
+
+  action cancelOrderAt(id: number):
+    let op = seq + 1
+    cancelled = cancelled.filter(c => c != id).concat([id]).slice(0, 64)
+    flights = flights.concat([Flight(op=op, kind="cancel", code="")]).slice(0, 64)
+    detailErr = ""
+    seq = op
+    send cartSent = cartCall("cancel", "", 0, "", id, op)
+
+  action pickAisle(a: string):
+    aisle = a
+
+  // A new try of the product list: the list asks again because its argument changed.
+  action retryProducts:
+    shopTries = shopTries + 1
+
+  action pickOrder(id: number):
+    selected = id
+    detailErr = ""
+
+  // Every answer, in the order the app receives it. The server's answer is the whole cart,
+  // so it replaces what is shown, and the asks still in the air are laid over it.
+  action landed(r: CartReply):
+    let kind = kindOf(flights, r.op)
+    let fresh = r.op > changeMark
+    flights = flights.filter(f => f.op != r.op)
+    pend = pend.filter(p => p.op != r.op)
+    if kind == "load":
+      if r.ok:
+        server = r.cart
+        loaded = true
+      else:
+        loadErr = r.message
+    elif kind == "qty":
+      if r.ok:
+        server = r.cart
+        if fresh:
+          changeErr = ""
+      else:
+        changeErr = `change error: ${r.message}`
+        changeMark = seq
+    elif kind == "reorder":
+      if r.ok:
+        server = r.cart
+      else:
+        detailErr = `reorder error: ${r.message}`
+    elif kind == "apply":
+      if r.ok:
+        server = r.cart
+        if promoText == r.code:
+          promoText = ""
+      else:
+        promoErr = `promo error: ${r.message}`
+    elif kind == "remove":
+      if r.ok:
+        server = r.cart
+      else:
+        promoErr = `promo error: ${r.message}`
+    elif kind == "order":
+      if r.ok:
+        server = r.cart
+        orderDone = `order #${r.orderId} placed · ${money(r.orderTotal)}`
+      else:
+        orderErr = `order error: ${r.message}`
+    elif kind == "cancel":
+      if !r.ok:
+        cancelled = cancelled.filter(c => c != r.orderId)
+        detailErr = `cancel error: ${r.message}`
+
+  view:
+    column(gap=12, padding=16):
+      row(gap=8):
+        button "Shop" press=goTab("shop") testId="tab-shop"
+        button "Cart" press=goTab("cart") testId="tab-cart"
+        button "Orders" press=goTab("orders") testId="tab-orders"
+        text(countLabel, testId="cart-count")
+      if changeErr != "":
+        text(changeErr, role="status", testId="change-error")
+      for p in (pageName == "shop" ? ["shop"] : []) key=p:
+        ShopPage(aisle=aisle, tries=shopTries)
+      for p in (pageName == "cart" ? ["cart"] : []) key=p:
+        CartPage()
+      for p in (pageName == "orders" ? ["orders"] : []) key=p:
+        OrdersPage(selected=selected)
+
+component ShopPage(aisle: string, tries: number):
+  resource products = listProducts(aisle, tries) as shape Listing
+  inject:
+    shown: Line[64]
+    editable: bool
+    setQty: action(string, string, number, number)
+    pickAisle: action(string)
+    retryProducts: action()
+  view:
+    column(gap=8):
+      row(gap=8):
+        button "fruit" press=pickAisle("fruit") testId="aisle-fruit"
+        button "bakery" press=pickAisle("bakery") testId="aisle-bakery"
+        button "dairy" press=pickAisle("dairy") testId="aisle-dairy"
+      if pending(products):
+        text "loading" testId="products"
+      elif !products.ok:
+        text(`error: ${products.message}`, role="alert", testId="products")
+        button "retry" press=retryProducts testId="retry"
+      else:
+        for p in products.items key=p.sku:
+          row(gap=8):
+            text(productLine(p, lineQty(shown, p.sku)), testId="product")
+            button "add" press=setQty(p.sku, p.name, p.price, lineQty(shown, p.sku) + 1) disabled=(!editable || lineQty(shown, p.sku) >= p.stock) testId="add"
+
+component CartPage:
+  inject:
+    server: Cart
+    loaded: bool
+    loadErr: string
+    shown: Line[64]
+    editable: bool
+    cartBusy: bool
+    applied: string
+    promoLine: string
+    promoText: string
+    promoErr: string
+    orderLine: string
+    orderErr: string
+    placeable: bool
+    setQty: action(string, string, number, number)
+    typePromo: action(string)
+    applyCode: action()
+    dropPromo: action()
+    placeNow: action()
+    loadCart: action()
+  view:
+    column(gap=8):
+      if !loaded:
+        if loadErr == "":
+          text "loading cart" testId="cart-status"
+        else:
+          text(`cart error: ${loadErr}`, role="alert", testId="cart-status")
+          button "retry" press=loadCart testId="retry-cart"
+      else:
+        if shown.length == 0:
+          text "your cart is empty" testId="empty"
+        for l in shown key=l.sku:
+          row(gap=8):
+            text(`${l.name} × ${l.qty} · ${money(l.price * l.qty)}`, testId="line")
+            button "minus" press=setQty(l.sku, l.name, l.price, l.qty - 1) disabled=!editable testId="minus"
+            button "plus" press=setQty(l.sku, l.name, l.price, l.qty + 1) disabled=!editable testId="plus"
+            button "remove" press=setQty(l.sku, l.name, l.price, 0) disabled=!editable testId="remove"
+        column(gap=4):
+          text(cartBusy ? "subtotal updating…" : `subtotal ${money(server.subtotal)}`, testId="subtotal")
+          if applied != "":
+            text(cartBusy ? "discount updating…" : `discount -${money(server.discount)}`, testId="discount")
+          text(cartBusy ? "delivery updating…" : `delivery ${money(server.delivery)}`, testId="delivery")
+          text(cartBusy ? "total updating…" : `total ${money(server.total)}`, testId="total")
+        row(gap=8):
+          text(promoLine, testId="promo")
+          if applied != "":
+            button "remove promo" press=dropPromo disabled=!editable testId="remove-promo"
+        row(gap=8):
+          input value=promoText input=typePromo aria-label="Promo code" testId="promo-input"
+          button "apply" press=applyCode disabled=!editable testId="apply"
+        if promoErr != "":
+          text(promoErr, role="alert", testId="promo-error")
+        button "place order" press=placeNow disabled=!placeable testId="place-order"
+        text(orderLine, role="status", testId="order-status")
+        if orderErr != "":
+          text(orderErr, role="alert", testId="order-error")
+
+component OrdersPage(selected: number):
+  resource orderList = listOrders() as shape Orders
+  resource detail = orderDetail(selected) when selected > 0 as shape Detail
+  inject:
+    cancelled: number[64]
+    detailErr: string
+    editable: bool
+    cancelOrderAt: action(number)
+    reorderOrder: action(number, Line[64])
+    pickOrder: action(number)
+  action pick(id: number):
+    pickOrder(id)
+  action cancelNow:
+    cancelOrderAt(selected)
+  action reorderNow:
+    reorderOrder(selected, detail.lines)
+  view:
+    column(gap=8):
+      if pending(orderList):
+        text "loading orders" testId="orders"
+      elif !orderList.ok:
+        text(`orders error: ${orderList.message}`, role="alert", testId="orders")
+      else:
+        for o in orderList.items key=o.id:
+          button(orderRowText(o, cancelled), press=pick(o.id), testId="order")
+      column(gap=6, testId="order-detail"):
+        if selected == 0:
+          text "select an order"
+        else:
+          text(`order #${selected} · ${statusOf(orderList.items, cancelled, selected)}`)
+          if pending(detail):
+            text "loading order"
+          elif !detail.ok:
+            text(`order error: ${detail.message}`, role="alert")
+          else:
+            for l in detail.lines key=l.sku:
+              text(`${l.name} × ${l.qty}`, testId="order-line")
+            button "reorder" press=reorderNow disabled=!editable testId="reorder"
+          if statusOf(orderList.items, cancelled, selected) == "placed":
+            button "cancel" press=cancelNow testId="cancel"
+          if detailErr != "":
+            text(detailErr, role="alert")

@@ -1,0 +1,2 @@
+// Cents as the brief writes them: 450 is "$4.50".
+export fn usd(c: number): string => "$" + ((c - c % 100) / 100) + "." + (c % 100 < 10 ? "0" : "") + (c % 100)

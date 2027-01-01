@@ -1,0 +1,8 @@
+{"at":"2027-01-01T15:48:44.010Z","ms":3081,"cmd":"check","ok":true,"out":"ok"}
+{"at":"2027-01-01T15:49:14.031Z","ms":27616,"cmd":"test","ok":false,"build":true,"passed":21,"total":22}
+{"at":"2027-01-01T15:50:15.448Z","ms":27763,"cmd":"test","ok":false,"build":true,"passed":21,"total":22}
+{"at":"2027-01-01T15:51:00.085Z","ms":26543,"cmd":"test","ok":false,"build":true,"passed":21,"total":22}
+{"at":"2027-01-01T15:51:27.429Z","ms":2675,"cmd":"check","ok":true,"out":"ok"}
+{"at":"2027-01-01T15:51:54.705Z","ms":27035,"cmd":"test","ok":true,"build":true,"passed":22,"total":22}
+{"at":"2027-01-01T15:52:29.750Z","ms":2832,"cmd":"check","ok":true,"out":"ok"}
+{"at":"2027-01-01T15:52:57.774Z","ms":27740,"cmd":"test","ok":true,"build":true,"passed":22,"total":22}

@@ -1,0 +1,43 @@
+import pure { fetchProducts } from "./api"
+import { Product } from "./api"
+import { lines, locked, qtyIn, setLine } from "./cart.rx"
+import { usd } from "./money.rx"
+
+// `attempt` is part of the question, so a retry is a new one and shows `loading`
+fn ask(aisle: string, attempt: number) => fetchProducts(aisle)
+
+component ProductRow(props: { product: Product }) {
+  p = props.product
+  qty = qtyIn(lines, p.sku)
+  <li>
+    <span data-testid="product">{`${p.name} · ${usd(p.price)} · ${p.stock} left${qty > 0 ? ` · in cart: ${qty}` : ""}`}</span>{" "}
+    <button type="button" data-testid="add" disabled={locked || qty >= p.stock}
+      onClick={() => { setLine(p.sku, p.name, p.price, qty + 1) }}>add</button>
+  </li>
+}
+
+export component Shop() {
+  source aisle: string := "fruit"
+  source attempt: number := 0
+  products key sku = await ask(aisle, attempt)
+  <main>
+    <div>
+      {for a in ["fruit", "bakery", "dairy"] {
+        <button type="button" data-testid={`aisle-${a}`} aria-pressed={aisle === a ? "true" : "false"}
+          onClick={() => { aisle := a }}>{a}</button>
+      }}
+    </div>
+    <div data-testid="products">
+      {loading on([aisle, attempt]) fallback { <p>loading</p> } {
+        {errored fallback(e) {
+          <p>error: {e.message}</p>
+          <button type="button" data-testid="retry" onClick={() => { attempt := n => n + 1 }}>retry</button>
+        } {
+          <ul>
+            {for p in products { <ProductRow product={p} /> }}
+          </ul>
+        }}
+      }}
+    </div>
+  </main>
+}

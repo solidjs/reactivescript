@@ -1,0 +1,43 @@
+import pure { fetchProducts } from "./api"
+import { Product } from "./api"
+import { cartAns, qtyOf, locked, setQty } from "./cart.rx"
+import { usd } from "./money.rx"
+
+export component Shop() {
+  source aisle := "fruit"
+  source tries := 0
+  view = `${aisle}:${tries}`
+  products = await fetchProducts(aisle)
+
+  <div>
+    <button data-testid="aisle-fruit" onClick={() => { aisle := "fruit" }}>fruit</button>{" "}
+    <button data-testid="aisle-bakery" onClick={() => { aisle := "bakery" }}>bakery</button>{" "}
+    <button data-testid="aisle-dairy" onClick={() => { aisle := "dairy" }}>dairy</button>
+    <div data-testid="products">
+      {loading on(view) fallback { <p>loading</p> } {
+        {errored fallback(e) {
+          <p>error: {e.message}</p>
+          <button data-testid="retry" onClick={() => { tries := t => t + 1; refresh products }}>retry</button>
+        } {
+          <ul>
+            {for p in products {
+              <ProductRow p={p} />
+            }}
+          </ul>
+        }}
+      }}
+    </div>
+  </div>
+}
+
+component ProductRow(props: { p: Product }) {
+  {errored fallback {
+    <li><span data-testid="product">{props.p.name} · {usd(props.p.price)} · {props.p.stock} left</span>{" "}
+      <button data-testid="add" disabled={true}>add</button></li>
+  } {
+    qty = qtyOf(cartAns, props.p.sku)
+    <li><span data-testid="product">{props.p.name} · {usd(props.p.price)} · {props.p.stock} left{qty > 0 ? " · in cart: " + qty : ""}</span>{" "}
+      <button data-testid="add" disabled={locked || qty >= props.p.stock}
+        onClick={() => { setQty(props.p.sku, props.p.name, props.p.price, qty + 1) }}>add</button></li>
+  }}
+}

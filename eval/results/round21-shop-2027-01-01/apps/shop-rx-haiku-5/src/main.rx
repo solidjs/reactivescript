@@ -1,0 +1,30 @@
+import { ShopPage } from "./shop.rx"
+import { CartPage } from "./cartpage.rx"
+import { OrdersPage } from "./orders.rx"
+import { cart, badgeText, changeError } from "./cart.rx"
+
+component CartBadge() {
+  {errored fallback { <span data-testid="cart-count">cart</span> } {
+    <span data-testid="cart-count">{badgeText(cart)}</span>
+  }}
+}
+
+export default component App() {
+  source page := "shop"
+  <header>
+    <button data-testid="tab-shop" onClick={() => { page := "shop" }}>shop</button>{" "}
+    <button data-testid="tab-cart" onClick={() => { page := "cart" }}>cart</button>{" "}
+    <button data-testid="tab-orders" onClick={() => { page := "orders" }}>orders</button>{" "}
+    <CartBadge />
+  </header>
+  {if changeError !== "" { <p data-testid="change-error">change error: {changeError}</p> }}
+  <main>
+    {if page == "shop" {
+      <ShopPage />
+    } else if page == "cart" {
+      <CartPage />
+    } else {
+      <OrdersPage />
+    }}
+  </main>
+}

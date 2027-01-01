@@ -1,0 +1,267 @@
+import pure { fetchCart, fetchProducts, fetchOrders, fetchOrder } from "./api"
+import { setQuantity, applyPromo, removePromo, placeOrder, cancelOrder, reorder, Cart, Line, Order, Product } from "./api"
+
+fn usd(c: number): string => "$" + (c / 100).toFixed(2)
+fn itemCount(c: Cart): number => c.lines.map(l => l.qty).reduce((a, b) => a + b, 0)
+fn qtyOf(c: Cart, sku: string): number => c.lines.filter(l => l.sku === sku).map(l => l.qty).reduce((a, b) => a + b, 0)
+fn withQty(c: Cart, sku: string, name: string, price: number, qty: number): Cart => ({ ...c, lines: qty <= 0 ? c.lines.filter(l => l.sku !== sku) : c.lines.some(l => l.sku === sku) ? c.lines.map(l => l.sku === sku ? { ...l, qty } : l) : [...c.lines, { sku, name, price, qty }] })
+fn addLines(c: Cart, ls: Line[]): Cart => ls.reduce((acc, l) => withQty(acc, l.sku, l.name, l.price, qtyOf(acc, l.sku) + l.qty), c)
+fn statusOf(os: Order[], id: number): string => os.filter(o => o.id === id).map(o => o.status).join("")
+fn orderText(o: Order): string => `#${o.id} · ${o.items} items · ${usd(o.total)} · ${o.status}`
+fn rowText(p: Product, qty: number): string => `${p.name} · ${usd(p.price)} · ${p.stock} left` + (qty > 0 ? ` · in cart: ${qty}` : "")
+fn lineText(l: Line): string => `${l.name} × ${l.qty} · ${usd(l.price * l.qty)}`
+
+// The cart belongs to the whole app: loaded once, guessed by every change.
+source cart = await fetchCart()
+source changeError := ""
+source promoDraft := ""
+source promoErr := ""
+source applying := ""
+source placing := false
+source orderDone := ""
+source orderErr := ""
+
+action setQty(sku: string, name: string, price: number, qty: number) {
+  affects cart
+  guess cart := c => withQty(c, sku, name, price, qty)
+  changeError := ""
+  try {
+    let answer = await setQuantity(sku, qty)
+    cart := answer
+  } catch (e) {
+    changeError := e.message
+  }
+}
+
+action applyCode(code: string) {
+  affects cart
+  guess applying := code
+  promoErr := ""
+  try {
+    let answer = await applyPromo(code)
+    cart := answer
+    onFlush(() => { if (promoDraft == code) { promoDraft := "" } })
+  } catch (e) {
+    promoErr := e.message
+  }
+}
+
+action dropPromo() {
+  affects cart
+  guess cart := c => ({ ...c, promo: null })
+  promoErr := ""
+  try {
+    let answer = await removePromo()
+    cart := answer
+  } catch (e) {
+    promoErr := e.message
+  }
+}
+
+action retryCart() {
+  affects cart
+  refresh cart
+}
+
+action placeNow() {
+  guess placing := true
+  orderDone := ""
+  orderErr := ""
+  try {
+    let r = await placeOrder()
+    orderDone := `order #${r.id} placed · ${usd(r.total)}`
+    refresh cart
+  } catch (e) {
+    orderErr := e.message
+  }
+}
+
+export default component App() {
+  source tab := "shop"
+  <div>
+    <nav>
+      <button data-testid="tab-shop" onClick={() => { tab := "shop" }}>shop</button>{" "}
+      <button data-testid="tab-cart" onClick={() => { tab := "cart" }}>cart</button>{" "}
+      <button data-testid="tab-orders" onClick={() => { tab := "orders" }}>orders</button>{" "}
+      {loading fallback { <span data-testid="cart-count">cart</span> } {
+        errored fallback { <span data-testid="cart-count">cart</span> } {
+          <span data-testid="cart-count">{`cart (${itemCount(cart)})`}</span>
+        }
+      }}
+    </nav>
+    {if changeError != "" { <p data-testid="change-error">{`change error: ${changeError}`}</p> }}
+    {if tab == "shop" { <Shop /> } else if tab == "cart" { <CartPage /> } else { <Orders /> }}
+  </div>
+}
+
+component Shop() {
+  source aisle := "fruit"
+  source productsTry := 0
+  prods = await fetchProducts(aisle)
+  reqKey = `${aisle}#${productsTry}`
+  <section>
+    <nav>
+      <button data-testid="aisle-fruit" onClick={() => { aisle := "fruit" }}>fruit</button>{" "}
+      <button data-testid="aisle-bakery" onClick={() => { aisle := "bakery" }}>bakery</button>{" "}
+      <button data-testid="aisle-dairy" onClick={() => { aisle := "dairy" }}>dairy</button>
+    </nav>
+    <div data-testid="products">
+      {loading on(reqKey) fallback { <p>loading</p> } {
+        errored fallback(e) {
+          <p>{`error: ${e.message}`}</p>
+          <button data-testid="retry" onClick={() => { productsTry := productsTry + 1; refresh prods }}>retry</button>
+        } {
+          <ul>
+            {for p in prods {
+              <ProductRow p={p} />
+            }}
+          </ul>
+        }
+      }}
+    </div>
+  </section>
+}
+
+component ProductRow(props: { p: Product }) {
+  <li>
+    {loading fallback {
+      <span data-testid="product">{rowText(props.p, 0)}</span>{" "}
+      <button data-testid="add" disabled={true}>add</button>
+    } {
+      errored fallback {
+        <span data-testid="product">{rowText(props.p, 0)}</span>{" "}
+        <button data-testid="add" disabled={true}>add</button>
+      } {
+        q = qtyOf(cart, props.p.sku)
+        <span data-testid="product">{rowText(props.p, q)}</span>{" "}
+        <button data-testid="add" disabled={placing || q >= props.p.stock} onClick={() => { setQty(props.p.sku, props.p.name, props.p.price, q + 1) }}>add</button>
+      }
+    }}
+  </li>
+}
+
+component CartPage() {
+  <section>
+    {loading fallback { <p>loading cart</p> } {
+      errored fallback(e) {
+        {if pending? cart { <p>loading cart</p> } else {
+          <p>{`cart error: ${e.message}`}</p>
+          <button data-testid="retry-cart" onClick={() => { retryCart() }}>retry</button>
+        }}
+      } {
+        <CartBody />
+      }
+    }}
+  </section>
+}
+
+component CartBody() {
+  busy = pending? cart
+  placeOff = placing || busy || cart.lines.length == 0
+  {loading fallback { <p>loading cart</p> } {
+  <div>
+    {if cart.lines.length == 0 {
+      <p data-testid="empty">your cart is empty</p>
+    } else {
+      <ul>
+        {for l in cart.lines {
+          <li>
+            <span data-testid="line">{lineText(l)}</span>{" "}
+            <button data-testid="minus" disabled={placing} onClick={() => { setQty(l.sku, l.name, l.price, l.qty - 1) }}>-</button>{" "}
+            <button data-testid="plus" disabled={placing} onClick={() => { setQty(l.sku, l.name, l.price, l.qty + 1) }}>+</button>{" "}
+            <button data-testid="remove" disabled={placing} onClick={() => { setQty(l.sku, l.name, l.price, 0) }}>remove</button>
+          </li>
+        }}
+      </ul>
+    }}
+    <p data-testid="subtotal">{busy ? "subtotal updating…" : `subtotal ${usd(cart.subtotal)}`}</p>
+    {if cart.promo != null { <p data-testid="discount">{busy ? "discount updating…" : `discount -${usd(cart.discount)}`}</p> }}
+    <p data-testid="delivery">{busy ? "delivery updating…" : `delivery ${usd(cart.delivery)}`}</p>
+    <p data-testid="total">{busy ? "total updating…" : `total ${usd(cart.total)}`}</p>
+    <p data-testid="promo">{applying != "" ? `applying ${applying}…` : cart.promo != null ? `promo ${cart.promo}` : "no promo"}</p>
+    {if (cart.promo != null) { <button data-testid="remove-promo" disabled={placing} onClick={() => { dropPromo() }}>remove</button> }}
+    <input data-testid="promo-input" value={promoDraft} onInput={(e) => { promoDraft := e.target.value }} />{" "}
+    <button data-testid="apply" disabled={placing} onClick={() => { if (promoDraft != "") { applyCode(promoDraft) } }}>apply</button>
+    {if promoErr != "" { <p data-testid="promo-error">{`promo error: ${promoErr}`}</p> }}
+    <p>
+      <button data-testid="place-order" disabled={placeOff} onClick={() => { placeNow() }}>place order</button>
+    </p>
+    <p data-testid="order-status">{placing ? "placing order…" : orderDone}</p>
+    {if orderErr != "" { <p data-testid="order-error">{`order error: ${orderErr}`}</p> }}
+  </div>
+  } }
+}
+
+component Orders() {
+  source orders key id = await fetchOrders()
+  source selected := 0
+  source cancelErr := ""
+  source cancelFor := 0
+  source reorderErr := ""
+  source reorderFor := 0
+  detail = selected == 0 ? null : await fetchOrder(selected)
+
+  action cancelSel(id: number) {
+    guess orders := rs => rs.map(r => r.id === id ? { ...r, status: "cancelled" } : r)
+    cancelErr := ""
+    cancelFor := id
+    try {
+      await cancelOrder(id)
+    } catch (e) {
+      cancelErr := e.message
+    }
+    refresh orders
+  }
+
+  action reorderSel(id: number, ls: Line[]) {
+    affects cart
+    guess cart := c => addLines(c, ls)
+    reorderErr := ""
+    reorderFor := id
+    try {
+      let answer = await reorder(id)
+      cart := answer
+    } catch (e) {
+      reorderErr := e.message
+      reorderFor := id
+    }
+  }
+
+  <section data-testid="orders">
+    {loading fallback { <p>loading orders</p> } {
+      errored fallback(e) { <p>{`orders error: ${e.message}`}</p> } {
+        <div>
+          <ul>
+            {for o in orders {
+              <li>
+                <span data-testid="order" onClick={() => { selected := o.id; onFlush(() => { cancelErr := ""; reorderErr := "" }) }}>{orderText(o)}</span>
+              </li>
+            }}
+          </ul>
+          <div data-testid="order-detail">
+            {if selected == 0 { <p>select an order</p> } else {
+              loading on(selected) fallback { <p>loading order</p> } {
+                errored fallback(e) { <p>{`order error: ${e.message}`}</p> } {
+                  <div>
+                    <p>{`order #${selected} · ${statusOf(orders, selected)}`}</p>
+                    {if (cancelFor == selected && cancelErr != "") { <p>{`cancel error: ${cancelErr}`}</p> }}
+                    {if (reorderFor == selected && reorderErr != "") { <p>{`reorder error: ${reorderErr}`}</p> }}
+                    {if (statusOf(orders, selected) == "placed") { <button data-testid="cancel" onClick={() => { cancelSel(selected) }}>cancel</button> }}
+                    <ul>
+                      {for l in detail.lines {
+                        <li><span data-testid="order-line">{`${l.name} × ${l.qty}`}</span></li>
+                      }}
+                    </ul>
+                    {errored fallback { <button data-testid="reorder" disabled={true}>reorder</button> } {
+                      <button data-testid="reorder" disabled={placing || pending? cart} onClick={() => { reorderSel(selected, detail.lines.map(l => ({ sku: l.sku, name: l.name, price: l.price, qty: l.qty }))) }}>reorder</button>
+                    }}
+                  </div>
+                }
+              }
+            }}
+          </div>
+        </div>
+      }
+    }}
+  </section>
+}

@@ -1,0 +1,6 @@
+{"at":"2027-01-01T16:08:29.676Z","ms":3610,"cmd":"check","ok":false,"out":"src/orders/ordersMachine.ts(120,55): error TS2339: Property 'id' does not exist on type '{ type: \"select\"; id: number; } | { type: \"cancel\"; id: number; } | { type: \"cancel.declined\"; orderId: number; message: string; } | { type: \"reorderRequested\"; } | { type: \"reorder.declined\"; orderId: number; message: string; }'.\n  Property 'id' does not exist on type '{ type: \"cancel.declined\"; orderId: number; message: string; }'."}
+{"at":"2027-01-01T16:08:48.902Z","ms":4513,"cmd":"check","ok":true,"out":"ok"}
+{"at":"2027-01-01T16:09:01.176Z","ms":9667,"cmd":"test","ok":false,"build":true,"passed":0,"total":22}
+{"at":"2027-01-01T16:12:00.465Z","ms":173693,"cmd":"test","ok":false,"build":true,"passed":7,"total":22}
+{"at":"2027-01-01T16:12:50.812Z","ms":28026,"cmd":"test","ok":true,"build":true,"passed":22,"total":22}
+{"at":"2027-01-01T16:13:14.078Z","ms":3229,"cmd":"check","ok":true,"out":"ok"}

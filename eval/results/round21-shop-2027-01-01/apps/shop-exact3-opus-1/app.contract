@@ -1,0 +1,353 @@
+type Product = { sku: string, name: string, price: number, stock: number }
+type Line = { sku: string, name: string, price: number, qty: number }
+type Cart = {
+  lines: Line[],
+  promo: string?,
+  subtotal: number,
+  discount: number,
+  delivery: number,
+  total: number,
+}
+type Receipt = { id: number, total: number }
+type Order = { id: number, items: number, total: number, status: string }
+type OrderLines = { id: number, lines: Line[] }
+type Cancelled = { id: number, status: string }
+
+enum Page = Shop | Cart | Orders
+enum Aisle = "fruit" | "bakery" | "dairy"
+
+// A cart change that the server has not answered. Changes are kept in the order they were sent.
+enum Kind = Quantity | Reorder | Apply | Unpromo
+type Change = {
+  id: number,
+  kind: Kind,
+  // Quantity: the product with its new quantity. Reorder: the lines to add.
+  lines: Line[] = [],
+  code: string = "",
+  order: number = 0,
+}
+
+// An order shown as cancelled: its request is in the air or was accepted.
+type Cancel = { id: number, order: number }
+
+// `at` is the id that the next request gets, so a request made after the decline has an id of at least `at`.
+type Problem = { message: string, at: number }
+
+fn usd(cents: number) -> string = `$${(cents / 100).toFixed(2)}`
+
+data sources: string[] = [
+  "fetchProducts", "fetchCart", "setQuantity", "applyPromo", "removePromo", "placeOrder", "fetchOrders", "fetchOrder",
+  "cancelOrder", "reorder",
+]
+
+// The backend's own message. The web host puts the name of the source that failed before it, as in `fetchCart: offline`.
+fn why(failure: Failure?) -> string:
+  let message = failure?.message ?? ""
+  let source = sources.find(s => message.startsWith(s + ": "))
+  message.slice(source != none ? (source ?? "").length + 2 : 0)
+
+fn quantityOf(lines: Line[], sku: string) -> number = sum(lines.filter(l => l.sku == sku).map(l => l.qty))
+
+fn adds(change: Change, sku: string) -> bool = change.lines.some(l => l.sku == sku && l.qty > 0)
+
+// The quantity once the server has taken every waiting change: the last one that sets it, then the reorders after that.
+fn expectedQuantity(cart: Line[], changes: Change[], sku: string) -> number:
+  let fixed = changes.filter(c => c.kind == Kind.Quantity && c.lines.some(l => l.sku == sku)).at(-1)
+  let since = fixed?.id ?? 0
+  let start = quantityOf(fixed?.lines ?? cart, sku)
+  start + sum(changes.filter(c => c.kind == Kind.Reorder && c.id > since).map(c => quantityOf(c.lines, sku)))
+
+// Where a line stands: lines that stay in the cart keep their places (below 0), and the others follow in the order they
+// are added. A line that is taken out and added again moves to the end.
+fn placeOf(cart: Line[], changes: Change[], sku: string) -> number:
+  let out = changes.filter(c => c.kind == Kind.Quantity && c.lines.some(l => l.sku == sku && l.qty == 0)).at(-1)?.id ?? 0
+  let index = cart.map(l => l.sku).indexOf(sku)
+  let added = changes.find(c => c.id > out && adds(c, sku))
+  let lines = added?.lines ?? []
+  out == 0 && index >= 0 ? index - cart.length : (added?.id ?? 0) + lines.map(l => l.sku).indexOf(sku) / max(lines.length, 1)
+
+// The cart's lines with every waiting change made to them.
+fn expectedLines(cart: Line[], changes: Change[]) -> Line[]:
+  let all = cart.concat(changes.map(c => c.lines).flat())
+  let skus = all.map(l => l.sku)
+  let each = all.filter((l, i) => skus.indexOf(l.sku) == i)
+  let lines = each.map(l => l with { qty: expectedQuantity(cart, changes, l.sku) }).filter(l => l.qty > 0)
+  sortBy(lines, l => placeOf(cart, changes, l.sku))
+
+// A problem goes once a request made after it is answered.
+fn unlessAfter(problem: Problem?, id: number) -> Problem? = match problem {
+  case some(p) => id >= p.at ? none : problem,
+  case none => none,
+}
+
+component App:
+  state page = Page.Shop
+  state aisle: Aisle = "fruit"
+  state selected: number? = none
+  // The server's last answer to a cart change; before the first, the cart as it was loaded.
+  state answered: Cart? = none
+  state changes: Change[] = []
+  state cancels: Cancel[] = []
+  state nextId = 1
+  state code = ""
+  state placing = false
+  state receipt: Receipt? = none
+  state changeProblem: Problem? = none
+  state promoProblem: Problem? = none
+  state orderProblem: string? = none
+  state cancelProblem: Problem? = none
+  state reorderProblem: Problem? = none
+
+  resource loadedCart = fetchCart() as shape Cart
+  resource products = fetchProducts(aisle) when page == Page.Shop as shape Product[]
+  resource orders = fetchOrders() when page == Page.Orders as shape Order[]
+  resource detail = fetchOrder(selected ?? 0) when page == Page.Orders && selected != none as shape OrderLines
+
+  // One mutation for every cart change, so that the answers are taken in the order they arrive.
+  mutation changed as shape Cart parallel
+    then changeAccepted
+    on failed(e, id):
+      changeDeclined(why(some(e)), id)
+  mutation placed as shape Receipt
+    then orderAccepted
+    on failed(e):
+      placing = false
+      orderProblem = some(why(some(e)))
+  mutation cancelled as shape Cancelled parallel
+    then cancelAccepted
+    on failed(e, id):
+      cancelDeclined(why(some(e)), id)
+
+  derive cart = answered ?? loadedCart
+  derive loaded = current(loadedCart)
+  derive locked = !loaded || placing
+  derive lines = expectedLines(cart.lines, changes)
+  derive units = sum(lines.map(l => l.qty))
+
+  action open(next: Page):
+    if next != page:
+      page = next
+      aisle = "fruit"
+      selected = none
+      cancelProblem = none
+      reorderProblem = none
+  action showAisle(next: Aisle):
+    aisle = next
+  action retryProducts:
+    refresh products
+  action retryCart:
+    refresh loadedCart
+
+  action setLine(line: Line):
+    if !locked:
+      send changed = setQuantity(line.sku, line.qty) key=nextId
+      changes = changes.concat([Change(id=nextId, kind=Kind.Quantity, lines=[line])])
+      nextId = nextId + 1
+  action add(product: Product):
+    let qty = quantityOf(lines, product.sku)
+    if qty < product.stock:
+      setLine(Line(sku=product.sku, name=product.name, price=product.price, qty=qty + 1))
+
+  action editCode(text: string):
+    code = text
+  action apply:
+    let wanted = code.trim()
+    if !locked && wanted != "":
+      send changed = applyPromo(wanted) key=nextId
+      changes = changes.concat([Change(id=nextId, kind=Kind.Apply, code=wanted)])
+      nextId = nextId + 1
+  action unpromo:
+    if !locked:
+      send changed = removePromo() key=nextId
+      changes = changes.concat([Change(id=nextId, kind=Kind.Unpromo)])
+      nextId = nextId + 1
+
+  action place:
+    if !locked && changes.length == 0 && lines.length > 0:
+      send placed = placeOrder()
+      placing = true
+      receipt = none
+      orderProblem = none
+  action orderAccepted(reply: Receipt):
+    placing = false
+    receipt = some(reply)
+    answered = some(Cart(lines=[], promo=none, subtotal=0, discount=0, delivery=0, total=0))
+
+  action select(id: number):
+    if selected != some(id):
+      selected = some(id)
+      cancelProblem = none
+      reorderProblem = none
+    elif failed(detail):
+      refresh detail
+  action cancel(id: number):
+    if !cancels.some(c => c.order == id):
+      send cancelled = cancelOrder(id) key=nextId
+      cancels = cancels.concat([Cancel(id=nextId, order=id)])
+      nextId = nextId + 1
+  action orderAgain:
+    if !locked && current(detail):
+      send changed = reorder(detail.id) key=nextId
+      changes = changes.concat([Change(id=nextId, kind=Kind.Reorder, lines=detail.lines, order=detail.id)])
+      nextId = nextId + 1
+
+  action changeAccepted(reply: Cart, id: number):
+    let kind = changes.find(c => c.id == id)?.kind
+    let applied = changes.find(c => c.id == id)?.code ?? ""
+    answered = some(reply)
+    changes = changes.filter(c => c.id != id)
+    if kind == some(Kind.Quantity):
+      changeProblem = unlessAfter(changeProblem, id)
+    elif kind == some(Kind.Reorder):
+      cancelProblem = unlessAfter(cancelProblem, id)
+      reorderProblem = unlessAfter(reorderProblem, id)
+    else:
+      promoProblem = unlessAfter(promoProblem, id)
+      // A different code typed meanwhile stays.
+      if kind == some(Kind.Apply) && code.trim() == applied:
+        code = ""
+  action changeDeclined(message: string, id: number):
+    let kind = changes.find(c => c.id == id)?.kind
+    let order = changes.find(c => c.id == id)?.order
+    let problem = Problem(message=message, at=nextId)
+    changes = changes.filter(c => c.id != id)
+    if kind == some(Kind.Quantity):
+      changeProblem = some(problem)
+    elif kind == some(Kind.Reorder):
+      if order == selected:
+        cancelProblem = unlessAfter(cancelProblem, id)
+        reorderProblem = some(problem)
+    else:
+      promoProblem = some(problem)
+
+  action cancelAccepted(reply: Cancelled, id: number):
+    cancelProblem = unlessAfter(cancelProblem, id)
+    reorderProblem = unlessAfter(reorderProblem, id)
+  action cancelDeclined(message: string, id: number):
+    let order = cancels.find(c => c.id == id)?.order
+    cancels = cancels.filter(c => c.id != id)
+    if order == selected:
+      cancelProblem = some(Problem(message=message, at=nextId))
+      reorderProblem = unlessAfter(reorderProblem, id)
+
+  view:
+    main padding=16 max-width=720 width="100%" box-sizing="border-box" margin-inline="auto" display="flex" flex-direction="column" gap=16:
+      row gap=8 align-items="center" flex-wrap="wrap":
+        nav display="flex" gap=8 aria-label="Pages":
+          button "Shop" press=open(Page.Shop) aria-pressed=(page == Page.Shop) testId="tab-shop"
+          button "Cart" press=open(Page.Cart) aria-pressed=(page == Page.Cart) testId="tab-cart"
+          button "Orders" press=open(Page.Orders) aria-pressed=(page == Page.Orders) testId="tab-orders"
+        text (loaded ? `cart (${units})` : "cart") testId="cart-count" role="status"
+      if changeProblem != none:
+        text `change error: ${changeProblem?.message ?? ""}` testId="change-error" role="alert"
+      if page == Page.Shop:
+        column gap=12:
+          h1 "Shop"
+          row gap=8 role="group" aria-label="Aisles":
+            button "Fruit" press=showAisle("fruit") aria-pressed=(aisle == "fruit") testId="aisle-fruit"
+            button "Bakery" press=showAisle("bakery") aria-pressed=(aisle == "bakery") testId="aisle-bakery"
+            button "Dairy" press=showAisle("dairy") aria-pressed=(aisle == "dairy") testId="aisle-dairy"
+          column gap=8 testId="products":
+            if failed(products) && !pending(products):
+              text `error: ${why(failure(products))}` role="alert"
+              button "Retry" press=retryProducts testId="retry" align-self="flex-start"
+            elif current(products):
+              for p in products key=p.sku:
+                let qty = quantityOf(lines, p.sku)
+                row gap=8 align-items="center":
+                  text `${p.name} · ${usd(p.price)} · ${p.stock} left${loaded && qty > 0 ? ` · in cart: ${qty}` : ""}` testId="product"
+                  button "Add" press=add(p) disabled=(locked || qty >= p.stock) aria-label=`Add ${p.name}` testId="add"
+            else:
+              text "loading" role="status"
+      elif page == Page.Cart:
+        column gap=12:
+          h1 "Cart"
+          if loaded:
+            CartPage(
+              cart=cart, lines=lines, changes=changes, locked=locked, code=code, promoError=promoProblem?.message,
+              setLine=setLine, editCode=editCode, apply=apply, unpromo=unpromo
+            )
+            button "Place order" press=place disabled=(locked || changes.length > 0 || lines.length == 0) testId="place-order" align-self="flex-start"
+          elif failed(loadedCart) && !pending(loadedCart):
+            text `cart error: ${why(failure(loadedCart))}` role="alert"
+            button "Retry" press=retryCart testId="retry-cart" align-self="flex-start"
+          else:
+            text "loading cart" role="status"
+          if placing:
+            text "placing order…" testId="order-status" role="status"
+          elif receipt != none:
+            text `order #${receipt?.id ?? 0} placed · ${usd(receipt?.total ?? 0)}` testId="order-status" role="status"
+          if orderProblem != none:
+            text `order error: ${orderProblem ?? ""}` testId="order-error" role="alert"
+      else:
+        column gap=12:
+          h1 "Orders"
+          column gap=8 testId="orders":
+            if current(orders):
+              for o in orders key=o.id:
+                let status = cancels.some(c => c.order == o.id) ? "cancelled" : o.status
+                button press=select(o.id) aria-pressed=(selected == some(o.id)) testId="order" align-self="flex-start":
+                  text `#${o.id} · ${o.items} items · ${usd(o.total)} · ${status}`
+              empty:
+                text "no orders yet"
+            elif failed(orders):
+              text `orders error: ${why(failure(orders))}` role="alert"
+            else:
+              text "loading orders" role="status"
+          column gap=8 testId="order-detail":
+            match selected:
+              none:
+                text "select an order"
+              some(id):
+                let status = cancels.some(c => c.order == id) ? "cancelled" : (orders.find(o => o.id == id)?.status ?? "")
+                h2 `order #${id}`
+                text status
+                if status == "placed":
+                  button "Cancel order" press=cancel(id) testId="cancel" align-self="flex-start"
+                if cancelProblem != none:
+                  text `cancel error: ${cancelProblem?.message ?? ""}` role="alert"
+                if failed(detail) && !pending(detail):
+                  text `order error: ${why(failure(detail))}` role="alert"
+                elif current(detail):
+                  for l, i in detail.lines key=i:
+                    text `${l.name} × ${l.qty}` testId="order-line"
+                  button "Order again" press=orderAgain disabled=locked testId="reorder" align-self="flex-start"
+                else:
+                  text "loading order" role="status"
+                if reorderProblem != none:
+                  text `reorder error: ${reorderProblem?.message ?? ""}` role="alert"
+
+component CartPage(
+  cart: Cart, lines: Line[], changes: Change[], locked: bool, code: string, promoError: string?,
+  setLine: action(Line), editCode: action(string), apply: action(), unpromo: action()
+):
+  derive updating = changes.length > 0
+  derive waiting = changes.filter(c => c.kind == Kind.Apply || c.kind == Kind.Unpromo).at(-1)
+  derive applying = waiting?.kind == some(Kind.Apply)
+  // The applied code as shown: one that is being taken away is gone already.
+  derive promo = changes.some(c => c.kind == Kind.Unpromo) ? none : cart.promo
+  view:
+    column gap=12:
+      for l in lines key=l.sku:
+        row gap=8 align-items="center":
+          text `${l.name} × ${l.qty} · ${usd(l.price * l.qty)}` testId="line"
+          button "−" press=setLine(l with { qty: l.qty - 1 }) disabled=locked aria-label=`One less ${l.name}` testId="minus"
+          button "+" press=setLine(l with { qty: l.qty + 1 }) disabled=locked aria-label=`One more ${l.name}` testId="plus"
+          button "Remove" press=setLine(l with { qty: 0 }) disabled=locked aria-label=`Remove ${l.name}` testId="remove"
+      empty:
+        text "your cart is empty" testId="empty"
+      column gap=4:
+        text `subtotal ${updating ? "updating…" : usd(cart.subtotal)}` testId="subtotal"
+        if promo != none:
+          text `discount ${updating ? "updating…" : `-${usd(cart.discount)}`}` testId="discount"
+        text `delivery ${updating ? "updating…" : usd(cart.delivery)}` testId="delivery"
+        text `total ${updating ? "updating…" : usd(cart.total)}` testId="total" font-weight=700
+      row gap=8 align-items="center":
+        text (applying ? `applying ${waiting?.code ?? ""}…` : promo != none ? `promo ${promo ?? ""}` : "no promo") testId="promo" role="status"
+        if !applying && promo != none:
+          button "Remove promo" press=unpromo disabled=locked testId="remove-promo"
+      row gap=8 align-items="center":
+        input value=code input=editCode submit=apply aria-label="Promo code" placeholder="Promo code" autocomplete="off" testId="promo-input"
+        button "Apply" press=apply disabled=locked testId="apply"
+      if promoError != none:
+        text `promo error: ${promoError ?? ""}` testId="promo-error" role="alert"

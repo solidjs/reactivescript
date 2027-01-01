@@ -1,0 +1,6 @@
+{"at":"2027-01-01T16:16:59.315Z","ms":3065,"cmd":"check","ok":false,"out":"src/appMachine.ts(182,88): error TS2339: Property 'orderId' does not exist on type '{ type: \"page.open\"; page: Page; } | { type: \"cart.retry\"; } | { type: \"cart.change\"; change: Change; } | { type: \"cart.resync\"; } | { type: \"write.accepted\"; write: Write; cart: Cart; } | ... 6 more ... | { ...; }'.\n  Property 'orderId' does not exist on type '{ type: \"page.open\"; page: Page; }'."}
+{"at":"2027-01-01T16:17:27.970Z","ms":28366,"cmd":"test","ok":true,"build":true,"passed":22,"total":22}
+{"at":"2027-01-01T16:17:52.093Z","ms":3319,"cmd":"check","ok":false,"out":"src/appMachine.ts(183,88): error TS2339: Property 'orderId' does not exist on type '{ type: \"page.open\"; page: Page; } | { type: \"cart.retry\"; } | { type: \"cart.change\"; change: Change; } | { type: \"cart.resync\"; } | { type: \"write.accepted\"; write: Write; cart: Cart; } | ... 6 more ... | { ...; }'.\n  Property 'orderId' does not exist on type '{ type: \"page.open\"; page: Page; }'."}
+{"at":"2027-01-01T16:18:32.271Z","ms":39847,"cmd":"test","ok":true,"build":true,"passed":25,"total":25}
+{"at":"2027-01-01T16:18:39.377Z","ms":2870,"cmd":"check","ok":true,"out":"ok"}
+{"at":"2027-01-01T16:19:07.064Z","ms":27400,"cmd":"test","ok":true,"build":true,"passed":22,"total":22}

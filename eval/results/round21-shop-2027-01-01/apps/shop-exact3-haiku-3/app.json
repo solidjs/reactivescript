@@ -1,0 +1,29 @@
+{
+  "name": "shop-exact3-haiku-3",
+  "app": {
+    "id": "com.example.shopexact3haiku3",
+    "name": "shop-exact3-haiku-3"
+  },
+  "modules": [
+    "app-sources"
+  ],
+  "dataActor": {
+    "scope": "session-reset",
+    "sources": [
+      "snapshot",
+      "openPage",
+      "chooseAisle",
+      "changeQty",
+      "removeLine",
+      "setPromoText",
+      "applyPromoCode",
+      "removePromoCode",
+      "placeOrderNow",
+      "retryCart",
+      "retryProducts",
+      "selectOrder",
+      "cancelSelected",
+      "reorderSelected"
+    ]
+  }
+}

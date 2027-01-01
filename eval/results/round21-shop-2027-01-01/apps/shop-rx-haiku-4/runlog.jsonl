@@ -1,0 +1,4 @@
+{"at":"2027-01-01T16:18:00.326Z","ms":12,"cmd":"check","ok":true,"out":"src/main.rx: ok"}
+{"at":"2027-01-01T16:18:32.809Z","ms":30128,"cmd":"test","ok":true,"build":true,"passed":22,"total":22}
+{"at":"2027-01-01T16:19:09.973Z","ms":20,"cmd":"check","ok":true,"out":"src/main.rx: ok"}
+{"at":"2027-01-01T16:19:37.547Z","ms":27285,"cmd":"test","ok":true,"build":true,"passed":22,"total":22}

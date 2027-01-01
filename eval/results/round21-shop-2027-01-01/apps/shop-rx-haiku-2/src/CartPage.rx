@@ -1,0 +1,70 @@
+import { Line } from "./api"
+import { cartAns, cartNow, cartUpdating, changeError, placing, promoInput, promoError, applying, orderStatus, orderError, usd, setQty, applyPromoCode, removePromoCode, placeTheOrder, typePromo } from "./cart.rx"
+
+component LineRow(props: { l: Line }) {
+  <li>
+    <span data-testid="line">{props.l.name} × {props.l.qty} · {usd(props.l.price * props.l.qty)}</span>{" "}
+    <button data-testid="minus" disabled={placing} onClick={() => { setQty(props.l.sku, props.l.qty - 1, props.l.name, props.l.price) }}>minus</button>{" "}
+    <button data-testid="plus" disabled={placing} onClick={() => { setQty(props.l.sku, props.l.qty + 1, props.l.name, props.l.price) }}>plus</button>{" "}
+    <button data-testid="remove" disabled={placing} onClick={() => { setQty(props.l.sku, 0, props.l.name, props.l.price) }}>remove</button>
+  </li>
+}
+
+component CartBody() {
+  <div>
+    {if cartAns == null {
+      <p>loading cart</p>
+    } else {
+      <div>
+        {if cartNow.lines.length == 0 {
+          <p data-testid="empty">your cart is empty</p>
+        } else {
+          <ul>{for l in cartNow.lines { <LineRow l={l} /> }}</ul>
+        }}
+
+        <p data-testid="subtotal">{cartUpdating ? "subtotal updating…" : `subtotal ${usd(cartNow.subtotal)}`}</p>
+        {if cartNow.promo != null {
+          <p data-testid="discount">{cartUpdating ? "discount updating…" : `discount -${usd(cartNow.discount)}`}</p>
+        }}
+        <p data-testid="delivery">{cartUpdating ? "delivery updating…" : `delivery ${usd(cartNow.delivery)}`}</p>
+        <p data-testid="total">{cartUpdating ? "total updating…" : `total ${usd(cartNow.total)}`}</p>
+
+        <p data-testid="promo">{applying != "" ? `applying ${applying}…` : cartNow.promo != null ? `promo ${cartNow.promo}` : "no promo"}</p>
+        {if applying == "" && cartNow.promo != null {
+          <button data-testid="remove-promo" disabled={cartAns == null || placing} onClick={() => { removePromoCode() }}>remove</button>
+        }}
+        <input data-testid="promo-input" value={promoInput} onInput={(e) => { typePromo(e.target.value) }} />{" "}
+        <button data-testid="apply" disabled={cartAns == null || placing} onClick={() => { if (promoInput.trim() != "") { applyPromoCode(promoInput.trim()) } }}>apply</button>
+        {if promoError != "" {
+          <p data-testid="promo-error">{promoError}</p>
+        }}
+
+        <div>
+          <button data-testid="place-order" disabled={cartNow.lines.length == 0 || cartUpdating || placing} onClick={() => { placeTheOrder() }}>place order</button>
+          <p data-testid="order-status">{orderStatus}</p>
+          {if orderError != "" {
+            <p data-testid="order-error">{orderError}</p>
+          }}
+        </div>
+      </div>
+    }}
+  </div>
+}
+
+export component CartPage() {
+  source cartTries := 0
+
+  <section>
+    {if changeError != "" {
+      <p data-testid="change-error">{changeError}</p>
+    }}
+    {loading on(cartTries) fallback { <p>loading cart</p> } {
+      {errored fallback(e) {
+        <p>cart error: {e.message}</p>
+        <button data-testid="retry-cart" onClick={() => { cartTries := n => n + 1; refresh cartAns }}>retry</button>
+      } {
+        <CartBody />
+      }}
+    }}
+  </section>
+}

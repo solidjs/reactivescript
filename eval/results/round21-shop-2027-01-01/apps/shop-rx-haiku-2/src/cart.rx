@@ -1,0 +1,108 @@
+import pure { fetchCart } from "./api"
+import { setQuantity, applyPromo, removePromo, placeOrder, reorder } from "./api"
+import { Cart, Line } from "./api"
+
+// Amounts and lines, shared by the pages.
+export fn usd(c: number): string => `$${(c / 100).toFixed(2)}`
+export fn lineQty(lines: Line[], sku: string): number => lines.reduce((n, l) => l.sku === sku ? n + l.qty : n, 0)
+fn withQty(l: Line, qty: number): Line => ({ ...l, qty })
+fn newLine(sku: string, name: string, price: number, qty: number): Line => ({ sku, name, price, qty })
+fn addNew(lines: Line[], sku: string, name: string, price: number, qty: number): Line[] => qty > 0 ? [...lines, newLine(sku, name, price, qty)] : lines
+fn setLine(lines: Line[], sku: string, qty: number, name: string, price: number): Line[] => lines.some(l => l.sku === sku) ? lines.map(l => l.sku === sku ? withQty(l, qty) : l).filter(l => l.qty > 0) : addNew(lines, sku, name, price, qty)
+fn addLines(cur: Line[], more: Line[]): Line[] => more.reduce((acc, m) => setLine(acc, m.sku, lineQty(acc, m.sku) + m.qty, m.name, m.price), cur)
+
+// The cart belongs to the whole app: loaded when the app opens. `cartAns` is null until the first answer.
+export source cartAns: Cart | null = await fetchCart() -> null
+export emptyCart: Cart = ({ lines: [], promo: null, subtotal: 0, discount: 0, delivery: 0, total: 0 })
+export cartNow: Cart = cartAns == null ? emptyCart : cartAns
+export cartLabel = cartAns == null ? "cart" : `cart (${cartNow.lines.reduce((n, l) => n + l.qty, 0)})`
+export cartUpdating = pending? cartAns
+
+// Cart-wide state the pages read and write through the actions below.
+export source changeError: string := ""
+export source placing: boolean := false
+export source promoInput: string := ""
+export source promoError: string := ""
+export source applying: string := ""
+export source orderStatus: string := ""
+export source orderError: string := ""
+export source reorderError: string := ""
+
+export action typePromo(v: string) {
+  promoInput := v
+}
+
+export action setQty(sku: string, qty: number, name: string, price: number) {
+  guess cartAns := c => c == null ? null : ({ ...c, lines: setLine(c.lines, sku, qty, name, price) })
+  guess changeError := ""
+  changeError := ""
+  affects cartAns
+  try {
+    let answer = await setQuantity(sku, qty)
+    cartAns := answer
+    changeError := ""
+  } catch (e) {
+    changeError := `change error: ${e.message}`
+  }
+}
+
+export action applyPromoCode(code: string) {
+  guess applying := code
+  guess promoError := ""
+  promoError := ""
+  affects cartAns
+  try {
+    let answer = await applyPromo(code)
+    cartAns := answer
+    applying := ""
+    promoInput := v => v === code ? "" : v
+  } catch (e) {
+    promoError := `promo error: ${e.message}`
+  }
+}
+
+export action removePromoCode() {
+  guess cartAns := c => c == null ? null : ({ ...c, promo: null })
+  guess promoError := ""
+  promoError := ""
+  affects cartAns
+  try {
+    let answer = await removePromo()
+    cartAns := answer
+  } catch (e) {
+    promoError := `promo error: ${e.message}`
+  }
+}
+
+export action placeTheOrder() {
+  guess placing := true
+  guess orderStatus := "placing order…"
+  guess orderError := ""
+  orderError := ""
+  affects cartAns
+  try {
+    let r = await placeOrder()
+    orderStatus := `order #${r.id} placed · ${usd(r.total)}`
+    refresh cartAns
+  } catch (e) {
+    orderError := `order error: ${e.message}`
+    refresh cartAns
+  }
+}
+
+export action reorderOrder(id: number, lines: Line[]) {
+  guess cartAns := c => c == null ? null : ({ ...c, lines: addLines(c.lines, lines) })
+  guess reorderError := ""
+  reorderError := ""
+  affects cartAns
+  try {
+    let answer = await reorder(id)
+    cartAns := answer
+  } catch (e) {
+    reorderError := `reorder error: ${e.message}`
+  }
+}
+
+export action clearReorderError() {
+  reorderError := ""
+}

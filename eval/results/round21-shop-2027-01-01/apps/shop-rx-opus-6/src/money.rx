@@ -1,0 +1,2 @@
+// Money is in cents everywhere; this is the one place it becomes text.
+export fn usd(cents: number): string => `$${(cents / 100).toFixed(2)}`

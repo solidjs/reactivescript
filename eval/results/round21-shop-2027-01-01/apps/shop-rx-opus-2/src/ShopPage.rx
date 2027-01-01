@@ -1,0 +1,41 @@
+import pure { fetchProducts } from "./api"
+import { Product } from "./api"
+import { cart, locked, inCart, changeQuantity } from "./cart.rx"
+import { usd } from "./money.rx"
+
+fn ask(aisle: string, attempt: number): Promise<Product[]> => fetchProducts(aisle)
+
+component Row(props: { product: Product }) {
+  p = props.product
+  qty = inCart(cart, p.sku)
+  <li>
+    <span data-testid="product">{`${p.name} · ${usd(p.price)} · ${p.stock} left${qty > 0 ? ` · in cart: ${qty}` : ""}`}</span>{" "}
+    <button data-testid="add" aria-label={`add ${p.name}`} disabled={locked || qty >= p.stock}
+      onClick={() => { changeQuantity({ sku: p.sku, name: p.name, price: p.price, qty }, qty + 1) }}>add</button>
+  </li>
+}
+
+export component ShopPage() {
+  source aisle: string := "fruit"
+  source attempt: number := 0
+  products key sku = await ask(aisle, attempt)
+  <section>
+    <div role="group" aria-label="aisles">
+      {for a in ["fruit", "bakery", "dairy"] {
+        <button data-testid={`aisle-${a}`} aria-pressed={aisle === a ? "true" : "false"} onClick={() => { aisle := a }}>{a}</button>
+      }}
+    </div>
+    <div data-testid="products">
+      {loading on(`${aisle}/${attempt}`) fallback { <p>loading</p> } {
+        {errored fallback(e) {
+          <p role="alert">error: {e.message}</p>
+          <button data-testid="retry" onClick={() => { attempt := n => n + 1 }}>retry</button>
+        } {
+          <ul>
+            {for p in products { <Row product={p} /> }}
+          </ul>
+        }}
+      }}
+    </div>
+  </section>
+}

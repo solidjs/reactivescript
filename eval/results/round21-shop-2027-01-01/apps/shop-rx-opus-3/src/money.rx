@@ -1,0 +1,2 @@
+/** an amount in cents, as `$4.50` */
+export fn usd(cents: number): string => `$${(cents / 100).toFixed(2)}`

@@ -1,0 +1,29 @@
+{
+  "name": "shop-exact3-opus-5",
+  "app": {
+    "id": "com.example.shopexact3opus5",
+    "name": "shop-exact3-opus-5"
+  },
+  "modules": [
+    "app-sources"
+  ],
+  "dataActor": {
+    "scope": "session-reset",
+    "sources": [
+      "watch",
+      "openTab",
+      "openAisle",
+      "retryProducts",
+      "retryCart",
+      "addProduct",
+      "stepLine",
+      "removeLine",
+      "usePromo",
+      "dropPromo",
+      "orderCart",
+      "selectOrder",
+      "cancelSelected",
+      "reorderSelected"
+    ]
+  }
+}

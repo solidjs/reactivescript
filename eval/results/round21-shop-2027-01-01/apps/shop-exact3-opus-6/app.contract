@@ -1,0 +1,217 @@
+// The corner shop's interface. `app.ts` owns the state: `watch()` streams everything that is on screen, and each press
+// calls one of its functions. Only the promo code being typed lives here.
+
+type Line = { sku: string, name: string, price: number, qty: number }
+type Product = { sku: string, name: string, price: number, stock: number, inCart: number }
+type Order = { id: number, items: number, total: number, status: string }
+type Placed = { id: number, total: number }
+type Selected = { id: number, status: string }
+
+type View = {
+  page: string,
+  cartReady: bool,
+  cartError: string?,
+  locked: bool,
+  count: number,
+  lines: Line[],
+  settled: bool,
+  subtotal: number,
+  discount: number,
+  delivery: number,
+  total: number,
+  promo: string?,
+  applying: string?,
+  placing: bool,
+  placed: Placed?,
+  changeError: string?,
+  promoError: string?,
+  orderError: string?,
+  aisle: string,
+  productsReady: bool,
+  productsError: string?,
+  products: Product[],
+  ordersReady: bool,
+  ordersError: string?,
+  orders: Order[],
+  selected: Selected?,
+  detailReady: bool,
+  detailError: string?,
+  detailLines: Line[],
+  cancelError: string?,
+  reorderError: string?,
+}
+
+fn usd(cents: number) -> string = `$${(cents / 100).toFixed(2)}`
+
+fn productText(p: Product) -> string =
+  `${p.name} · ${usd(p.price)} · ${p.stock} left${p.inCart > 0 ? ` · in cart: ${p.inCart}` : ""}`
+
+fn promoText(promo: string?, applying: string?) -> string = match applying {
+  case some(code) => `applying ${code}…`,
+  case none => match promo { case some(code) => `promo ${code}`, case none => "no promo" },
+}
+
+style Page:
+  gap=16
+  padding=16
+  max-width=720
+
+style Bar:
+  gap=8
+  align-items="center"
+  flex-wrap="wrap"
+
+style Problem:
+  color="-exact-system-red"
+
+component App:
+  state code = ""
+  // Until the first answer everything is empty, which reads as: the shop page, still loading.
+  resource shop = watch() as shape View else empty()
+  mutation done as shape bool parallel
+  mutation accepted as shape string parallel
+    then promoAccepted
+  derive page = shop.page == "" ? "shop" : shop.page
+  derive locked = shop.locked || !shop.cartReady
+
+  action showShop:
+    send done = openPage("shop")
+  action showCart:
+    send done = openPage("cart")
+  action showOrders:
+    send done = openPage("orders")
+  action fruit:
+    send done = chooseAisle("fruit")
+  action bakery:
+    send done = chooseAisle("bakery")
+  action dairy:
+    send done = chooseAisle("dairy")
+  action askProducts:
+    send done = retryProducts()
+  action askCart:
+    send done = retryCart()
+  action add(sku: string):
+    send done = addProduct(sku)
+  action step(sku: string, by: number):
+    send done = stepLine(sku, by)
+  action drop(sku: string):
+    send done = removeLine(sku)
+  action apply:
+    send accepted = applyPromo(code)
+  // A different code typed meanwhile stays.
+  action promoAccepted(applied: string):
+    if applied != "" && code.trim() == applied:
+      code = ""
+  action dropPromo:
+    send done = removePromo()
+  action buy:
+    send done = placeOrder()
+  action choose(id: number):
+    send done = selectOrder(id)
+  action cancel(id: number):
+    send done = cancelOrder(id)
+  action again(id: number):
+    send done = reorder(id)
+
+  view:
+    main:
+      column style=[Page]:
+        row style=[Bar]:
+          button "Shop" press=showShop aria-pressed=(page == "shop") testId="tab-shop"
+          button "Cart" press=showCart aria-pressed=(page == "cart") testId="tab-cart"
+          button "Orders" press=showOrders aria-pressed=(page == "orders") testId="tab-orders"
+          text (shop.cartReady ? `cart (${shop.count})` : "cart") testId="cart-count"
+        ErrorText(label="change error", message=shop.changeError, tag="change-error")
+
+        if page == "shop":
+          row style=[Bar]:
+            button "Fruit" press=fruit aria-pressed=(shop.aisle == "fruit" || shop.aisle == "") testId="aisle-fruit"
+            button "Bakery" press=bakery aria-pressed=(shop.aisle == "bakery") testId="aisle-bakery"
+            button "Dairy" press=dairy aria-pressed=(shop.aisle == "dairy") testId="aisle-dairy"
+          column gap=8 testId="products":
+            if shop.productsReady:
+              for p in shop.products key=p.sku:
+                row style=[Bar]:
+                  text productText(p) testId="product"
+                  button "add" press=add(p.sku) disabled=(locked || p.inCart >= p.stock) aria-label=`add ${p.name}` testId="add"
+            elif shop.productsError != none:
+              text `error: ${shop.productsError ?? ""}` role="alert" style=[Problem]
+              button "retry" press=askProducts testId="retry"
+            else:
+              text "loading" role="status"
+
+        if page == "cart":
+          if shop.cartReady:
+            column gap=8:
+              for l in shop.lines key=l.sku:
+                row style=[Bar]:
+                  text `${l.name} × ${l.qty} · ${usd(l.price * l.qty)}` testId="line"
+                  button "−" press=step(l.sku, -1) disabled=locked aria-label=`one less ${l.name}` testId="minus"
+                  button "+" press=step(l.sku, 1) disabled=locked aria-label=`one more ${l.name}` testId="plus"
+                  button "remove" press=drop(l.sku) disabled=locked aria-label=`remove ${l.name}` testId="remove"
+              if shop.lines.length == 0:
+                text "your cart is empty" testId="empty"
+            column gap=4:
+              text `subtotal ${shop.settled ? usd(shop.subtotal) : "updating…"}` testId="subtotal"
+              if shop.promo != none:
+                text `discount ${shop.settled ? "-" + usd(shop.discount) : "updating…"}` testId="discount"
+              text `delivery ${shop.settled ? usd(shop.delivery) : "updating…"}` testId="delivery"
+              text `total ${shop.settled ? usd(shop.total) : "updating…"}` font-weight=700 testId="total"
+            row style=[Bar]:
+              text promoText(shop.promo, shop.applying) role="status" testId="promo"
+              if shop.promo != none && shop.applying == none:
+                button "remove" press=dropPromo disabled=locked aria-label="remove promo" testId="remove-promo"
+          elif shop.cartError != none:
+            text `cart error: ${shop.cartError ?? ""}` role="alert" style=[Problem]
+            button "retry" press=askCart testId="retry-cart"
+          else:
+            text "loading cart" role="status"
+          row style=[Bar]:
+            input bind=code submit=apply aria-label="Promo code" placeholder="Promo code" testId="promo-input"
+            button "apply" press=apply disabled=locked testId="apply"
+          ErrorText(label="promo error", message=shop.promoError, tag="promo-error")
+          button "place order" press=buy disabled=(locked || !shop.settled || shop.lines.length == 0) testId="place-order"
+          if shop.placing:
+            text "placing order…" role="status" testId="order-status"
+          elif shop.placed != none:
+            text `order #${shop.placed?.id ?? 0} placed · ${usd(shop.placed?.total ?? 0)}` role="status" testId="order-status"
+          ErrorText(label="order error", message=shop.orderError, tag="order-error")
+
+        if page == "orders":
+          column gap=8 testId="orders":
+            if shop.ordersReady:
+              for o in shop.orders key=o.id:
+                button `#${o.id} · ${o.items} items · ${usd(o.total)} · ${o.status}` press=choose(o.id) aria-pressed=(shop.selected?.id == some(o.id)) testId="order"
+              if shop.orders.length == 0:
+                text "no orders yet"
+            elif shop.ordersError != none:
+              text `orders error: ${shop.ordersError ?? ""}` role="alert" style=[Problem]
+            else:
+              text "loading orders" role="status"
+          column gap=8 testId="order-detail":
+            match shop.selected:
+              some(o):
+                text `order #${o.id}` role="heading" aria-level=2
+                text o.status
+                if shop.detailReady:
+                  for l, i in shop.detailLines key=i:
+                    text `${l.name} × ${l.qty}` testId="order-line"
+                elif shop.detailError != none:
+                  text `order error: ${shop.detailError ?? ""}` role="alert" style=[Problem]
+                else:
+                  text "loading order" role="status"
+                row style=[Bar]:
+                  if o.status == "placed":
+                    button "cancel" press=cancel(o.id) testId="cancel"
+                  if shop.detailReady:
+                    button "reorder" press=again(o.id) disabled=locked testId="reorder"
+                ErrorText(label="cancel error", message=shop.cancelError, tag="cancel-error")
+                ErrorText(label="reorder error", message=shop.reorderError, tag="reorder-error")
+              none:
+                text "select an order"
+
+component ErrorText(label: string, message: string?, tag: string):
+  view:
+    column:
+      if message != none:
+        text `${label}: ${message ?? ""}` role="alert" style=[Problem] testId=tag

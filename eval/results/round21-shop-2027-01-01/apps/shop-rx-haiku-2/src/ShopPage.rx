@@ -1,0 +1,43 @@
+import pure { fetchProducts } from "./api"
+import { Product } from "./api"
+import { cartAns, cartNow, changeError, placing, lineQty, setQty, usd } from "./cart.rx"
+
+component ProductLine(props: { p: Product }) {
+  <li>
+    {errored fallback(e) {
+      <span data-testid="product">{props.p.name} · {usd(props.p.price)} · {props.p.stock} left</span>{" "}
+      <button data-testid="add" disabled={true}>add</button>
+    } {
+      <span data-testid="product">{props.p.name} · {usd(props.p.price)} · {props.p.stock} left{lineQty(cartNow.lines, props.p.sku) > 0 ? ` · in cart: ${lineQty(cartNow.lines, props.p.sku)}` : ""}</span>{" "}
+      <button data-testid="add" disabled={cartAns == null || placing || lineQty(cartNow.lines, props.p.sku) >= props.p.stock} onClick={() => { setQty(props.p.sku, lineQty(cartNow.lines, props.p.sku) + 1, props.p.name, props.p.price) }}>add</button>
+    }}
+  </li>
+}
+
+export component ShopPage() {
+  source aisle := "fruit"
+  source tries := 0
+  products key sku = await fetchProducts(aisle)
+  attempt = `${aisle}:${tries}`
+
+  <section>
+    <nav>
+      <button data-testid="aisle-fruit" onClick={() => { aisle := "fruit" }}>fruit</button>{" "}
+      <button data-testid="aisle-bakery" onClick={() => { aisle := "bakery" }}>bakery</button>{" "}
+      <button data-testid="aisle-dairy" onClick={() => { aisle := "dairy" }}>dairy</button>
+    </nav>
+    {if changeError != "" {
+      <p data-testid="change-error">{changeError}</p>
+    }}
+    <div data-testid="products">
+      {loading on(attempt) fallback { <span>loading</span> } {
+        {errored fallback(e) {
+          <span>error: {e.message}</span>{" "}
+          <button data-testid="retry" onClick={() => { tries := n => n + 1; refresh products }}>retry</button>
+        } {
+          <ul>{for p in products { <ProductLine p={p} /> }}</ul>
+        }}
+      }}
+    </div>
+  </section>
+}

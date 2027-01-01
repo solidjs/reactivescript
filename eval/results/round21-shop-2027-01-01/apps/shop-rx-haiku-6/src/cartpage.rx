@@ -1,0 +1,59 @@
+import { cartAns, shown, locked, updating, promoText, promoInput, promoErr, orderText, orderErr, setQty, applyNow, removePromoNow, placeNow, setPromoInput } from "./cart.rx"
+import { usd } from "./money.rx"
+
+export component CartPage() {
+  source tries := 0
+
+  {loading on(tries) fallback { <p>loading cart</p> } {
+    {errored fallback(e) {
+      <p>cart error: {e.message}</p>
+      <button data-testid="retry-cart" onClick={() => { tries := n => n + 1; refresh cartAns }}>retry</button>
+    } {
+      {if cartAns == null {
+        <p>loading cart</p>
+      } else {
+        <CartBody />
+      }}
+    }}
+  }}
+}
+
+component CartBody() {
+  <section>
+    {if shown.lines.length == 0 {
+      <p data-testid="empty">your cart is empty</p>
+    } else {
+      <ul>
+        {for l in shown.lines {
+          <li><span data-testid="line">{l.name} × {l.qty} · {usd(l.price * l.qty)}</span>{" "}
+            <button data-testid="minus" disabled={locked} onClick={() => { setQty(l.sku, l.name, l.price, l.qty - 1) }}>minus</button>{" "}
+            <button data-testid="plus" disabled={locked} onClick={() => { setQty(l.sku, l.name, l.price, l.qty + 1) }}>plus</button>{" "}
+            <button data-testid="remove" disabled={locked} onClick={() => { setQty(l.sku, l.name, l.price, 0) }}>remove</button>
+          </li>
+        }}
+      </ul>
+    }}
+    <p data-testid="subtotal">{updating ? "subtotal updating…" : `subtotal ${usd(shown.subtotal)}`}</p>
+    {if shown.promo != null {
+      <p data-testid="discount">{updating ? "discount updating…" : `discount -${usd(shown.discount)}`}</p>
+    }}
+    <p data-testid="delivery">{updating ? "delivery updating…" : `delivery ${usd(shown.delivery)}`}</p>
+    <p data-testid="total">{updating ? "total updating…" : `total ${usd(shown.total)}`}</p>
+
+    <p data-testid="promo">{promoText}</p>
+    {if shown.promo != null {
+      <button data-testid="remove-promo" disabled={locked} onClick={() => { removePromoNow() }}>remove</button>
+    }}
+    <input data-testid="promo-input" value={promoInput} onInput={(e) => { setPromoInput(e.target.value) }} />{" "}
+    <button data-testid="apply" disabled={locked || promoInput == ""} onClick={() => { applyNow() }}>apply</button>
+    {if promoErr != "" {
+      <p data-testid="promo-error">promo error: {promoErr}</p>
+    }}
+
+    <button data-testid="place-order" disabled={locked || updating || shown.lines.length == 0} onClick={() => { placeNow() }}>place order</button>
+    <p data-testid="order-status">{orderText}</p>
+    {if orderErr != "" {
+      <p data-testid="order-error">order error: {orderErr}</p>
+    }}
+  </section>
+}

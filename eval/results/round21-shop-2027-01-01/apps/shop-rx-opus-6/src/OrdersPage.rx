@@ -1,0 +1,106 @@
+import pure { fetchOrders, fetchOrder } from "./api"
+import { cancelOrder } from "./api"
+import { Line, Order } from "./api"
+import { locked, orderAgain } from "./cart.rx"
+import { usd } from "./money.rx"
+
+// Cancels the server has accepted. They outlive the page: one answered after the page was closed and opened again
+// is still true of the list that was asked before it.
+source cancelled: number[] := []
+
+action markCancelled(id: number) { cancelled := ids => [...ids, id] }
+
+type Problem = { order: number; text: string }
+
+export component OrdersPage() {
+  orders key id = await fetchOrders()
+  source selected: number | null := null
+  source cancelling: number[] := []               // asked, not answered yet
+  source problem: Problem | null := null          // the last declined cancel or reorder of the selected order
+
+  action select(id: number) {
+    if (id !== selected) {
+      selected := id
+      problem := null
+    }
+  }
+
+  action cancel(id: number) {
+    cancelling := ids => [...ids, id]
+    problem := null
+    onFlush(() => { sendCancel(id) })
+  }
+
+  action sendCancel(id: number) {
+    try {
+      await cancelOrder(id)
+      markCancelled(id)
+    } catch (e) {
+      declined(id, `cancel error: ${e.message}`)
+    }
+    cancelling := ids => ids.filter(x => x !== id)
+  }
+
+  action again(id: number, lines: Line[]) {
+    problem := null
+    orderAgain(id, lines, message => { declined(id, `reorder error: ${message}`) })
+  }
+
+  // an error never shows beside another order
+  action declined(id: number, text: string) {
+    if (latest selected === id) { problem := { order: id, text } }
+  }
+
+  fn statusOf(order: Order, accepted: number[], asked: number[]): string =>
+    accepted.includes(order.id) || asked.includes(order.id) ? "cancelled" : order.status
+
+  <section>
+    <h1>Orders</h1>
+    <div data-testid="orders">
+      {loading fallback { <p>loading orders</p> } {
+        {errored fallback(e) { <p role="alert">orders error: {e.message}</p> } {
+          <ul>
+            {for o in orders {
+              <li>
+                <button data-testid="order" aria-pressed={selected === o.id ? "true" : "false"}
+                  onClick={() => { select(o.id) }}
+                >{`#${o.id} · ${o.items} items · ${usd(o.total)} · ${statusOf(o, cancelled, cancelling)}`}</button>
+              </li>
+            }}
+          </ul>
+        }}
+      }}
+    </div>
+    <div data-testid="order-detail">
+      {if selected == null {
+        <p>select an order</p>
+      } else {
+        <h2>order #{selected}</h2>
+        {loading fallback { <p>loading orders</p> } {
+          {errored fallback(e) { <p role="alert">orders error: {e.message}</p> } {
+            {for o in orders.filter(x => x.id === selected) {
+              <p>{statusOf(o, cancelled, cancelling)}</p>
+              {if statusOf(o, cancelled, cancelling) === "placed" {
+                <button data-testid="cancel" onClick={() => { cancel(o.id) }}>cancel</button>
+              }}
+            }}
+          }}
+        }}
+        <OrderLines id={selected} onReorder={(id, lines) => { again(id, lines) }} />
+        {if problem != null { <p role="alert">{problem.text}</p> }}
+      }}
+    </div>
+  </section>
+}
+
+component OrderLines(props: { id: number; onReorder: (id: number, lines: Line[]) => void }) {
+  detail = await fetchOrder(props.id)
+  {loading on(props.id) fallback { <p>loading order</p> } {
+    {errored fallback(e) { <p role="alert">order error: {e.message}</p> } {
+      <ul>
+        {for line in detail.lines { <li data-testid="order-line">{`${line.name} × ${line.qty}`}</li> }}
+      </ul>
+      <button data-testid="reorder" disabled={locked} onClick={() => { props.onReorder(detail.id, detail.lines) }}>reorder</button>
+    }}
+  }}
+}
