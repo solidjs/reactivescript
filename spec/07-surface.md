@@ -111,7 +111,7 @@ Added:
 
 | form | meaning | rule |
 | --- | --- | --- |
-| `await e` | the answer to `e`'s flight; absent until it lands | R-1 |
+| `await e` | the answer to a flight, or in imperative scope one settled read of a named equation | R-1, AC-1 |
 | `await e -> v` | the same, with `v` as the first paint | R-7 |
 | `await* e`, `await* e -> v` | the latest answer of an async iterable (a stream), with a first paint | ST-6b, R-7 |
 | `pre x`, `pre x -> init` | `x`'s value in the previous instant | C-2 |

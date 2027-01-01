@@ -55,6 +55,7 @@ struct FnRef {
 #[derive(Clone)]
 struct Bind {
     kind: Kind,
+    equation: bool,
     js: String,
     w: Option<String>,
     f: Option<FnRef>,
@@ -68,7 +69,12 @@ struct Bind {
     used: std::cell::Cell<bool>,
 }
 fn bind(kind: Kind, js: impl Into<String>) -> Bind {
-    Bind { kind, js: js.into(), w: None, f: None, prev: None, client: false, shape: None, inst: None, used: Default::default() }
+    Bind { kind, equation: false, js: js.into(), w: None, f: None, prev: None, client: false, shape: None, inst: None, used: Default::default() }
+}
+fn equation(js: impl Into<String>) -> Bind {
+    let mut b = bind(Kind::Acc, js);
+    b.equation = true;
+    b
 }
 fn val(js: impl Into<String>) -> Bind {
     bind(Kind::Val, js)
@@ -914,7 +920,7 @@ impl<'p> Gen<'p> {
                 // SF-1d: a server fn, not an accessor
                 Decl::Eq { name, e, .. } if unwrap_server(e).is_some() => self.set(env, name, val(mg(name))),
                 Decl::Eq { name, e, deferred, .. } => {
-                    let mut b = bind(Kind::Acc, mg(name));
+                    let mut b = equation(mg(name));
                     if let ExprKind::Call { f, .. } = &e.k {
                         if let ExprKind::Id(fname) = &f.k {
                             // MO-11f: a factory's component is a JSX tag
@@ -1164,7 +1170,8 @@ impl<'p> Gen<'p> {
                     }
                     ExportSig::Comp { .. } => bind(Kind::Comp, cm(alias)),
                     ExportSig::Action => bind(Kind::Act, js),
-                    ExportSig::Source { .. } | ExportSig::Eq { .. } => bind(Kind::Acc, js),
+                    ExportSig::Source { .. } => bind(Kind::Acc, js),
+                    ExportSig::Eq { .. } => equation(js),
                     _ => val(js),
                 };
             }
@@ -1179,7 +1186,8 @@ impl<'p> Gen<'p> {
             Decl::Component { .. } => bind(Kind::Comp, cm(alias)),
             Decl::Action { .. } => bind(Kind::Act, js),
             Decl::Eq { e, .. } if unwrap_server(e).is_some() => val(js), // SF-1d: a server fn, not an accessor
-            Decl::Source { .. } | Decl::Eq { .. } => bind(Kind::Acc, js),
+            Decl::Source { .. } => bind(Kind::Acc, js),
+            Decl::Eq { .. } => equation(js),
             _ => val(js),
         }
     }
@@ -1665,7 +1673,17 @@ impl<'p> Gen<'p> {
                     return Ok(call(id(v.clone()), vec![]));
                 }
                 if ctx.imp {
-                    let mut y = self.expr(x, env, &sub)?;
+                    // Only a bare equation opts into a tracked, one-shot read.
+                    // Evaluate calls, promise locals and other operands exactly once.
+                    let equation = match &x.k {
+                        ExprKind::Id(n) if !stream => self.lookup(env, n).filter(|b| b.equation),
+                        _ => None,
+                    };
+                    let mut y = if let Some(b) = equation {
+                        rtc("resolve", vec![id(b.js)])
+                    } else {
+                        self.expr(x, env, &sub)?
+                    };
                     if let (ExprKind::Id(_), Some(h)) = (&x.k, &ctx.held) {
                         if ctx.gen && h.contains(&std::ptr::from_ref(x.as_ref())) {
                             y = call(dot(id("__h"), "take"), vec![y]);

@@ -190,6 +190,15 @@ selected = draft(pre selected -> {}) { d[id] := true; d[prevId] := false }
   handler is launched, not awaited: the handler continues, and the
   handler's own writes are the same instant's change (D-7's same-tick
   adoption).
+  In an action or handler, `await x` where `x` names an equation waits for
+  one ordinary settled read of that equation (Solid `resolve`, D-31,
+  S-await-equation). While pending it follows superseding requests. A
+  settled value, including zero, false or null, ends the wait. The equation's
+  failures reach the surrounding catch. Guesses and deferred values count
+  as ordinary answers. The read starts no refresh. A plain read keeps its
+  snapshot semantics (H-10). A promise operand still follows that promise.
+  Only a bare equation name gets this treatment. To follow a derived
+  calculation, name it as an equation first.
 - **AC-1b (Inferred action).** [ruled 2026-10-28] An arrow function in
   imperative scope, including an element's event handler (02 SC-4), is an
   action when its own statements include `guess x := e` (AC-3),

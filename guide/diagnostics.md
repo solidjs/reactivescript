@@ -545,6 +545,29 @@ export default component App() {
 }
 ```
 
+### REDUNDANT_AWAIT
+
+A reactive read of an equation already propagates pending (R-1). Drop the extra `await`.
+In an action or handler, `await` on the equation explicitly waits for one answer (AC-1).
+
+```rx before
+export default component App() {
+  source n := 2
+  doubled = n * 2
+  result = await doubled
+  <p>{result}</p>
+}
+```
+
+```rx after
+export default component App() {
+  source n := 2
+  doubled = n * 2
+  result = doubled
+  <p>{result}</p>
+}
+```
+
 ### AWAIT_IN_EXPRESSION
 
 In imperative code a run suspends only at a statement (AC-1). Bind the answer first, `let v = await e`, then use `v`.

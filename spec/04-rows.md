@@ -44,6 +44,10 @@ and where they may not go.
   `await` is the row marker, not a scheduler: if `e` is already a value,
   `await e` is `e` in the same instant with no tick; if `e` is a promise or an
   async iterable, the equation is pending until the first answer lands.
+  A bare equation name already propagates pending when read. An explicit
+  reactive `await` on that name is `REDUNDANT_AWAIT` (R-1a). A source or
+  parameter can itself hold a promise and is exempt from this check.
+  For imperative reads see AC-1 and S-await-equation.
 - **R-1a (No promise without `await`).** [ruled 2026-10-28] An equation's
   value is never a promise or an async iterable. It lowers to a memo, and
   Solid's memo consumes one its function returns, so `x = fetchUser(id)`
