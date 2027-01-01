@@ -40,6 +40,9 @@ content whole (U1/U2), a failed product list leaves the cart working (U4). The b
 - **`plus` on the cart page is not disabled at stock**; the server's decline is enough. Disabling it would make
   the cart page fetch products or keep stock app-wide, which the brief would then be prescribing.
 - **Out-of-order answers to one line:** the server's last answer wins at rest (Ryan 2026-11-14), as on board.
+- **Answers arrive in the order the server handled the changes** (Ryan OK'd the sentence 2027-01-01). The tests and the
+  fuzzer take a write when its answer lands, so the last answer is always the newest cart. The brief says so, because an
+  app that ignored answers to earlier requests would otherwise be careful and still fail.
 - **Queued writes are fine** (Ryan 2026-12-22): an app may send cart changes one at a time.
 
 ## Arms

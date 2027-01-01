@@ -15,7 +15,8 @@ Products:
 - `fetchProducts(aisle: "fruit" | "bakery" | "dairy"): Promise<{ sku: string; name: string; price: number; stock: number }[]>`:
   the aisle's products, in order. `stock` is how many can be in a cart at most. May reject with an `Error`.
 
-The cart is kept on the server. Every call that changes it answers the whole cart after the change:
+The cart is kept on the server. Every call that changes it answers the whole cart after the change (`Cart`, below). The server handles
+cart changes one at a time, not always in the order they were sent, and its answers arrive in the order it handled them.
 
 ```ts
 type Cart = {
