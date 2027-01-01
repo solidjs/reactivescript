@@ -71,7 +71,7 @@ forecast = city == "" ? null : city.length < 3 ? throw TooShort(city) : await fe
 - It is asked again whenever its inputs change. An answer to an older question is thrown away when it lands
   (R-4), so a stale answer can never show. Nothing to guard.
 - An arm that isn't taken asks nothing (E-11): the empty and the too-short city send no request.
-- While a new answer is on its way, everything that reads `forecast` keeps showing the last one (the change is held,
+- While a new answer is on its way, existing readers of `forecast` keep showing the last answer (the change is held,
   H-2). To show that work is going on, read ahead: `pending? forecast` is `true` while it's in flight, and
   `latest city` is what was typed.
 - The first load has nothing to show yet: wrap the readers in `loading fallback { <p>loading…</p> } { … }`. To
@@ -90,6 +90,37 @@ forecast = city == "" ? null : city.length < 3 ? throw TooShort(city) : await fe
   Its own `loading` region shows while `folderAns == null`; every other reader reads `messages` and never waits.
   The `[]` is a stand-in, not an answer. A click that works something out from the list (where a row goes, whether
   the list is full) would compute it from an empty list, so keep that control `disabled` while `folderAns == null`.
+
+### When a view can show the previous answer
+
+Opening a chart can hold the click that opens it if the chart reads a temperature that is still loading. The request
+may have started earlier. If the last reading is useful, declare a `deferred` equation alongside the
+sensor's `temperature` equation, outside the chart (H-1).
+
+```rx
+deferred chartReading = temperature
+```
+
+The first reading still waits. Once `chartReading` has an answer, even a chart opened during an update can
+show that answer immediately. Other views can keep reading `temperature` directly. Use `pending? chartReading`
+to indicate a change in inputs. A quiet `refresh` leaves the indicator off.
+
+Keep one deferred reading per sensor and select among them when the chart switches sensors. Deferring the
+selection itself could put one sensor's reading under another sensor's name.
+
+### When an action needs one settled answer
+
+Await a specific promise to follow that request. To follow the current reading even if another
+request starts while you wait, read the equation inside `until` (AC-6).
+
+```rx
+const reading = await until(() => ({ value: temperature }))
+```
+
+A pending read keeps the action waiting. The first truthy result ends the wait. The object lets
+even a settled `0` or `null` end it, so the action can decide what to do with that value.
+If the read fails, `until` fails with the same error, so catch it in the action's `try`.
+Use `await until(() => temperature > 0)` if you want to keep waiting through zero.
 
 ## 2. Failures: a region where they're read
 

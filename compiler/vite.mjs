@@ -34,7 +34,7 @@ const report = ds => [
 const mtime = file => { try { return statSync(file).mtimeMs; } catch { return -1; } };
 const isDep = moduleId => new URLSearchParams(moduleId.split("?")[1] ?? "").has(DEP);
 // `import __m0 from "./catalog.rx";` → `"./catalog.rx?rx-dep"` (one line each: the module's map is by line, CP-1c)
-const tagDeps = code => code.replace(/^(import \w+ from ")(\.{1,2}\/[^"?]*\.rx)(";?)$/gm, `$1$2?${DEP}$3`);
+const tagDeps = code => code.replace(/^(import (?:\* as )?\w+ from ")(\.{1,2}\/[^"?]*\.rx)(";?)$/gm, `$1$2?${DEP}$3`);
 
 const RX_IMPORT = /^import\b[^"']*?\bfrom\s+(["'])(\.{1,2}\/[^"'?]*\.rx)\1/gm;
 /** The `.rx` files under `root` from which `file` is reached by imports: first those no other `.rx` file imports. */
