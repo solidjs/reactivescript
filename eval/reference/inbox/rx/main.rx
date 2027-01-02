@@ -1,0 +1,155 @@
+// One screen: folders, the list with its bulk buttons, and the open thread. What is here is the screen's own state
+// (the open folder, the checks); the mailbox and its changes are in mail.rx.
+
+import { watchMailbox, Row } from "./api"
+import {
+  inboxAns, archiveAns, countsAns, threads, inbox, archived, inboxUnread, archiveUnread, inboxLoaded, archiveLoaded, search, resultsAns, results,
+  openId, openAns, open, changeError, last, current, edit, undo, mark, type, show, update, updating
+} from "./mail.rx"
+
+component Status() {
+  // a first load that failed is shown where the content would be; the counts have no other place
+  problem = countsAns.message != "" ? countsAns.message
+    : inboxAns.message != "" && inboxLoaded ? inboxAns.message
+    : archiveAns.message != "" && archiveLoaded ? archiveAns.message
+    : ""
+  more = results != null && results.rows != null && results.message != "" ? results.message
+    : open != null && open.thread != null ? open.message : ""
+  <p data-testid="status" role="status">
+    {if updating {
+      <span>updating</span>
+    } else if problem != "" {
+      <span>can't update: {problem}{" "}<button data-testid="retry-update" onClick={() => { update() }}>retry</button></span>
+    } else if more != "" {
+      <span>can't update: {more}{" "}<button data-testid="retry-update" onClick={() => { update() }}>retry</button></span>
+    }}
+  </p>
+}
+
+fn badge(n: number | null): string => n == null ? "" : ` (${n})`
+
+component OpenThread() {
+  <section data-testid="thread">
+    {if pending? openAns && latest openId != openId { <p>loading thread</p> }}
+    {if open == null {
+      <p>select a thread</p>
+    } else if open.thread == null {
+      <p>thread error: {open.message}{" "}<button data-testid="retry-thread" onClick={() => { update() }}>retry</button></p>
+      {if pending? openAns { <p>loading thread</p> }}
+    } else {
+      <h2>{open.thread.subject}</h2>
+      <p>in {current(open.thread, threads).folder}</p>
+      <ul>
+        {for m in open.thread.messages { <li data-testid="message">{m.from}: {m.text}</li> }}
+      </ul>
+      <button data-testid="keep-unread" onClick={() => {
+        let id = open.thread.id
+        onFlush(() => { show(null) })
+        mark(id, true)
+      }}>keep unread</button>{" "}
+      {if current(open.thread, threads).folder == "inbox" {
+        <button data-testid="archive-open" onClick={() => {
+          let id = open.thread.id
+          onFlush(() => { show(null) })
+          edit({ kind: "move", unread: false, folder: "archive", ids: [id] })
+        }}>archive</button>
+      }}
+    }}
+  </section>
+}
+
+export default component App() {
+  source folder: string := "inbox"
+  source checked: number[] := []
+
+  effect () {
+    return watchMailbox(() => { update() })
+  }
+
+  // the rows on screen, each as its folder's list has it
+  rows key id = results != null ? (results.rows ?? []).map(r => current(r, threads)) : folder == "inbox" ? inbox : archived
+  ids = rows.map(r => r.id)
+  // a row that leaves the list is no longer checked
+  effect (ids) {
+    let here = $0
+    checked := cs => cs.every(id => here.includes(id)) ? cs : cs.filter(id => here.includes(id))
+  }
+
+  fn chosen(rs: Row[], cs: number[]): Row[] => rs.filter(r => cs.includes(r.id))
+  fn marks(rs: Row[], cs: number[], unread: boolean): Row[] => chosen(rs, cs).filter(r => r.unread != unread)
+  fn moves(rs: Row[], cs: number[], to: string): Row[] => chosen(rs, cs).filter(r => r.folder != to)
+
+  action open1(f: string) {
+    folder := f
+    type("")
+    checked := []
+  }
+  action markAll(unread: boolean) {
+    let ids = marks(rows, checked, unread).map(r => r.id)
+    onFlush(() => { checked := [] })
+    edit({ kind: "mark", unread: unread, folder: "", ids: ids })
+  }
+  action moveAll(to: string) {
+    let ids = moves(rows, checked, to).map(r => r.id)
+    onFlush(() => { checked := [] })
+    edit({ kind: "move", unread: false, folder: to, ids: ids })
+  }
+  action toggle(id: number) {
+    checked := cs => cs.includes(id) ? cs.filter(x => x != id) : [...cs, id]
+  }
+
+  <div>
+    <nav>
+      <button data-testid="folder-inbox" aria-pressed={folder == "inbox" ? "true" : "false"} onClick={() => { open1("inbox") }}>{`Inbox${badge(inboxUnread)}`}</button>{" "}
+      <button data-testid="folder-archive" aria-pressed={folder == "archive" ? "true" : "false"} onClick={() => { open1("archive") }}>{`Archive${badge(archiveUnread)}`}</button>{" "}
+      <input data-testid="search" type="search" aria-label="Search" value={latest search} onInput={e => {
+        let text = e.target.value
+        onFlush(() => { checked := [] })
+        type(text)
+      }} />
+    </nav>
+    <Status />
+    {if changeError != "" { <p data-testid="change-error" role="alert">change error: {changeError}</p> }}
+    <p>
+      <span data-testid="selected">{chosen(rows, checked).length} selected</span>{" "}
+      <button data-testid="mark-read" disabled={marks(rows, checked, false).length == 0} onClick={() => { markAll(false) }}>mark read</button>{" "}
+      <button data-testid="mark-unread" disabled={marks(rows, checked, true).length == 0} onClick={() => { markAll(true) }}>mark unread</button>{" "}
+      <button data-testid="archive" disabled={moves(rows, checked, "archive").length == 0} onClick={() => { moveAll("archive") }}>archive</button>{" "}
+      <button data-testid="to-inbox" disabled={moves(rows, checked, "inbox").length == 0} onClick={() => { moveAll("inbox") }}>move to inbox</button>
+    </p>
+    {if last != null {
+      <p><span data-testid="last-change">{last.text}</span>{" "}<button data-testid="undo" onClick={() => { undo(last) }}>undo</button></p>
+    }}
+    <section data-testid="threads">
+      {if pending? resultsAns { <p>searching…</p> }}
+      {if results != null {
+        {if results.rows == null {
+          <p>error: {results.message}{" "}<button data-testid="retry" onClick={() => { update() }}>retry</button></p>
+        } else {
+          <p data-testid="results-for">results for "{results.q}"</p>
+        }}
+      } else if folder == "inbox" ? !inboxLoaded : !archiveLoaded {
+        {if (folder == "inbox" ? inboxAns.message : archiveAns.message) != "" {
+          <p>error: {folder == "inbox" ? inboxAns.message : archiveAns.message}{" "}<button data-testid="retry" onClick={() => { update() }}>retry</button></p>
+          {if updating { <p>loading</p> }}
+        } else {
+          <p>loading</p>
+        }}
+      }}
+      {if rows.length == 0 && (results != null ? results.rows != null : folder == "inbox" ? inboxLoaded : archiveLoaded) { <p>nothing here</p> }}
+      <ul>
+        {for r in rows {
+          <li>
+            <input type="checkbox" data-testid="check" aria-label={`Select ${r.subject}`} checked={checked.includes(r.id)} onChange={() => { toggle(r.id) }} />
+            <button data-testid="row" onClick={() => {
+              let id = r.id
+              onFlush(() => { show(id) })
+              if (r.unread) { mark(id, false) }
+            }}>{r.unread ? "● " : ""}{r.from} · {r.subject}{results != null ? ` · in ${r.folder}` : ""}</button>
+          </li>
+        }}
+      </ul>
+    </section>
+    <OpenThread />
+  </div>
+}

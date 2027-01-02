@@ -1,0 +1,146 @@
+// The mailbox: app data, declared in a module and loaded once.
+//
+// Both folders' lists are kept, whichever is open, and they are where a thread's mark and folder are read from,
+// wherever it shows: the search results and the open thread look their thread up here. So a change guesses in one
+// place, and a search or an opened thread, which ask questions of their own, never wait for a change.
+//
+// Every question answers a value, also when it fails: a failure to bring the app up to date keeps what was there
+// (`pre`, the value before), and is shown beside it.
+
+import pure { fetchThreads, fetchCounts, searchThreads, fetchThread } from "./api"
+import { setUnread, moveThreads, Row, Counts, Thread } from "./api"
+
+export type Failed = { message: string }
+type Lists = { rows: Row[] | null; message: string }
+type Totals = { counts: Counts | null; message: string }
+export type Edit = { kind: string; unread: boolean; folder: string; ids: number[] }
+export type Last = { seq: number; text: string; undo: Edit }
+
+fn rowsOf(rows: Row[]): Lists => ({ rows: rows, message: "" })
+fn totals(c: Counts): Totals => ({ counts: c, message: "" })
+
+// until its first answer a list is `none`, so nothing that reads it waits for it
+none: Lists = { rows: null, message: "" }
+export inboxAns = await fetchThreads("inbox").then(rowsOf) -> none catch (e) => ({ rows: null, message: e.message })
+export archiveAns = await fetchThreads("archive").then(rowsOf) -> none catch (e) => ({ rows: null, message: e.message })
+export countsAns = await fetchCounts().then(totals) -> { counts: null, message: "" } catch (e) => ({ counts: null, message: e.message })
+
+type Kept = { inbox: Row[] | null; archive: Row[] | null }
+// The newest lists that arrived, null until a folder's first one. Once both are here they only move on together, so
+// no thread is in both or in neither.
+fn next(was: Kept, a: Lists, b: Lists): Kept =>
+  (a.rows == null || b.rows == null) && was.inbox != null && was.archive != null ? was : { inbox: a.rows ?? was.inbox, archive: b.rows ?? was.archive }
+lists = next(pre lists -> { inbox: null, archive: null }, inboxAns, archiveAns)
+countsKept = countsAns.counts == null ? pre countsKept -> null : countsAns.counts
+
+// Every thread, in one store: a change guesses on its threads' fields, and each folder's list follows.
+fn together(a: Row[], b: Row[]): Row[] => [...a.filter(r => b.every(x => x.id != r.id)), ...b]
+export source threads key id = together(lists.inbox ?? [], lists.archive ?? [])
+export inbox key id = threads.filter(r => r.folder == "inbox").toSorted((a, b) => b.at - a.at)
+export archived key id = threads.filter(r => r.folder == "archive").toSorted((a, b) => b.at - a.at)
+export inboxLoaded = lists.inbox != null
+export archiveLoaded = lists.archive != null
+// a folder whose list isn't here yet: the server's count, and the unread threads moved there meanwhile
+export inboxUnread = inboxLoaded ? unread(inbox) : countsKept == null ? null : countsKept.inbox + unread(inbox)
+export archiveUnread = archiveLoaded ? unread(archived) : countsKept == null ? null : countsKept.archive + unread(archived)
+fn unread(rows: Row[]): number => rows.filter(r => r.unread).length
+
+// The search: `q` is what the results on screen answer. Results that fail to come up to date stay, with the message.
+export source search: string := ""
+type Results = { q: string; rows: Row[] | null; message: string }
+fn stay(was: Results | null, now: Results): Results =>
+  now.rows == null && was != null && was.q == now.q && was.rows != null ? { ...was, message: now.message } : now
+q = search.trim()
+export resultsAns = await (q == "" ? null : searchThreads(q).then(rowsOf)) catch (e) => ({ rows: null, message: e.message })
+export results = resultsAns == null ? null : stay(pre results -> null, { q: q, rows: resultsAns.rows, message: resultsAns.message })
+
+// The open thread, the same way.
+export source openId: number | null := null
+type Open = { id: number; thread: Thread | null; message: string }
+fn opened(t: Thread): Open => ({ id: t.id, thread: t, message: "" })
+fn stayOpen(was: Open | null, now: Open): Open =>
+  now.thread == null && was != null && was.id == now.id && was.thread != null ? { ...was, message: now.message } : now
+export openAns = await (openId == null ? null : fetchThread(openId).then(opened)) catch (e) => ({ id: openId ?? 0, thread: null, message: e.message })
+export open = openAns == null ? null : stayOpen(pre open -> null, openAns)
+
+export source changeError: string := ""
+export source last: Last | null := null
+source seq := 0
+
+/** a thread as it is now */
+export fn current(r: Row, ts: Row[]): Row => ts.find(x => x.id == r.id) ?? r
+
+/** make a change. `last` is what `last-change` says from now on: null takes it away, `keep` leaves it. */
+action change(kind: string, ids: number[], unread: boolean, folder: string, keep: boolean, says: Last | null) {
+  changeError := ""
+  guess changeError := ""
+  if (!keep) {
+    last := says
+    guess last := says
+  }
+  if (kind == "mark") {
+    guess threads := ts => ts.map(r => ids.includes(r.id) ? { ...r, unread: unread } : r)
+  } else {
+    guess threads := ts => ts.map(r => ids.includes(r.id) ? { ...r, folder: folder } : r)
+  }
+  // accepted, it is true even if asking again fails, so it is written too
+  try {
+    if (kind == "mark") {
+      let done = await setUnread(ids, unread)
+      threads := ts => ts.map(r => done.ids.includes(r.id) ? { ...r, unread: unread } : r)
+    } else {
+      let done = await moveThreads(ids, folder)
+      threads := ts => ts.map(r => done.ids.includes(r.id) ? { ...r, folder: folder } : r)
+    }
+  } catch (e) {
+    changeError := e.message
+    if (says != null) {
+      last := l => l != null && l.seq == says.seq ? null : l
+    }
+  }
+  refresh inboxAns
+  refresh archiveAns
+  refresh countsAns
+}
+
+fn inverse(c: Edit): Edit => ({
+  kind: c.kind, unread: !c.unread, folder: c.folder == "inbox" ? "archive" : "inbox", ids: c.ids,
+})
+fn describe(c: Edit): string =>
+  `${c.ids.length} ${c.kind == "mark" ? (c.unread ? "marked unread" : "marked read") : c.folder == "archive" ? "archived" : "moved to inbox"}`
+
+/** a change `last-change` describes, and `undo` takes back */
+export action edit(c: Edit) {
+  let n = latest seq + 1
+  onFlush(() => { seq := n })
+  change(c.kind, [...c.ids], c.unread, c.folder, false, { seq: n, text: describe(c), undo: inverse(c) })
+}
+export action undo(l: Last) {
+  change(l.undo.kind, [...l.undo.ids], l.undo.unread, l.undo.folder, false, null)
+}
+/** a change of the open thread's mark, which is nothing to undo */
+export action mark(id: number, unread: boolean) {
+  change("mark", [id], unread, "", true, null)
+}
+
+export action type(text: string) {
+  search := text
+}
+export action show(id: number | null) {
+  openId := id
+}
+
+/** bring what is on screen up to date, all of it in one frame: `pending?` of these says it is on its way */
+export action update() {
+  affects inboxAns
+  affects archiveAns
+  affects countsAns
+  affects resultsAns
+  affects openAns
+  refresh inboxAns
+  refresh archiveAns
+  refresh countsAns
+  refresh resultsAns
+  refresh openAns
+}
+export updating = pending? inboxAns || pending? archiveAns || pending? countsAns

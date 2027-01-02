@@ -4,8 +4,8 @@ export type Row = { id: number; from: string; subject: string; at: number; unrea
 export type Counts = { inbox: number; archive: number }
 export type Message = { id: number; from: string; text: string }
 export type Thread = { id: number; from: string; subject: string; at: number; unread: boolean; folder: string; messages: Message[] }
-type OnChange = () => void
-type Stop = () => void
+export type OnChange = () => void
+export type Stop = () => void
 export pure fn fetchThreads(folder: string): Promise<Row[]>
 export pure fn fetchCounts(): Promise<Counts>
 export pure fn searchThreads(q: string): Promise<Row[]>
