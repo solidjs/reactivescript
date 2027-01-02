@@ -35,8 +35,12 @@ Mean tokens: Opus .rx 151k, React 83k; Haiku .rx 189k, React 142k.
 The three .rx Opus apps use neither `guess` nor `refresh`: each keeps its own ordered list of changes laid over the answers.
 
 ## Caveats
-- The .rx reference passes every test but still failed 6 of 34 random sessions when the pilot was graded. The React
-  reference fails none of 40.
+- The .rx reference passes every test but fails 6 of 34 random sessions (2, 17, 19, 20, 30, 34). Four are traced to two
+  Solid bugs, reduced to plain tests: a folder or a search that doesn't open while an accepted change is asked again (2, 30,
+  34: `solid/deferred-holds-new-page.md`; 34 by its symptom only), and a typed query with no `searching…` (20:
+  `solid/new-query-not-pending.md`). Two are the reference's own: a change to a search result whose folder's list hasn't
+  loaded doesn't show (17), and a later change accepted before an earlier one on the same thread gives way to it (19).
+  The React reference fails none of 40.
 - While grading, the random tester was found to answer a new request with data from before it was asked. That failed
   react-opus-2 four times and react-haiku-3 once, wrongly. It was fixed and every app was run again; all numbers here are
   from the fixed tester.
