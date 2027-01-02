@@ -9,7 +9,7 @@ import { getObserver } from "solid-js";
 import {
   createSignal, createMemo, createEffect, createOptimistic, createOptimisticStore, createStore, reconcile, createProjection, createDeferred, createErrorBoundary, createContext,
   Show, For, Loading, Errored, createComponent, dynamicComponent,
-  flush, untrack, latest, isPending, action, refresh, affects, until, onSettled, onFlush, NotReadyError, getOwner, runWithOwner, sharedConfig, omit,
+  flush, untrack, latest, isPending, action, refresh, affects, resolve, until, onSettled, onFlush, NotReadyError, getOwner, runWithOwner, sharedConfig, omit,
 } from "solid-js";
 import { getContext, setContext, $PROXY, $RECORD } from "@solidjs/signals";
 import { hydrate, render } from "@solidjs/web";
@@ -306,6 +306,7 @@ export function createApp(opts: { root: any; api?: Record<string, (...a: any[]) 
     /** An app build's form of `hoisted` + `reg` (CP-4c, #80): `get`'s hoisted flights, which `refresh` re-asks with it. */
     hoistedOf(get: Acc, hs: Acc[]) { hoistedOf.set(get, hs); },
     hoisted(name: string, get: Acc) { let l = hoistedBy.get(name); if (!l) hoistedBy.set(name, (l = [])); l.push(get); },
+    resolve: (get: Acc) => resolve(() => latestWhole(get())),              // AC-1: a store is pending only where it is read, and the action's later reads see the committed one, so its settled value is handed out as a copy (as `latest` does)
     until: (p: () => unknown) => until(p),                                   // AC-6
     onSettled: (f: () => void) => onSettled(f),                             // EF-7
     onFlush: (f: () => void) => onFlush(f),                                 // EF-8

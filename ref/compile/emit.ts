@@ -15,7 +15,7 @@ import type { Shape } from "../src/parse.ts";
 export class CompileError extends Error { name = "CompileError"; }
 type FnDecl = Extract<Decl, { k: "fn" }>;
 type Kind = "acc" | "src" | "val" | "fn" | "ifn" | "jfn" | "act" | "comp";
-type Bind = { kind: Kind; js: string; w?: string; fn?: FnDecl; prev?: string; client?: boolean; refs?: boolean[]; shape?: Shape; inst?: string; used?: boolean };   // used: the code written so far names it   // MO-10: jfn, a declared JS primitive (refs, shape); inst: an instance's raw result   // client: `client` JS (12 SF-5b)
+type Bind = { kind: Kind; equation?: boolean; js: string; w?: string; fn?: FnDecl; prev?: string; client?: boolean; refs?: boolean[]; shape?: Shape; inst?: string; used?: boolean };   // used: the code written so far names it   // MO-10: jfn, a declared JS primitive (refs, shape); inst: an instance's raw result   // client: `client` JS (12 SF-5b)
 
 class Env {
   vars = new Map<string, Bind>(); parent: Env | null;
@@ -241,7 +241,7 @@ class Gen {
       case "fn": return { kind: sig.instantiating || sig.params.some(p => p.ref) ? "ifn" : "fn", js: mg(alias), fn: { k: "fn", name, params: sig.params, decls: [], tail: { k: "lit", v: undefined } } as unknown as FnDecl };
       case "comp": return { kind: "comp", js: cm(alias) };
       case "action": return { kind: "act", js: mg(alias) };
-      case "source": case "eq": return { kind: "acc", js: mg(alias) };
+      case "source": case "eq": return { kind: "acc", equation: sig.kind === "eq", js: mg(alias) };
       default: return { kind: "val", js: mg(alias) };
     }
     const d = this.exportOf(path, name);
@@ -251,7 +251,7 @@ class Gen {
       case "fn": return { kind: d.params.some(p => p.ref) || d.decls.length ? "ifn" : "fn", js, fn: d };
       case "component": return { kind: "comp", js: cm(alias) };
       case "action": return { kind: "act", js };
-      case "source": case "eq": return { kind: "acc", js };
+      case "source": case "eq": return { kind: "acc", equation: d.k === "eq", js };
       default: return { kind: "val", js };
     }
   }
@@ -327,7 +327,7 @@ class Gen {
       if (d.k === "error" || d.k === "context") env.vars.set(d.name, { kind: "val", js: mg(d.name) });
       if (d.k === "source") env.vars.set(d.name, { kind: "src", js: mg(d.name), w: `w$${d.name}`, prev: this.u.prevOf.has(d.name) ? `p$${d.name}` : undefined });
       if (d.k === "eq" && unwrapServer(d.e)) { env.vars.set(d.name, { kind: "val", js: mg(d.name) }); continue; }   // SF-1d: a server fn, not an accessor
-      if (d.k === "eq") { const jf = d.e.k === "call" && d.e.f.k === "id" ? env.lookup(d.e.f.name) : undefined; if (jf?.kind === "jfn" && jf.shape === "comp") { env.vars.set(d.name, { kind: "comp", js: cm(d.name), inst: cm(d.name), shape: "comp" }); continue; } env.vars.set(d.name, { kind: "acc", js: mg(d.name), w: this.guessedEq(d) ? `w$${d.name}` : undefined, prev: this.u.prevOf.has(d.name) ? `p$${d.name}` : undefined, ...(jf?.kind === "jfn" ? { inst: `r$${d.name}`, shape: jf.shape } : {}) }); }
+      if (d.k === "eq") { const jf = d.e.k === "call" && d.e.f.k === "id" ? env.lookup(d.e.f.name) : undefined; if (jf?.kind === "jfn" && jf.shape === "comp") { env.vars.set(d.name, { kind: "comp", js: cm(d.name), inst: cm(d.name), shape: "comp" }); continue; } env.vars.set(d.name, { kind: "acc", equation: true, js: mg(d.name), w: this.guessedEq(d) ? `w$${d.name}` : undefined, prev: this.u.prevOf.has(d.name) ? `p$${d.name}` : undefined, ...(jf?.kind === "jfn" ? { inst: `r$${d.name}`, shape: jf.shape } : {}) }); }
     }
     const bound = new Map<string, () => boolean>();   // a real import's binding here → whether the page has no use for it, asked once its code is written
     for (const d of decls) if (d.k === "import" && !d.resolved) for (const { name, alias } of d.names) {
@@ -554,7 +554,13 @@ class Gen {
       case "peek": return `__rt.untrack(() => ${go(e.e)})`;
       case "await": {
         if (this.hoisted.has(e)) return `${this.hoisted.get(e)}()`;
-        if (ctx.imp) return ctx.gen ? `(yield __rt.awaited(${e.e.k === "id" && ctx.held?.has(e.e) ? `__h.take(${go(e.e)})` : go(e.e)}))` : ctx.async ? `(await __rt.awaited(${go(e.e)}))` : go(e.e);
+        if (ctx.imp) {
+          const b = !e.stream && e.e.k === "id" ? env.lookup(e.e.name) : undefined;
+          const value = b?.equation ? `__rt.resolve(${b.js})` : go(e.e);
+          const held = ctx.gen && e.e.k === "id" && ctx.held?.has(e.e);
+          const y = held ? `__h.take(${value})` : value;
+          return ctx.gen ? `(yield __rt.awaited(${y}))` : ctx.async ? `(await __rt.awaited(${y}))` : y;
+        }
         if (!ctx.tail) throw new CompileError("`await` outside an equation's result position is not lowered yet");
         return e.stream ? go(e.e) : `__rt.awaited(${go(e.e)})`;                                      // the memo returns the flight (R-1): a stream for `await*`, else its one answer
       }

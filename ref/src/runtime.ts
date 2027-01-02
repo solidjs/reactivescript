@@ -1143,26 +1143,33 @@ export class Runtime {
   private fireSettled(f: () => unknown) { if (typeof f() === "function") throw new RuleError("SETTLED_CLEANUP_UNOWNED", "an onSettled callback returned a cleanup: there is no region to bind it to (EF-7)"); }
 
   // ---- until (AC-6; Solid D-31) ----
-  private untils: { flight: Flight; pred: Expr; region: Region; env?: Map<string, unknown> }[] = [];
+  private untils: { flight: Flight; reading: boolean; pred: Expr; region: Region; env?: Map<string, unknown> }[] = [];
   private authoritative = false;
   private untilSeq = 0;
   /** `until(() => p)`: a flight that resolves the first time `p`, read in the authoritative view, settles truthy. */
   private until(pred: Expr | undefined, region: Region, env?: Map<string, unknown>): Flight {
     if (!pred || pred.k !== "fn" || pred.stmts) throw new RuleError("UNTIL_PREDICATE", "until takes a predicate, `until(() => e)`");
-    const w = { flight: new Flight(`until#${this.untilSeq++}`), pred: pred.body, region, env };
-    const r = this.untilEval(w);
+    return this.waitFor(pred.body, region, env, false);
+  }
+  /** AC-1 accepts any settled reading. AC-6 needs authoritative confirmation. */
+  private waitFor(pred: Expr, region: Region, env: Map<string, unknown> | undefined, reading: boolean): Flight {
+    const w = { flight: new Flight(`until#${this.untilSeq++}`), pred, region, env, reading };
+    const r = reading && this.pendingWrites.length > 0 ? null : this.untilEval(w);   // AC-1: the run's own writes land first (`n := 2; await x` waits for x's answer to the new n, as Solid's resolve does)
     if (r) { w.flight.state = r.state; w.flight.value = r.value; w.flight.first = r; } else this.untils.push(w);
     return w.flight;
   }
-  /** The predicate in the authoritative view: guesses, and what is derived from them, are invisible (a guess never confirms itself);
-   *  pending is "not yet"; a failure rejects. */
-  private untilEval(w: { pred: Expr; region: Region; env?: Map<string, unknown> }): { state: "resolved" | "rejected"; value: unknown } | null {
-    const was = this.authoritative, dm = this.demandMode, tr = this.tracking; this.authoritative = true; this.demandMode = true; this.tracking = null;   // a live read of σ′ (staged truth reads normally), not a snapshot of σ
+  /** Both waits retry pending reads and reject failures. Only until requires truth and ignores guesses. */
+  private untilEval(w: { reading: boolean; pred: Expr; region: Region; env?: Map<string, unknown> }): { state: "resolved" | "rejected"; value: unknown } | null {
+    const was = this.authoritative, dm = this.demandMode, tr = this.tracking; this.authoritative = !w.reading; this.demandMode = true; this.tracking = null;   // a live read of σ′ (staged truth reads normally), not a snapshot of σ
     try {
       const v = this.ev(w.pred, w.region, w.env);
+      // A re-ask already in flight when the reader joins keeps the screen
+      // quiet, but a new read of the underlying equation waits for its answer.
+      const node = w.reading ? this.nodeOf(w.pred, w.region, w.env) : null;
+      if (node && !node.hasGuess && !node.deferred && this.reaskOut(node)) return null;
       if (v instanceof PendingVal) return null;
       if (v instanceof ErrVal) return { state: "rejected", value: v.err };
-      return v ? { state: "resolved", value: v } : null;
+      return w.reading || v ? { state: "resolved", value: v } : null;
     } catch (e) {
       if (e === NOT_YET) return null;
       if (e instanceof RuleError) throw e;
@@ -1241,7 +1248,11 @@ export class Runtime {
             if (awaited) {                                                 // statement-level await (AC-1), with its catch: suspend the run on a pending flight
               const bind = s.k === "let" ? s.name : null;
               let v: unknown;
-              try { v = this.ev(awaited.e, region, env); if (v instanceof Flight && awaited.e.k === "id" && run.holds?.sites.has(awaited.e)) run.holds.taken.add(v); } catch (err) { if (err instanceof RuleError) throw err; if (!land(bind, caught, false, err)) return undefined; continue; }
+              try {
+                const equation = !awaited.stream && awaited.e.k === "id" && this.nodeOf(awaited.e, region, env)?.kind === "eq";
+                v = equation ? this.waitFor(awaited.e, region, env, true) : this.ev(awaited.e, region, env);
+                if (v instanceof Flight && awaited.e.k === "id" && run.holds?.sites.has(awaited.e)) run.holds.taken.add(v);
+              } catch (err) { if (err instanceof RuleError) throw err; if (!land(bind, caught, false, err)) return undefined; continue; }
               if (v instanceof Flight && v.state === "pending") { run.flight = v; run.bind = bind; run.caught = caught; this.suspended.push(run); return undefined; }
               if (!land(bind, caught, !(v instanceof Flight && v.state === "rejected"), v instanceof Flight ? v.value : v)) return undefined;
               continue;

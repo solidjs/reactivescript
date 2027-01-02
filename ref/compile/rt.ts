@@ -10,7 +10,7 @@ import { getObserver } from "@solidjs/signals";
 import { Show, For, Loading, Errored, dynamicComponent } from "solid-js";
 import {
   createSignal, createMemo, createEffect, createRenderEffect, createRoot, createOptimistic, createOptimisticStore, createStore, reconcile, createProjection, createDeferred,
-  flush, untrack, latest, isPending, action, refresh, affects, until, onSettled, onFlush, NotReadyError, createContext, getContext, setContext, getOwner, runWithOwner, $PROXY, $RECORD, createErrorBoundary, omit,
+  flush, untrack, latest, isPending, action, refresh, affects, resolve, until, onSettled, onFlush, NotReadyError, createContext, getContext, setContext, getOwner, runWithOwner, $PROXY, $RECORD, createErrorBoundary, omit,
 } from "@solidjs/signals";
 
 // 05 H-9 / Solid D-23: `isPending(fn)` judges the reads fn makes, never its return value, so `pending? x` over a structured
@@ -313,6 +313,7 @@ export function createApp(opts: { api?: Record<string, (...a: any[]) => unknown>
     },
     hoistedOf(get: Acc, hs: Acc[]) { hoistedOf.set(get, hs); },   // an app build's form of `hoisted` + `reg` (CP-4c, #80)
     hoisted(name: string, get: Acc) { let l = hoistedBy.get(name); if (!l) hoistedBy.set(name, (l = [])); l.push(get); },
+    resolve: (get: Acc) => resolve(() => latestWhole(get())),              // AC-1: a store is pending only where it is read, and the action's later reads see the committed one, so its settled value is handed out as a copy (as `latest` does)
     until: (p: () => unknown) => until(p),                                   // AC-6
     onSettled: (f: () => void) => onSettled(f),                             // EF-7
     onFlush: (f: () => void) => onFlush(f),                                 // EF-8

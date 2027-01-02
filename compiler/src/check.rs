@@ -1417,6 +1417,12 @@ impl<'a> Checker<'a> {
         }
         None
     }
+    // R-1a applies to declared equations, including imports. A ref
+    // parameter can instead stand for a source containing a promise.
+    fn equation_operand(&self, e: &Expr, env: EId) -> bool {
+        let ExprKind::Id(name) = &e.k else { return false };
+        self.lookup(env, name).is_some_and(|s| self.syms[s].kind == SymKind::Eq && !self.syms[s].param)
+    }
     fn new_sym(&mut self, s: Sym<'a>) -> SId {
         self.syms.push(s);
         self.syms.len() - 1
@@ -2706,6 +2712,14 @@ impl<'a> Checker<'a> {
                         "AWAIT_IN_EXPRESSION",
                         "AC-1",
                         format!("`{}` inside an expression of imperative scope: a run suspends only at a statement — bind it first, `let v = {}` (a `catch (e) => alt` may follow it)", sh, sh),
+                    );
+                }
+                if !ctx.imperative && self.equation_operand(inner, env) {
+                    let n = show(inner);
+                    self.err(
+                        "REDUNDANT_AWAIT",
+                        "R-1",
+                        format!("`{n}` is already an equation. Read `{n}` directly in reactive scope. Pending propagates through the read."),
                     );
                 }
                 self.awaited_calls.insert(&**inner as *const Expr);
@@ -5018,6 +5032,11 @@ impl<'a> Checker<'a> {
                 if let Some(i) = init {
                     let f = self.fails_of(i, env, imp, bound);
                     out.add(f);
+                }
+                // AC-1: an equation's answer already carries its failures through
+                // fails_of above. Reading it adds no new promise rejection.
+                if imp && self.equation_operand(inner, env) {
+                    return out;
                 }
                 for c in self.rejects(inner, env, &mut HashSet::new()) {
                     out.cls.insert(c);

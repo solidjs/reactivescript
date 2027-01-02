@@ -108,19 +108,24 @@ to indicate a change in inputs. A quiet `refresh` leaves the indicator off.
 Keep one deferred reading per sensor and select among them when the chart switches sensors. Deferring the
 selection itself could put one sensor's reading under another sensor's name.
 
-### When an action needs one settled answer
+### When an action needs one reading
 
-Await a specific promise to follow that request. To follow the current reading even if another
-request starts while you wait, read the equation inside `until` (AC-6).
+Read `temperature` directly to capture what the user saw. If the action needs a reading
+that is still pending, await the named equation (AC-1).
 
 ```rx
-const reading = await until(() => ({ value: temperature }))
+const reading = await temperature
 ```
 
-A pending read keeps the action waiting. The first truthy result ends the wait. The object lets
-even a settled `0` or `null` end it, so the action can decide what to do with that value.
-If the read fails, `until` fails with the same error, so catch it in the action's `try`.
-Use `await until(() => temperature > 0)` if you want to keep waiting through zero.
+If a new request takes over while the action waits, the read follows it. Zero and `null`
+both end the wait. Catch any failure the equation lets through. Await a captured promise
+to follow that specific request instead.
+
+This uses the ordinary view, including guesses and the previous answer of a deferred
+equation. It starts no refresh. To wait for confirmation
+above freezing, use `await until(() => temperature > 0)` (AC-6).
+
+In another equation, write `copy = temperature`. Pending already propagates there.
 
 ## 2. Failures: a region where they're read
 

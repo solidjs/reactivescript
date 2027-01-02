@@ -61,6 +61,8 @@ Expr      ::= TypeScript's, without assignment, `this`, `function`, `new` on rea
 - A handler launches an action and goes on without waiting for it. An action that awaits another action waits for
   it; that await can't fail, since every action catches its own failures (AC-1, R-f-6).
 - `await` is a statement: `await f(x)` or `let r = await f(x)`, optionally `… catch (e) => alt` (AC-1).
+  With a named equation, `const r = await x` follows pending work to one settled reading. In reactive scope,
+  read `x` directly. Writing `await x` there gives `REDUNDANT_AWAIT` (R-1).
 - A failure inside the body must be caught there: `try { … } catch (e) { … }` (R-f-6, AC-7). The catch runs inside the
   same change: its writes land with the body's end. A rejected body commits its plain writes and reverts its guesses
   (AC-1, DV-2).

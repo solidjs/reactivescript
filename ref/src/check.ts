@@ -1019,6 +1019,10 @@ class Checker {
       case "un": case "spread": case "omit": go(e.e); return;
       case "await":
         if (ctx.scope === "imperative" && !this.stmtAwaits.has(e)) this.err("AWAIT_IN_EXPRESSION", "AC-1", `\`${show(e)}\` inside an expression of imperative scope: a run suspends only at a statement — bind it first, \`let v = ${show(e)}\` (a \`catch (e) => alt\` may follow it)`);
+        if (ctx.scope === "reactive" && e.e.k === "id") {
+          const n = e.e.name, s = env.lookup(n);
+          if (s?.kind === "eq" && !s.param) this.err("REDUNDANT_AWAIT", "R-1", `\`${n}\` is already an equation. Read \`${n}\` directly in reactive scope. Pending propagates through the read.`);
+        }
         this.awaitedCalls.add(e.e); go(e.e); if (e.init) go(e.init); return;
       case "serverfn": {                                                                   // SF-1d: as \`server fn\`, wherever it is written
         const inner = new Env(env, env.region);
@@ -1575,7 +1579,13 @@ class Checker {
         if (c.contract) { for (const x of c.contract.fails) out.cls.add(x); return out; }
         for (const p of this.provisions) if (p.key === c.key) addF(out, this.failsOf(p.e, p.env, false, new Map())); return out;
       }
-      case "await": go(e.e); if (e.init) go(e.init); for (const c of this.rejects(e.e, env, new Set())) out.cls.add(c); return out;
+      case "await": {
+        go(e.e); if (e.init) go(e.init);
+        const s = imp && e.e.k === "id" ? env.lookup(e.e.name) : undefined;
+        if (s?.kind === "eq" && !s.param) return out;
+        for (const c of this.rejects(e.e, env, new Set())) out.cls.add(c);
+        return out;
+      }
       case "throw": go(e.e); out.cls.add(this.classOf(e.e, env, bound)); return out;
       case "catch": {
         const inner = this.failsOf(e.e, env, imp, bound); const c = catchOf(e.classes);
