@@ -55,6 +55,8 @@ export async function runTest(browser, url, test) {
     async pending() { return page.evaluate(() => globalThis.__flights.pending()); },
     async asked() { return page.evaluate(() => globalThis.__flights.asked()); },
     async land(key, value) { await settle(); await page.evaluate(([k, v]) => globalThis.__flights.land(k, v), [key, value]); await settle(); },
+    async landOne(key, i, value) { await settle(); await page.evaluate(([k, n, v]) => globalThis.__flights.landOne(k, n, v), [key, i, value]); await settle(); },
+    async inAirCount(key) { await settle(); return page.evaluate(k => globalThis.__flights.count(k), key); },
     /** land `key` if the app asked it and it is still in the air (for answers an app may serve from a cache) */
     async landIfAsked(key, value) { if ((await app.pending()).includes(key)) await app.land(key, value); },
     /** the one request to `fn` in the air, whatever its arguments (for arguments whose formatting is the app's) */

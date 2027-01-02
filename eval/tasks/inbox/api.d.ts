@@ -1,0 +1,10 @@
+export type Folder = "inbox" | "archive";
+export type Row = { id: number; from: string; subject: string; at: number; unread: boolean; folder: Folder };
+export type Message = { id: number; from: string; text: string };
+export function fetchThreads(folder: Folder): Promise<Row[]>;
+export function fetchCounts(): Promise<{ inbox: number; archive: number }>;
+export function searchThreads(q: string): Promise<Row[]>;
+export function fetchThread(id: number): Promise<Row & { messages: Message[] }>;
+export function setUnread(ids: number[], unread: boolean): Promise<{ ids: number[] }>;
+export function moveThreads(ids: number[], folder: Folder): Promise<{ ids: number[] }>;
+export function watchMailbox(onChange: () => void): () => void;

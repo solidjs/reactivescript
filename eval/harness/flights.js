@@ -26,6 +26,14 @@ const control = {
     if (!fs.length) throw new Error(`no flight in the air for ${key}; in the air: ${control.pending().join(" | ") || "none"}`);
     for (const f of fs) { f.settled = true; f.resolve(structuredClone(value)); }
   },
+  /** answer one of the calls asked with this key, the `i`th still in the air (0 the oldest, -1 the newest) */
+  landOne(key, i, value) {
+    const f = open(key).at(i);
+    if (!f) throw new Error(`no flight ${i} in the air for ${key}`);
+    f.settled = true; f.resolve(structuredClone(value));
+  },
+  /** how many calls with this key are in the air */
+  count: key => open(key).length,
   fail(key, message) {
     const fs = open(key);
     if (!fs.length) throw new Error(`no flight in the air for ${key}; in the air: ${control.pending().join(" | ") || "none"}`);

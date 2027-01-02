@@ -1,0 +1,15 @@
+// src/api.js, as .rx sees it. fetchThreads, fetchCounts, searchThreads and fetchThread are loaders (safe to ask from
+// an equation); setUnread and moveThreads write; watchMailbox calls `onChange` until the function it returns is called.
+export type Row = { id: number; from: string; subject: string; at: number; unread: boolean; folder: string }
+export type Counts = { inbox: number; archive: number }
+export type Message = { id: number; from: string; text: string }
+export type Thread = { id: number; from: string; subject: string; at: number; unread: boolean; folder: string; messages: Message[] }
+type OnChange = () => void
+type Stop = () => void
+export pure fn fetchThreads(folder: string): Promise<Row[]>
+export pure fn fetchCounts(): Promise<Counts>
+export pure fn searchThreads(q: string): Promise<Row[]>
+export pure fn fetchThread(id: number): Promise<Thread>
+export fn setUnread(ids: number[], unread: boolean): Promise<{ ids: number[] }>
+export fn moveThreads(ids: number[], folder: string): Promise<{ ids: number[] }>
+export fn watchMailbox(onChange: OnChange): Stop
