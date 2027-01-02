@@ -9,8 +9,8 @@
 // Every frame:
 // - agree: the open folder's count is its number of unread rows, and the open thread's folder is its row's, unless
 //   `status` says "updating" or "can't update".
-// - change: a thread shows the last change made to it for as long as that one is unanswered, and also once it was
-//   accepted while an earlier one is still unanswered (unless someone else changed the thread since).
+// - change: a thread shows the last change made to it while that one is unanswered, and also once it was accepted,
+//   whatever else is out (until someone else changes the thread).
 // - checks: `selected` counts the checked boxes, and each bulk button is enabled exactly when it would change something.
 // - search: rows match the query `results-for` names; while the input holds another query, `searching…` or an error shows.
 // - thread: the messages shown are the shown thread's.
@@ -19,7 +19,8 @@
 // - last-change: reads what the click did; gone after `undo`.
 // - gone: someone else's change, or an update that fails, leaves what was on screen (no `loading`, no empty list).
 // Settled (nothing in the air, nothing queued, `status` clear):
-// - lists, results, counts and the open thread are the server's; `last-change` and `change-error` are as the brief says.
+// - lists, results, counts and the open thread are the server's; `last-change` and `change-error` are as the brief says
+//   (an error is gone after an accepted change that was made once the error was there).
 // At the end every retry is clicked, reads stop failing, and both folders are looked at.
 // Allowances, the same for every arm:
 // - Changes that overlap may settle together: a declined one is looked at only when none is waiting.
@@ -84,7 +85,7 @@ async function session(browser, url, seed, steps, log) {
     for (const [k, n] of Object.entries(s.counts)) {
       if (isWrite(k)) {
         const have = sent.filter(w => w.key === k && w.state === "air");
-        for (let i = have.length; i < n; i++) { sent.push({ key: k, ...parse(k), time: ++time, state: "air", fate: have[0]?.fate ?? (r() < 0.2 ? "declined" : "accepted") }); queued = Math.max(0, queued - 1); }
+        for (let i = have.length; i < n; i++) { sent.push({ key: k, ...parse(k), time: ++time, after: answers, state: "air", fate: have[0]?.fate ?? (r() < 0.2 ? "declined" : "accepted") }); queued = Math.max(0, queued - 1); }
       } else if (snaps.get(k)?.n !== n) snaps.set(k, { n, answer: structuredClone(box.answer(k)) });
     }
     for (const k of snaps.keys()) if (!s.counts[k]) snaps.delete(k);
@@ -124,12 +125,11 @@ async function session(browser, url, seed, steps, log) {
     const must = new Map();
     if (!queued) for (const w of sent) for (const id of w.ids) must.set(`${id}.${w.field}`, w);
     for (const [k, w] of [...must]) {
-      const [id, field] = k.split("."); const waiting = sent.some(o => o !== w && o.state === "air" && o.field === field && o.ids.includes(Number(id)));
-      if (w.state === "air" || (w.state === "accepted" && waiting && !(touched.get(k) > w.time))) must.set(k, w.to); else must.delete(k);
+if (w.state === "air" || (w.state === "accepted" && !(touched.get(k) > w.time))) must.set(k, w); else must.delete(k);
     }
-    for (const [k, to] of must) {
+    for (const [k, { to, state }] of must) {
       const [idt, field] = k.split("."); const id = Number(idt); const x = rows.find(y => y.t.id === id), t = box.get(id);
-      const what = `${t.from} was ${field === "unread" ? (to ? "marked unread" : "marked read") : `moved to ${to}`} and the server hasn't answered`;
+      const what = `${t.from} was ${field === "unread" ? (to ? "marked unread" : "marked read") : `moved to ${to}`} and the server ${state === "air" ? "hasn't answered" : "accepted it"}`;
       if (field === "unread" && x && x.unread !== to) return note("change", `${what}; its row reads "${x.text}"`);
       if (field === "folder") {
         if (x?.folder && x.folder !== to) return note("change", `${what}; its row reads "${x.text}"`);
@@ -177,7 +177,7 @@ async function session(browser, url, seed, steps, log) {
     if (wantLast ? !(s.last ?? "").includes(wantLast) : !!s.last) return note("settled: last-change", `reads ${JSON.stringify(s.last)}, the latest change is ${JSON.stringify(wantLast)}`);
     const w = sent.at(-1);
     if (w?.state === "declined" && !(s.error ?? "").includes("change error: declined")) return note("settled: error", `the last change was declined and [change-error] shows ${JSON.stringify(s.error)}`);
-    if (w?.state === "accepted" && sent.every(x => x.answered <= w.answered) && s.error) return note("settled: error", `the last change was accepted and [change-error] still shows "${s.error}"`);
+    if (w?.state === "accepted" && sent.every(x => x.state !== "declined" || x.answered <= w.after) && s.error) return note("settled: error", `the last change was accepted and [change-error] still shows "${s.error}"`);
   }
 
   async function answerOne(keys, { failReads = true } = {}) {

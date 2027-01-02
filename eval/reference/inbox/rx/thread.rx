@@ -1,0 +1,63 @@
+// The open thread: a region per thread (a `for` over the one that is open), so its question, and what it says about it,
+// live and end with it. Closing it or opening another waits for nothing, and a late answer has nowhere to show.
+
+import pure { fetchThread } from "./api"
+import { Thread, watchMailbox } from "./api"
+import { threads, openId, current, edit, mark, retries, show, tell } from "./mail.rx"
+
+type Answer = { thread: Thread | null; message: string }
+fn answered(t: Thread): Answer => ({ thread: t, message: "" })
+// a failure to come up to date keeps what was there
+fn stay(was: Answer | null, now: Answer): Answer => now.thread == null && was != null && was.thread != null ? { thread: was.thread, message: now.message } : now
+
+component Reading(props: { id: number }) {
+  ans = await fetchThread(props.id).then(answered) catch (e) => ({ thread: null, message: e.message })
+  open = stay(pre open -> null, ans)
+
+  effect () {
+    return watchMailbox(() => { refresh ans })
+  }
+  before = peek(retries)
+  effect (retries) {
+    if ($0 > before) { refresh ans }
+  }
+  effect (open.thread == null ? "" : open.message) {
+    tell($0)
+    return () => { tell("") }
+  }
+
+  {loading fallback { <p>loading thread</p> } {
+    {if open.thread == null {
+      <p>thread error: {open.message}{" "}<button data-testid="retry-thread" onClick={() => {
+        affects ans
+        refresh ans
+      }}>retry</button></p>
+      {if pending? ans { <p>loading thread</p> }}
+    } else {
+      <h2>{open.thread.subject}</h2>
+      <p>in {current(open.thread, threads).folder}</p>
+      <ul>
+        {for m in open.thread.messages { <li data-testid="message">{m.from}: {m.text}</li> }}
+      </ul>
+      <button data-testid="keep-unread" onClick={() => {
+        let id = props.id
+        onFlush(() => { show(null) })
+        mark(id, true)
+      }}>keep unread</button>{" "}
+      {if current(open.thread, threads).folder == "inbox" {
+        <button data-testid="archive-open" onClick={() => {
+          let id = props.id
+          onFlush(() => { show(null) })
+          edit({ kind: "move", unread: false, folder: "archive", ids: [id] })
+        }}>archive</button>
+      }}
+    }}
+  }}
+}
+
+export component OpenThread() {
+  <section data-testid="thread">
+    {if openId == null { <p>select a thread</p> }}
+    {for id in openId == null ? [] : [openId] { <Reading id={id} /> }}
+  </section>
+}

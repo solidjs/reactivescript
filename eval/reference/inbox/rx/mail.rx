@@ -7,8 +7,8 @@
 // Every question answers a value, also when it fails: a failure to bring the app up to date keeps what was there
 // (`pre`, the value before), and is shown beside it.
 
-import pure { fetchThreads, fetchCounts, searchThreads, fetchThread } from "./api"
-import { setUnread, moveThreads, Row, Counts, Thread } from "./api"
+import pure { fetchThreads, fetchCounts, searchThreads } from "./api"
+import { setUnread, moveThreads, Row, Counts } from "./api"
 
 export type Failed = { message: string }
 type Lists = { rows: Row[] | null; message: string }
@@ -31,6 +31,11 @@ type Kept = { inbox: Row[] | null; archive: Row[] | null }
 fn next(was: Kept, a: Lists, b: Lists): Kept =>
   (a.rows == null || b.rows == null) && was.inbox != null && was.archive != null ? was : { inbox: a.rows ?? was.inbox, archive: b.rows ?? was.archive }
 deferred lists = next(pre lists -> { inbox: null, archive: null }, inboxAns, archiveAns)
+// what went wrong with the last answer. `deferred`, like the lists: a folder opened while they are asked again shows what
+// is here, and doesn't wait.
+export deferred inboxProblem = inboxAns.message
+export deferred archiveProblem = archiveAns.message
+export deferred countsProblem = countsAns.message
 deferred countsKept = countsAns.counts == null ? pre countsKept -> null : countsAns.counts
 
 // Every thread, in one store: a change guesses on its threads' fields, and each folder's list follows.
@@ -54,14 +59,13 @@ q = search.trim()
 export resultsAns = await (q == "" ? null : searchThreads(q).then(rowsOf)) catch (e) => ({ rows: null, message: e.message })
 export results = resultsAns == null ? null : stay(pre results -> null, { q: q, rows: resultsAns.rows, message: resultsAns.message })
 
-// The open thread, the same way.
+// The open thread. What it shows is asked where it is shown (thread.rx); `threadProblem` is its failure to keep up, which
+// `status` tells.
 export source openId: number | null := null
-type Open = { id: number; thread: Thread | null; message: string }
-fn opened(t: Thread): Open => ({ id: t.id, thread: t, message: "" })
-fn stayOpen(was: Open | null, now: Open): Open =>
-  now.thread == null && was != null && was.id == now.id && was.thread != null ? { ...was, message: now.message } : now
-export openAns = await (openId == null ? null : fetchThread(openId).then(opened)) catch (e) => ({ id: openId ?? 0, thread: null, message: e.message })
-export open = openAns == null ? null : stayOpen(pre open -> null, openAns)
+export source threadProblem: string := ""
+export action tell(problem: string) {
+  threadProblem := problem
+}
 
 export source changeError: string := ""
 export source last: Last | null := null
@@ -78,29 +82,26 @@ action change(kind: string, ids: number[], unread: boolean, folder: string, keep
     last := says
     guess last := says
   }
-  if (kind == "mark") {
-    guess threads := ts => ts.map(r => ids.includes(r.id) ? { ...r, unread: unread } : r)
-  } else {
-    guess threads := ts => ts.map(r => ids.includes(r.id) ? { ...r, folder: folder } : r)
-  }
-  // accepted, it is true even if asking again fails, so it is written too
+  guess threads := ts => ts.map(r => !ids.includes(r.id) ? r : kind == "mark" ? { ...r, unread: unread } : { ...r, folder: folder })
   try {
-    if (kind == "mark") {
-      let done = await setUnread(ids, unread)
-      threads := ts => ts.map(r => done.ids.includes(r.id) ? { ...r, unread: unread } : r)
-    } else {
-      let done = await moveThreads(ids, folder)
-      threads := ts => ts.map(r => done.ids.includes(r.id) ? { ...r, folder: folder } : r)
+    let done = await (kind == "mark" ? setUnread(ids, unread) : moveThreads(ids, folder))
+    refresh inboxAns
+    refresh archiveAns
+    refresh countsAns
+    // The new lists say what came of it. Accepted, it is true even if they don't come, so then it is written here.
+    let asked = await until(() => ({ here: inboxAns.rows != null && archiveAns.rows != null }))
+    if (!asked.here) {
+      threads := ts => ts.map(r => !done.ids.includes(r.id) ? r : kind == "mark" ? { ...r, unread: unread } : { ...r, folder: folder })
     }
   } catch (e) {
     changeError := e.message
     if (says != null) {
       last := l => l != null && l.seq == says.seq ? null : l
     }
+    refresh inboxAns
+    refresh archiveAns
+    refresh countsAns
   }
-  refresh inboxAns
-  refresh archiveAns
-  refresh countsAns
 }
 
 fn inverse(c: Edit): Edit => ({
@@ -141,16 +142,14 @@ export action update() {
 }
 export updating = pending? inboxAns || pending? archiveAns || pending? countsAns
 
-// The results and the open thread are asked again on their own, and quietly: each is a question the user may change
-// meanwhile, and a new query or another thread must not wait for the lists.
+// The results are asked again on their own, and quietly: a new query must not wait for the lists.
 export action updateResults() {
   refresh resultsAns
 }
-export action updateOpen() {
-  refresh openAns
-}
-export action updateAll() {
+/** try everything on screen again; the open thread's region follows `retries` */
+export source retries := 0
+export action retry() {
   onFlush(() => { update() })
   onFlush(() => { updateResults() })
-  onFlush(() => { updateOpen() })
+  onFlush(() => { retries := n => n + 1 })
 }

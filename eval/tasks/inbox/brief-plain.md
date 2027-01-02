@@ -55,9 +55,9 @@ open thread. These hold for all of them:
    says so, with the word `updating` or the message in 6.
 2. **Changes show straight away**, in every place the thread shows, and stay on screen until the server answers them,
    whatever else arrives meanwhile.
-3. **A declined change goes back** in every place, and `change-error` shows `change error: <message>`. Once a later
-   change is accepted, the error is gone. If the later change is declined, its error shows instead. Until the later
-   change is answered, the old error may stay or go.
+3. **A declined change goes back** in every place, and `change-error` shows `change error: <message>`. When a
+   change made after that is accepted, the error is gone. If that change is declined, its error shows instead. Until it
+   is answered, the old error may stay or go.
 4. **Changes that overlap may settle one by one or together.** When several changes are waiting for the server, what
    came of each (kept, or taken back with its error) may show as it is answered, or all at once when the last of them
    is.

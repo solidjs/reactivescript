@@ -59,8 +59,8 @@ function server(app) {
   s.read = async key => app.land(key, box.answer(key));
   /** answer every read in the air, and what the app asks next, until it asks nothing more */
   s.reads = async () => { for (let i = 0; i < 8; i++) { await app.exists("threads"); const ks = await reads(); if (!ks.length) return; for (const k of ks) if ((await app.pending()).includes(k)) await s.read(k); } };
-  /** the server accepts a change. Changes to the same threads are handled in the order they were sent. */
-  s.accept = async key => {
+  /** the server accepts a change, and answers what the app asks again because of it (not with `again: false`). Changes to the same threads are handled in the order they were sent. */
+  s.accept = async (key, { again = true } = {}) => {
     await app.inAir(key);
     const before = new Set(await reads());
     const w = parseWrite(key);
@@ -72,7 +72,7 @@ function server(app) {
     if (!handled.has(key)) box.apply(key);
     handled.delete(key);
     await app.land(key, { ids: w.ids });
-    await answerAsked(before);
+    if (again) await answerAsked(before);
   };
   /** the server declines a change: none of its threads changed */
   s.decline = async (key, message) => {

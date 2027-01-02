@@ -3,63 +3,30 @@
 
 import { watchMailbox, Row } from "./api"
 import {
-  inboxAns, archiveAns, countsAns, threads, inbox, archived, inboxUnread, archiveUnread, inboxLoaded, archiveLoaded, search, resultsAns, results,
-  openId, openAns, open, changeError, last, current, edit, undo, mark, type, show, update, updateAll, updating
+  inboxProblem, archiveProblem, countsProblem, threads, inbox, archived, inboxUnread, archiveUnread, inboxLoaded, archiveLoaded, search, resultsAns, results,
+  threadProblem, changeError, last, current, edit, undo, mark, type, show, update, retry, updateResults, updating
 } from "./mail.rx"
+import { OpenThread } from "./thread.rx"
 
 component Status() {
   // a first load that failed is shown where the content would be; the counts have no other place
-  problem = countsAns.message != "" ? countsAns.message
-    : inboxAns.message != "" && inboxLoaded ? inboxAns.message
-    : archiveAns.message != "" && archiveLoaded ? archiveAns.message
+  problem = countsProblem != "" ? countsProblem
+    : inboxProblem != "" && inboxLoaded ? inboxProblem
+    : archiveProblem != "" && archiveLoaded ? archiveProblem
     : ""
-  more = results != null && results.rows != null && results.message != "" ? results.message
-    : open != null && open.thread != null ? open.message : ""
+  more = results != null && results.rows != null && results.message != "" ? results.message : threadProblem
   <p data-testid="status" role="status">
     {if updating {
       <span>updating</span>
     } else if problem != "" {
-      <span>can't update: {problem}{" "}<button data-testid="retry-update" onClick={() => { updateAll() }}>retry</button></span>
+      <span>can't update: {problem}{" "}<button data-testid="retry-update" onClick={() => { retry() }}>retry</button></span>
     } else if more != "" {
-      <span>can't update: {more}{" "}<button data-testid="retry-update" onClick={() => { updateAll() }}>retry</button></span>
+      <span>can't update: {more}{" "}<button data-testid="retry-update" onClick={() => { retry() }}>retry</button></span>
     }}
   </p>
 }
 
 fn badge(n: number | null): string => n == null ? "" : ` (${n})`
-
-component OpenThread() {
-  <section data-testid="thread">
-    {if pending? openAns && latest openId != openId { <p>loading thread</p> }}
-    {if open == null {
-      <p>select a thread</p>
-    } else if open.thread == null {
-      <p>thread error: {open.message}{" "}<button data-testid="retry-thread" onClick={() => {
-        affects openAns
-        refresh openAns
-      }}>retry</button></p>
-      {if pending? openAns { <p>loading thread</p> }}
-    } else {
-      <h2>{open.thread.subject}</h2>
-      <p>in {current(open.thread, threads).folder}</p>
-      <ul>
-        {for m in open.thread.messages { <li data-testid="message">{m.from}: {m.text}</li> }}
-      </ul>
-      <button data-testid="keep-unread" onClick={() => {
-        let id = open.thread.id
-        onFlush(() => { show(null) })
-        mark(id, true)
-      }}>keep unread</button>{" "}
-      {if current(open.thread, threads).folder == "inbox" {
-        <button data-testid="archive-open" onClick={() => {
-          let id = open.thread.id
-          onFlush(() => { show(null) })
-          edit({ kind: "move", unread: false, folder: "archive", ids: [id] })
-        }}>archive</button>
-      }}
-    }}
-  </section>
-}
 
 // A list on screen, and what can be done to many of its rows at once. The checks are this list's: opening a folder
 // makes a new one, a new query empties them, and a row takes its check along when it leaves.
@@ -131,7 +98,10 @@ export default component App() {
   source folder: string := "inbox"
 
   effect () {
-    return watchMailbox(() => { updateAll() })
+    return watchMailbox(() => {
+      onFlush(() => { update() })
+      onFlush(() => { updateResults() })
+    })
   }
 
   action go(f: string) {
@@ -163,9 +133,9 @@ export default component App() {
           <List rows={results.rows ?? []} found={true} />
         }}
       } else if folder == "inbox" {
-        {if inboxLoaded { <List rows={inbox} found={false} /> } else { <Opening message={inboxAns.message} /> }}
+        {if inboxLoaded { <List rows={inbox} found={false} /> } else { <Opening message={inboxProblem} /> }}
       } else {
-        {if archiveLoaded { <List rows={archived} found={false} /> } else { <Opening message={archiveAns.message} /> }}
+        {if archiveLoaded { <List rows={archived} found={false} /> } else { <Opening message={archiveProblem} /> }}
       }}
     </section>
     <OpenThread />

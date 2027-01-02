@@ -266,6 +266,16 @@ export default withServer([
     await s.notSee("change-error", "no access");
   } },
 
+  { name: "an accepted change doesn't go back while the app asks again, nor when that fails", async run(s) {
+    await opened(s);
+    await s.check("● Ann"); await s.click("archive");
+    await s.accept("moveThreads:[8],archive", { again: false });
+    await s.shows([7, 6, 5]);
+    for (const k of await s.pending()) await s.fail(k, "offline");
+    await s.shows([7, 6, 5]);
+    await s.agrees("inbox");
+  } },
+
   // undo
   { name: "undo before the change is answered", async run(s) {
     await opened(s);

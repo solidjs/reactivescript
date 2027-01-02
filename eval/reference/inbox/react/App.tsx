@@ -35,7 +35,7 @@ function Mail({ last, setLast, error }: { last: Last | null; setLast: (l: Last |
 
   const counts = useCounts();
   const list = useFolder(folder);
-  useFolder(folder === "inbox" ? "archive" : "inbox");   // both are kept: a thread that moves is then known wherever it goes
+  const closed = useFolder(folder === "inbox" ? "archive" : "inbox");   // both are kept: a thread that moves is then known wherever it goes
   const results = useResults(q);
   const open = useThread(openId);
   const updating = useUpdating();
@@ -62,7 +62,8 @@ function Mail({ last, setLast, error }: { last: Last | null; setLast: (l: Last |
   const openRow = (r: Row) => { setOpenId(r.id); if (r.unread) send({ kind: "unread", to: false }, [r], false); };
   const main = q === "" ? list.query : results.query;
   // what failed to come up to date: something on screen that was asked again, or the counts
-  const stale = [counts.query, list.query, results.query, open.query].find(x => x.isError && (x.data !== undefined || x === counts.query));
+  const asked = [counts.query, list.query, closed.query, results.query, open.query];
+  const stale = asked.find(x => x.isError && (x.data !== undefined || x === counts.query));
 
   return (
     <>
@@ -77,7 +78,7 @@ function Mail({ last, setLast, error }: { last: Last | null; setLast: (l: Last |
       </nav>
       <p data-testid="status" role="status">
         {updating ? "updating" : stale ? <>can't update: {stale.error!.message} <button type="button" data-testid="retry-update"
-          onClick={() => { for (const x of [counts.query, list.query, results.query, open.query]) if (x.isError) void x.refetch(); }}>retry</button></> : null}
+          onClick={() => { for (const x of asked) if (x.isError) void x.refetch(); }}>retry</button></> : null}
       </p>
       {error && <p data-testid="change-error" role="alert">change error: {error}</p>}
       <p>
