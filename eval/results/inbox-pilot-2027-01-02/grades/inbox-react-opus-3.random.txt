@@ -1,0 +1,7 @@
+inbox-react-opus-3: 0/20
+    return binding.writeFileUtf8(
+                   ^
+    at writeFileSync (node:fs:2430:20)
+    at build (file:///tmp/claude-0/snap-ib/eval/harness/build.mjs:67:3)
+    at fuzz (file:///tmp/claude-0/snap-ib/eval/harness/fuzz-inbox.mjs:329:19)
+    at file:///tmp/claude-0/snap-ib/eval/harness/fuzz-inbox.mjs:344:21 {

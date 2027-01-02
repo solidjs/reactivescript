@@ -1,0 +1,347 @@
+import pure { fetchThreads, fetchCounts, searchThreads, fetchThread } from "./api"
+import { setUnread, moveThreads, watchMailbox } from "./api"
+import { Row } from "./api"
+import { Counts } from "./api"
+import { Thread } from "./api"
+
+type Plan = { ids: number[]; dIn: number; dAr: number }
+type Change = { op: string; ids: number[]; dIn: number; dAr: number }
+
+fn byAt(rs: Row[]): Row[] => rs.toSorted((a, b) => b.at - a.at)
+
+fn setUnreadIn(rs: Row[] | null, ids: number[], unread: boolean): Row[] | null =>
+  rs == null ? null : rs.map(r => ids.includes(r.id) ? { ...r, unread } : r)
+
+fn setFolderIn(rs: Row[] | null, ids: number[], folder: string): Row[] | null =>
+  rs == null ? null : rs.map(r => ids.includes(r.id) ? { ...r, folder } : r)
+
+fn drop(rs: Row[] | null, ids: number[]): Row[] | null =>
+  rs == null ? null : rs.filter(r => !ids.includes(r.id))
+
+fn gather(rs: Row[] | null, src: Row[], ids: number[], folder: string): Row[] | null =>
+  rs == null ? null : byAt([...rs, ...src.filter(r => ids.includes(r.id)).map(r => ({ ...r, folder }))])
+
+fn hits(op: string, r: Row): boolean =>
+  op == "read" ? r.unread : op == "unread" ? !r.unread : op == "archive" ? r.folder == "inbox" : r.folder == "archive"
+
+fn hitsIn(op: string, rs: Row[], folder: string): number =>
+  rs.filter(r => hits(op, r) && r.folder == folder).length
+
+fn unreadHits(op: string, rs: Row[]): number =>
+  rs.filter(r => hits(op, r) && r.unread).length
+
+fn plan(op: string, rs: Row[]): Plan => ({
+  ids: rs.filter(r => hits(op, r)).map(r => r.id),
+  dIn: op == "read" ? -hitsIn(op, rs, "inbox") : op == "unread" ? hitsIn(op, rs, "inbox") : op == "archive" ? -unreadHits(op, rs) : unreadHits(op, rs),
+  dAr: op == "read" ? -hitsIn(op, rs, "archive") : op == "unread" ? hitsIn(op, rs, "archive") : op == "archive" ? unreadHits(op, rs) : -unreadHits(op, rs)
+})
+
+fn labelOf(op: string, n: number): string =>
+  op == "read" ? `${n} marked read` : op == "unread" ? `${n} marked unread` : op == "archive" ? `${n} archived` : `${n} moved to inbox`
+
+fn revOf(op: string): string =>
+  op == "read" ? "unread" : op == "unread" ? "read" : op == "archive" ? "inbox" : "archive"
+
+export default component App() {
+  source folder := "inbox"
+  source q := ""
+  source openId := 0
+  source checked: number[] := []
+  source attempt := 0
+  source changeError := ""
+  source last: Change | null := null
+  source shownQ := ""
+
+  source inboxGood: Row[] := []
+  source inboxLoaded := false
+  source archiveGood: Row[] := []
+  source archiveLoaded := false
+  source countsGood: Counts := { inbox: 0, archive: 0 }
+  source countsLoaded := false
+  source searchGood: Row[] := []
+  source searchLoaded := false
+
+  qq = q.trim()
+  source inboxAns key id = await fetchThreads("inbox") -> null
+  source archiveAns key id = await fetchThreads("archive") -> null
+  source countsAns = await fetchCounts() -> null
+  source searchAns key id = qq == "" ? [] : await searchThreads(qq) -> null
+  deferred searchRows = searchAns
+  source threadAns = openId == 0 ? null : await fetchThread(openId) -> null
+
+  listAns = folder == "inbox" ? inboxAns : archiveAns
+  listLoaded = folder == "inbox" ? inboxLoaded : archiveLoaded
+  listRows = folder == "inbox" ? inboxGood : archiveGood
+  shown = qq == "" ? listRows : searchGood
+  checkedRows = shown.filter(r => checked.includes(r.id))
+  booting = ((pending? inboxAns) && !inboxLoaded) || ((pending? archiveAns) && !archiveLoaded) || ((pending? countsAns) && !countsLoaded) || ((pending? searchAns) && !searchLoaded)
+
+  effect (inboxAns) {
+    inboxGood := $0 == null ? [] : [...$0]
+    inboxLoaded := $0 != null
+  }
+
+  effect (archiveAns) {
+    archiveGood := $0 == null ? [] : [...$0]
+    archiveLoaded := $0 != null
+  }
+
+  effect (countsAns) {
+    countsGood := $0 == null ? { inbox: 0, archive: 0 } : { ...$0 }
+    countsLoaded := $0 != null
+  }
+
+  effect (searchAns) {
+    searchGood := $0 == null ? [] : [...$0]
+    searchLoaded := $0 != null
+  }
+
+  effect (searchAns, qq) {
+    shownQ := $1
+  }
+
+  effect () {
+    const stop = watchMailbox(() => { reloadAll() })
+    () => { stop() }
+  }
+
+  action reloadAll() {
+    refresh inboxAns
+    refresh archiveAns
+    refresh countsAns
+    refresh searchAns
+    refresh threadAns
+  }
+
+  action apply(op: string, ids: number[], dIn: number, dAr: number, record: number) {
+    const fromIn = inboxGood
+    const fromAr = archiveGood
+    if (op == "read" || op == "unread") {
+      const unread = op == "unread"
+      guess inboxAns := rs => setUnreadIn(rs, ids, unread)
+      guess archiveAns := rs => setUnreadIn(rs, ids, unread)
+      guess searchAns := rs => setUnreadIn(rs, ids, unread)
+    } else {
+      const to = op == "archive" ? "archive" : "inbox"
+      guess inboxAns := rs => to == "archive" ? drop(rs, ids) : gather(rs, fromAr, ids, "inbox")
+      guess archiveAns := rs => to == "archive" ? gather(rs, fromIn, ids, "archive") : drop(rs, ids)
+      guess searchAns := rs => setFolderIn(rs, ids, to)
+    }
+    guess countsAns := c => c == null ? null : ({ inbox: c.inbox + dIn, archive: c.archive + dAr })
+    if (record == 1) {
+      guess last := { op: op, ids: ids, dIn: dIn, dAr: dAr }
+    }
+    if (record == 2) {
+      guess last := null
+    }
+    try {
+      if (op == "read" || op == "unread") {
+        await setUnread(ids, op == "unread")
+      } else {
+        await moveThreads(ids, op == "archive" ? "archive" : "inbox")
+      }
+      changeError := ""
+      if (record == 1) {
+        last := { op: op, ids: ids, dIn: dIn, dAr: dAr }
+      }
+      if (record == 2) {
+        last := null
+      }
+    } catch (e) {
+      changeError := `change error: ${e.message}`
+      if (record == 1) {
+        last := null
+      }
+    }
+    refresh inboxAns
+    refresh archiveAns
+    refresh countsAns
+    refresh searchAns
+    refresh threadAns
+  }
+
+  <main>
+    <nav>
+      <button data-testid="folder-inbox" onClick={() => { folder := "inbox"; q := ""; checked := [] }}>{countsLoaded ? `Inbox (${countsGood.inbox})` : "Inbox"}</button>{" "}
+      <button data-testid="folder-archive" onClick={() => { folder := "archive"; q := ""; checked := [] }}>{countsLoaded ? `Archive (${countsGood.archive})` : "Archive"}</button>
+    </nav>
+
+    <input data-testid="search" value={q} onInput={(e) => { q := e.target.value; checked := [] }} />
+
+    <div data-testid="status">
+      <span>{(pending? inboxAns) || (pending? archiveAns) || (pending? countsAns) ? "updating" : ""}</span>
+      {errored fallback(e) {
+        <span>can't update: {e.message}</span>
+        <button data-testid="retry-update" onClick={() => { reloadAll() }}>retry-update</button>
+      } {
+        <span>{countsAns == null ? "" : ""}</span>
+      }}
+      {if inboxLoaded {
+        {errored fallback(e) {
+          <span>can't update: {e.message}</span>
+          <button data-testid="retry-update" onClick={() => { reloadAll() }}>retry-update</button>
+        } {
+          <span>{inboxAns == null ? "" : ""}</span>
+        }}
+      }}
+      {if archiveLoaded {
+        {errored fallback(e) {
+          <span>can't update: {e.message}</span>
+          <button data-testid="retry-update" onClick={() => { reloadAll() }}>retry-update</button>
+        } {
+          <span>{archiveAns == null ? "" : ""}</span>
+        }}
+      }}
+    </div>
+
+    <div>
+      <span data-testid="selected">{checkedRows.length} selected</span>{" "}
+      <button data-testid="mark-read" disabled={booting || plan("read", checkedRows).ids.length == 0} onClick={() => {
+        const p = plan("read", checkedRows)
+        onFlush(() => { checked := [] })
+        apply("read", p.ids, p.dIn, p.dAr, 1)
+      }}>mark-read</button>{" "}
+      <button data-testid="mark-unread" disabled={booting || plan("unread", checkedRows).ids.length == 0} onClick={() => {
+        const p = plan("unread", checkedRows)
+        onFlush(() => { checked := [] })
+        apply("unread", p.ids, p.dIn, p.dAr, 1)
+      }}>mark-unread</button>{" "}
+      <button data-testid="archive" disabled={booting || plan("archive", checkedRows).ids.length == 0} onClick={() => {
+        const p = plan("archive", checkedRows)
+        onFlush(() => { checked := [] })
+        apply("archive", p.ids, p.dIn, p.dAr, 1)
+      }}>archive</button>{" "}
+      <button data-testid="to-inbox" disabled={booting || plan("inbox", checkedRows).ids.length == 0} onClick={() => {
+        const p = plan("inbox", checkedRows)
+        onFlush(() => { checked := [] })
+        apply("inbox", p.ids, p.dIn, p.dAr, 1)
+      }}>to-inbox</button>
+      {if changeError != "" {
+        <p data-testid="change-error">{changeError}</p>
+      }}
+      {if last != null {
+        <p data-testid="last-change">{labelOf(last.op, last.ids.length)}</p>
+        <button data-testid="undo" disabled={booting} onClick={() => {
+          const l = last
+          if (l != null) {
+            apply(revOf(l.op), l.ids, -l.dIn, -l.dAr, 2)
+          }
+        }}>undo</button>
+      }}
+    </div>
+
+    <section data-testid="threads">
+      {if qq == "" {
+        {if listLoaded {
+          {if listRows.length == 0 {
+            <p>nothing here</p>
+          } else {
+            <ul>
+              {for r in listRows {
+                <li>
+                  <input type="checkbox" data-testid="check" checked={checked.includes(r.id)} onChange={() => { checked := c => c.includes(r.id) ? c.filter(x => x !== r.id) : [...c, r.id] }} />
+                  <button data-testid="row" disabled={booting} onClick={() => {
+                    const p = plan("read", [r])
+                    onFlush(() => { openId := r.id })
+                    if (r.unread) {
+                      apply("read", [r.id], p.dIn, p.dAr, 0)
+                    }
+                  }}>{r.unread ? "● " : ""}{r.from} · {r.subject}</button>
+                </li>
+              }}
+            </ul>
+          }}
+        } else {
+          {loading on(attempt) fallback { <p>loading</p> } {
+            {errored fallback(e) {
+              <p>error: {e.message}</p>
+              <button data-testid="retry" onClick={() => {
+                attempt := n => n + 1
+                if (folder == "inbox") {
+                  refresh inboxAns
+                } else {
+                  refresh archiveAns
+                }
+              }}>retry</button>
+            } {
+              <p>{listAns == null ? "loading" : "loading"}</p>
+            }}
+          }}
+        }}
+      } else {
+        {loading fallback { <p>loading</p> } {
+          {errored fallback(e) {
+            <p>error: {e.message}</p>
+            <button data-testid="retry" onClick={() => { refresh searchAns }}>retry</button>
+          } {
+            <div>
+              <p data-testid="results-for">results for "{shownQ}"</p>
+              <span>{(pending? searchAns) ? "searching…" : ""}</span>
+              {if searchRows == null {
+                <p>loading</p>
+              } else {
+                {if searchRows.length == 0 {
+                  <p>nothing here</p>
+                } else {
+                  <ul>
+                    {for r in searchRows {
+                      <li>
+                        <input type="checkbox" data-testid="check" checked={checked.includes(r.id)} onChange={() => { checked := c => c.includes(r.id) ? c.filter(x => x !== r.id) : [...c, r.id] }} />
+                        <button data-testid="row" disabled={booting} onClick={() => {
+                          const p = plan("read", [r])
+                          onFlush(() => { openId := r.id })
+                          if (r.unread) {
+                            apply("read", [r.id], p.dIn, p.dAr, 0)
+                          }
+                        }}>{r.unread ? "● " : ""}{r.from} · {r.subject} · in {r.folder}</button>
+                      </li>
+                    }}
+                  </ul>
+                }}
+              }}
+            </div>
+          }}
+        }}
+      }}
+    </section>
+
+    <section data-testid="thread">
+      {if openId == 0 {
+        <p>select a thread</p>
+      } else {
+        {loading on(openId) fallback { <p>loading thread</p> } {
+          {errored fallback(e) {
+            <p>thread error: {e.message}</p>
+            <button data-testid="retry-thread" onClick={() => { refresh threadAns }}>retry-thread</button>
+          } {
+            {if threadAns == null {
+              <p>loading thread</p>
+            } else {
+              <div>
+                <h2>{threadAns.subject}</h2>
+                <p>in {threadAns.folder}</p>
+                {for m in threadAns.messages {
+                  <p data-testid="message">{m.from}: {m.text}</p>
+                }}
+                <button data-testid="keep-unread" disabled={booting} onClick={() => {
+                  const p = plan("unread", [threadAns])
+                  const id = threadAns.id
+                  onFlush(() => { openId := 0 })
+                  apply("unread", [id], p.dIn, p.dAr, 0)
+                }}>keep-unread</button>
+                {if threadAns.folder == "inbox" {
+                  <button data-testid="archive-open" disabled={booting} onClick={() => {
+                    const p = plan("archive", [threadAns])
+                    const id = threadAns.id
+                    onFlush(() => { openId := 0 })
+                    apply("archive", [id], p.dIn, p.dAr, 1)
+                  }}>archive-open</button>
+                }}
+              </div>
+            }}
+          }}
+        }}
+      }}
+    </section>
+  </main>
+}

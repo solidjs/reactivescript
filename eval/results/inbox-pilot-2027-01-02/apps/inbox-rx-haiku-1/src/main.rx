@@ -1,0 +1,318 @@
+import pure { fetchThreads, fetchCounts, searchThreads, fetchThread } from "./api"
+import { setUnread, moveThreads, watchMailbox, Row, Thread, Counts } from "./api"
+
+// A change the app has asked the server for. It shows at once (`pend`), and comes off when the server has
+// answered and the list, counts, search and open thread have been asked again.
+type Change = { key: number; kind: string; ids: number[]; unread: boolean; folder: string; rows: any[]; dIn: number; dAr: number; label: string; done: boolean }
+
+fn setOne(acc: any, c: Change): any => ({ ...acc, unread: c.kind == "read" ? c.unread : acc.unread, folder: c.kind == "move" ? c.folder : acc.folder })
+
+fn applyOne(r: any, cs: Change[]): any => cs.reduce((acc, c) => (c.ids.includes(acc.id) ? setOne(acc, c) : acc), r)
+
+fn applyAll(rs: any[], cs: Change[]): any[] => rs.map(r => applyOne(r, cs))
+
+fn uniq(rs: any[]): any[] => rs.filter((r, i) => rs.findIndex(x => x.id == r.id) == i)
+
+// the rows of folder f as they will be once the pending changes land: the server's list, plus rows that a change moved in
+fn listView(base: any[], cs: Change[], f: string): any[] => applyAll(base, cs).filter(r => r.folder == f).concat(uniq(applyAll(cs.flatMap(c => c.rows), cs)).filter(r => r.folder == f && !base.some(b => b.id == r.id))).toSorted((a, b) => b.at - a.at)
+
+fn deltaIn(rs: any[], kind: string, ids: number[], unread: boolean, folder: string): number => kind == "read" ? rs.filter(r => ids.includes(r.id) && r.unread != unread && r.folder == "inbox").length * (unread ? 1 : -1) : rs.filter(r => ids.includes(r.id) && r.folder != folder && r.unread).length * (folder == "inbox" ? 1 : -1)
+
+fn deltaAr(rs: any[], kind: string, ids: number[], unread: boolean, folder: string): number => kind == "read" ? rs.filter(r => ids.includes(r.id) && r.unread != unread && r.folder == "archive").length * (unread ? 1 : -1) : rs.filter(r => ids.includes(r.id) && r.folder != folder && r.unread).length * (folder == "archive" ? 1 : -1)
+
+fn mkChange(k: number, kind: string, rs: any[], ids: number[], unread: boolean, folder: string, label: string): Change => ({ key: k, kind: kind, ids: ids, unread: unread, folder: folder, rows: rs.filter(r => ids.includes(r.id)), dIn: deltaIn(rs, kind, ids, unread, folder), dAr: deltaAr(rs, kind, ids, unread, folder), label: label, done: false })
+
+fn labelOf(kind: string, unread: boolean, folder: string, n: number): string => kind == "read" ? `${n} ${unread ? "marked unread" : "marked read"}` : `${n} ${folder == "archive" ? "archived" : "moved to inbox"}`
+
+fn undoOf(L: Change, k: number, rs: any[]): Change => L.kind == "read" ? mkChange(k, "read", rs, L.ids, !L.unread, "", "undo") : mkChange(k, "move", rs, L.ids, false, L.folder == "archive" ? "inbox" : "archive", "undo")
+
+fn sumIn(cs: Change[]): number => cs.reduce((a, c) => a + c.dIn, 0)
+fn sumAr(cs: Change[]): number => cs.reduce((a, c) => a + c.dAr, 0)
+
+fn rowText(r: any, found: boolean): string => (r.unread ? "● " : "") + r.from + " · " + r.subject + (found ? " · in " + r.folder : "")
+
+export default component App() {
+  source folder := "inbox"
+  source query := ""
+  source picks: number[] := []
+  source seq := 0
+  source pend: Change[] := []
+  source lastChange: Change | null := null
+  source changeErr: string | null := null
+  source updateErr: string | null := null
+  source counts: Counts | null := null
+  source listRows: any[] | null := null
+  source listErr: string | null := null
+  source searchRows: any[] | null := null
+  source searchFor := ""
+  source searchErr: string | null := null
+  source searchBusy := false
+  source openId := -1
+  source thread: any | null := null
+  source threadErr: string | null := null
+
+  isSearch = query != ""
+  listShown = listRows == null ? [] : listView(listRows, pend, folder)
+  searchShown = searchRows == null ? [] : applyAll(searchRows, pend)
+  shown = isSearch ? searchShown : listShown
+  viewReady = isSearch ? searchRows != null : listRows != null
+  viewErr = isSearch ? searchErr : listErr
+  picked = shown.filter(r => picks.includes(r.id))
+  readTargets = picked.filter(r => r.unread)
+  unreadTargets = picked.filter(r => !r.unread)
+  archiveTargets = picked.filter(r => r.folder == "inbox")
+  inboxTargets = picked.filter(r => r.folder == "archive")
+  threadView = thread == null ? null : applyOne(thread, pend)
+  inboxCount = counts == null ? "Inbox" : `Inbox (${counts.inbox + sumIn(pend)})`
+  archiveCount = counts == null ? "Archive" : `Archive (${counts.archive + sumAr(pend)})`
+  lastText = lastChange == null ? "" : lastChange.label
+  resultsLine = `results for "${searchFor}"`
+
+  action loadList(f: string) {
+    try {
+      let rows = await fetchThreads(f)
+      if (folder == f) { listRows := rows; listErr := null }
+    } catch (e) {
+      if (folder == f) { listErr := e.message }
+    }
+  }
+
+  action loadCounts() {
+    try {
+      let cs = await fetchCounts()
+      counts := cs
+      updateErr := null
+    } catch (e) {
+      updateErr := e.message
+    }
+  }
+
+  action loadSearch(q: string) {
+    try {
+      let found = await searchThreads(q)
+      if (query == q) { searchRows := found; searchFor := q; searchErr := null; searchBusy := false }
+    } catch (e) {
+      if (query == q) { searchRows := null; searchErr := e.message; searchBusy := false }
+    }
+  }
+
+  action loadThread(id: number) {
+    try {
+      let t = await fetchThread(id)
+      if (openId == id) { thread := t; threadErr := null }
+    } catch (e) {
+      if (openId == id) { threadErr := e.message }
+    }
+  }
+
+  action reloadSearch() {
+    if (query != "") {
+      let q = query
+      try {
+        let found = await searchThreads(q)
+        if (query == q) { searchRows := found; searchFor := q }
+      } catch (e) {
+        updateErr := e.message
+      }
+    }
+  }
+
+  action reloadThread() {
+    if (openId >= 0) {
+      let id = openId
+      try {
+        let t = await fetchThread(id)
+        if (openId == id) { thread := t }
+      } catch (e) {
+        updateErr := e.message
+      }
+    }
+  }
+
+  // asks again everything on screen; `key` is the change whose answer this is (-1 for news from the server)
+  action reloadAll(key: number) {
+    let f = folder
+    let fresh = listRows == null
+    try {
+      let rows = await fetchThreads(f)
+      let cs = await fetchCounts()
+      await reloadSearch()
+      await reloadThread()
+      if (folder == f) { listRows := rows; listErr := null }
+      if (folder == f && query == "") { picks := p => p.filter(id => rows.some(r => r.id == id)) }
+      counts := cs
+      updateErr := null
+      pend := p => p.filter(x => x.key !== key && !x.done)
+    } catch (e) {
+      if (folder == f && fresh) { listErr := e.message } else { updateErr := e.message }
+      pend := p => p.map(x => x.key === key ? { ...x, done: true } : x)
+    }
+  }
+
+  action doChange(c: Change, touch: boolean, last: Change | null) {
+    guess pend := p => [...p, c]
+    if (touch) { guess lastChange := last }
+    try {
+      if (c.kind == "read") { await setUnread(c.ids, c.unread) } else { await moveThreads(c.ids, c.folder) }
+    } catch (e) {
+      pend := p => p.filter(x => x.key !== c.key)
+      changeErr := e.message
+      if (touch) { lastChange := null }
+      return
+    }
+    await reloadAll(c.key)
+    changeErr := null
+    if (touch) { lastChange := last }
+  }
+
+  action openFolder(f: string) {
+    onFlush(() => {
+      folder := f; query := ""; picks := []
+      listRows := null; listErr := null
+      searchRows := null; searchErr := null; searchBusy := false
+    })
+    loadList(f)
+  }
+
+  action typeSearch(v: string) {
+    if (v == "") {
+      onFlush(() => { query := ""; picks := []; searchRows := null; searchErr := null; searchBusy := false })
+    } else {
+      onFlush(() => { query := v; picks := []; searchErr := null; searchBusy := true })
+      loadSearch(v)
+    }
+  }
+
+  action retryView() {
+    if (isSearch) {
+      onFlush(() => { searchErr := null; searchBusy := true })
+      loadSearch(query)
+    } else {
+      onFlush(() => { listErr := null })
+      loadList(folder)
+    }
+  }
+
+  action bulk(kind: string, unread: boolean, target: string) {
+    let rs = picked.filter(r => kind == "read" ? r.unread != unread : r.folder != target)
+    if (rs.length > 0) {
+      let k = (latest seq) + 1
+      let c = mkChange(k, kind, rs, rs.map(r => r.id), unread, target, labelOf(kind, unread, target, rs.length))
+      onFlush(() => { seq := n => n + 1; picks := [] })
+      doChange(c, true, c)
+    }
+  }
+
+  action openRow(r: any) {
+    let k = (latest seq) + 1
+    onFlush(() => { seq := n => n + 1; openId := r.id; thread := null; threadErr := null })
+    if (r.unread) { doChange(mkChange(k, "read", [r], [r.id], false, "", ""), false, null) }
+    onFlush(() => { loadThread(r.id) })
+  }
+
+  action keepUnread() {
+    if (threadView != null) {
+      let id = openId
+      let k = (latest seq) + 1
+      let c = mkChange(k, "read", [threadView], [id], true, "", "")
+      onFlush(() => { seq := n => n + 1; openId := -1; thread := null; threadErr := null })
+      doChange(c, false, null)
+    }
+  }
+
+  action archiveOpen() {
+    if (threadView != null) {
+      let id = openId
+      let k = (latest seq) + 1
+      let c = mkChange(k, "move", [threadView], [id], false, "archive", "1 archived")
+      onFlush(() => {
+        seq := n => n + 1; openId := -1; thread := null; threadErr := null
+        picks := p => p.filter(x => x !== id)
+      })
+      doChange(c, true, c)
+    }
+  }
+
+  action retryThread() {
+    onFlush(() => { threadErr := null })
+    loadThread(openId)
+  }
+
+  action undo() {
+    if (lastChange != null) {
+      let L = lastChange
+      let k = (latest seq) + 1
+      let c = undoOf(L, k, applyAll(L.rows, [L].concat(pend)))
+      onFlush(() => { seq := n => n + 1 })
+      doChange(c, true, null)
+    }
+  }
+
+  effect () {
+    loadList("inbox")
+    onFlush(() => { loadCounts() })
+    const stop = watchMailbox(() => { reloadAll(-1) })
+    return () => { stop() }
+  }
+
+  <main>
+    <nav>
+      <button data-testid="folder-inbox" onClick={() => { openFolder("inbox") }}>{inboxCount}</button>{" "}
+      <button data-testid="folder-archive" onClick={() => { openFolder("archive") }}>{archiveCount}</button>
+    </nav>
+    {if updateErr != null {
+      <p data-testid="status">{"can't update: " + updateErr}</p>
+      <button data-testid="retry-update" onClick={() => { reloadAll(-1) }}>retry-update</button>
+    }}
+    <input data-testid="search" value={query} onInput={(e) => { typeSearch(e.target.value) }} />
+    {if isSearch && searchBusy { <span data-testid="searching">searching…</span> }}
+    {if isSearch && searchRows != null { <p data-testid="results-for">{resultsLine}</p> }}
+    <section data-testid="threads">
+      {if !viewReady && viewErr == null { <p>{isSearch ? "searching…" : "loading"}</p> }}
+      {if !viewReady && viewErr != null {
+        <p>{"error: " + viewErr}</p>
+        <button data-testid="retry" onClick={() => { retryView() }}>retry</button>
+      }}
+      {if viewReady && shown.length == 0 { <p>nothing here</p> }}
+      <ul>
+        {for r in shown {
+          <li>
+            <input type="checkbox" data-testid="check" checked={picks.includes(r.id)} onChange={() => { picks := p => p.includes(r.id) ? p.filter(x => x !== r.id) : [...p, r.id] }} />
+            <button data-testid="row" onClick={() => { openRow(r) }}>{rowText(r, isSearch)}</button>
+          </li>
+        }}
+      </ul>
+    </section>
+    <div>
+      <span data-testid="selected">{`${picked.length} selected`}</span>{" "}
+      <button data-testid="mark-read" disabled={readTargets.length == 0} onClick={() => { bulk("read", false, "") }}>mark-read</button>{" "}
+      <button data-testid="mark-unread" disabled={unreadTargets.length == 0} onClick={() => { bulk("read", true, "") }}>mark-unread</button>{" "}
+      <button data-testid="archive" disabled={archiveTargets.length == 0} onClick={() => { bulk("move", false, "archive") }}>archive</button>{" "}
+      <button data-testid="to-inbox" disabled={inboxTargets.length == 0} onClick={() => { bulk("move", false, "inbox") }}>to-inbox</button>
+    </div>
+    {if lastChange != null {
+      <p data-testid="last-change">{lastText}</p>
+      <button data-testid="undo" onClick={() => { undo() }}>undo</button>
+    }}
+    {if changeErr != null { <p data-testid="change-error">{"change error: " + changeErr}</p> }}
+    <section data-testid="thread">
+      {if openId < 0 { <p>select a thread</p> }}
+      {if openId >= 0 && threadView == null && threadErr == null { <p>loading thread</p> }}
+      {if openId >= 0 && threadErr != null {
+        <p>{"thread error: " + threadErr}</p>
+        <button data-testid="retry-thread" onClick={() => { retryThread() }}>retry-thread</button>
+      }}
+      {if threadView != null {
+        <h2>{threadView.subject}</h2>
+        <p>{"in " + threadView.folder}</p>
+        {for m in threadView.messages {
+          <p data-testid="message">{m.from + ": " + m.text}</p>
+        }}
+        <button data-testid="keep-unread" onClick={() => { keepUnread() }}>keep-unread</button>{" "}
+        {if threadView.folder == "inbox" {
+          <button data-testid="archive-open" onClick={() => { archiveOpen() }}>archive-open</button>
+        }}
+      }}
+    </section>
+  </main>
+}

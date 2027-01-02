@@ -16,7 +16,6 @@ export const mutants = [
   ["last-stays", "last-change stays when its change is declined", "App.tsx", "setLast(l => (l?.seq === c.seq ? null : l));", ""],
   ["silent", "status never says updating", "App.tsx", `{updating ? "updating" : stale`, "{stale"],
   ["update-error-blank", "a failed update takes the list away", "App.tsx", "const rows = q === \"\" ? list.rows : results.rows;", "const rows = (q === \"\" ? list.query : results.query).isError ? undefined : q === \"\" ? list.rows : results.rows;"],
-  ["undo-stale", "undo starts from the threads as they were before the change", "App.tsx", `rows: rows.map(r => (a.kind === "unread" ? { ...r, unread: a.to } : { ...r, folder: a.to }))`, "rows"],
   ["all-ids", "a bulk button sends every checked row", "App.tsx", "send(a, chosen.filter(r => changes(r, a)))", "send(a, chosen)"],
   ["reading-marks", "the open thread is marked read whenever it shows unread", "App.tsx", "  const main = q ===", "  if (open.thread?.unread && !change.isPending) queueMicrotask(() => send({ kind: \"unread\", to: false }, [open.thread!], false));\n  const main = q ==="],
   ["results-dont-follow", "a change doesn't show in the results", "mailbox.ts", "rows: now?.rows.map(r => all(r, waiting))", "rows: waiting && now?.rows"],

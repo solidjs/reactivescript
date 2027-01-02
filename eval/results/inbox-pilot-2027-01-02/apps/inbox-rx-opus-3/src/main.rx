@@ -1,0 +1,232 @@
+import pure { fetchThreads, fetchCounts, searchThreads, fetchThread } from "./api"
+import { setUnread, moveThreads, watchMailbox, Row, Counts, Thread } from "./api"
+import {
+  State, Act, start, acts, targets, opposite,
+  shownRows, shownError, shownLoading, showsFound, awaitsFound, searching, countLabel, updating, openRow,
+  listLanded, listFailed, foundLanded, foundFailed, threadLanded, threadFailed, updateLanded, updateFailed,
+  mailboxChanged, folderOpened, searchTyped, retried, checkToggled, threadOpened, threadRetried, threadClosed,
+  changeMade, changeAccepted, changeDeclined, unchecked, lastForgotten
+} from "./mailbox.rx"
+
+/** one of the buttons over the list: it acts on the checked rows it would change */
+component ActButton(props: {
+  id: string; label: string; rows: Row[]; checked: number[]; act: Act; onAct: (ids: number[], a: Act) => void
+}) {
+  ids = targets(props.rows, props.checked, props.act)
+  <button data-testid={props.id} disabled={ids.length == 0}
+    onClick={() => { if (ids.length > 0) { props.onAct([...ids], props.act) } }}>{props.label}</button>
+}
+
+export default component App() {
+  source st: State := start()
+  source issued := 0
+
+  // ---- asking: each `…Ask` number is one asking of that question
+
+  action askList(n: number, folder: string) {
+    try {
+      let rows = await fetchThreads(folder)
+      st := s => listLanded(s, folder, rows, n)
+    } catch (e) { st := s => listFailed(s, n, e.message) }
+  }
+  action askFound(n: number, q: string) {
+    try {
+      let rows = await searchThreads(q)
+      st := s => foundLanded(s, q, rows, n)
+    } catch (e) { st := s => foundFailed(s, n, e.message) }
+  }
+  action askThread(n: number, id: number) {
+    try {
+      let t = await fetchThread(id)
+      st := s => threadLanded(s, id, t, n)
+    } catch (e) { st := s => threadFailed(s, n, e.message) }
+  }
+  /** say so as soon as one part of an update fails, without waiting for the others */
+  action failFast(n: number, part: Promise<Counts | Row[] | Thread | null>) {
+    try { await part } catch (e) { st := s => updateFailed(s, n, e.message) }
+  }
+  /** everything on screen that has an answer, asked again together; "" and 0 leave a part out */
+  action askUpdate(n: number, folder: string, q: string, id: number) {
+    try {
+      let countsAns = fetchCounts()
+      onFlush(() => { failFast(n, countsAns) })
+      let rowsAns = folder == "" ? null : fetchThreads(folder)
+      if (rowsAns != null) { onFlush(() => { failFast(n, rowsAns) }) }
+      let hitsAns = q == "" ? null : searchThreads(q)
+      if (hitsAns != null) { onFlush(() => { failFast(n, hitsAns) }) }
+      let threadAns = id == 0 ? null : fetchThread(id)
+      if (threadAns != null) { onFlush(() => { failFast(n, threadAns) }) }
+      let counts = await countsAns
+      let rows = await rowsAns
+      let hits = await hitsAns
+      let thread = await threadAns
+      st := s => updateLanded(s, n, { counts, folder, rows, q, hits, id, thread })
+    } catch (e) { st := s => updateFailed(s, n, e.message) }
+  }
+
+  // Each asking starts in an instant of its own, so that none waits for another's answer.
+  effect (st.listAsk) {
+    let n = $0
+    onFlush(() => { askList(n, st.folder) })
+  }
+  effect (st.foundAsk) {
+    let n = $0
+    if (n > 0) { onFlush(() => { if (searching(st)) { askFound(n, st.query) } }) }
+  }
+  effect (st.threadAsk) {
+    let n = $0
+    if (n > 0) { onFlush(() => { if (st.openId != 0) { askThread(n, st.openId) } }) }
+  }
+  effect (st.updateAsk) {
+    let n = $0
+    onFlush(() => {
+      askUpdate(n, st.list == null ? "" : st.folder, st.found == null ? "" : st.found.q, st.thread == null ? 0 : st.openId)
+    })
+  }
+  effect () { return watchMailbox(() => { st := s => mailboxChanged(s) }) }
+
+  // ---- changing
+
+  action send(n: number, ids: number[], a: Act) {
+    try {
+      if (a.kind == "mark") { await setUnread(ids, a.unread) } else { await moveThreads(ids, a.folder) }
+      st := s => changeAccepted(s, n)
+    } catch (e) { st := s => changeDeclined(s, n, e.message) }
+  }
+  /** shows at once; the call goes out in an instant of its own, so nothing here waits for it */
+  action change(ids: number[], a: Act) {
+    let n = latest issued + 1
+    issued := n
+    st := s => changeMade(s, n, ids, a)
+    onFlush(() => { send(n, ids, a) })
+  }
+  action act(ids: number[], a: Act) {
+    st := s => unchecked(s)
+    change(ids, a)
+  }
+  action open(r: Row) {
+    let id = r.id
+    st := s => threadOpened(s, id)
+    if (r.unread) { change([id], { ...acts().markRead, says: "" }) }
+  }
+
+  rows key id = shownRows(st)
+  failure = shownError(st)
+  loadingRows = shownLoading(st)
+  results = showsFound(st)
+  current = openRow(st)
+
+  <style>
+    .app { font: 15px/1.45 system-ui, sans-serif; color: #1c2430; max-width: 1100px; margin: 0 auto; padding: 16px }
+    .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; min-height: 32px }
+    .bar input { flex: 1; min-width: 180px; padding: 6px 10px; font: inherit }
+    .panes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px }
+    button { font: inherit; padding: 4px 10px; cursor: pointer }
+    button:disabled { cursor: default }
+    .current { font-weight: 600 }
+    .error { color: #a3201d }
+    .quiet { color: #5a6573 }
+    ul { list-style: none; margin: 0; padding: 0 }
+    li { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid #dde2e8 }
+    .row { flex: 1; min-width: 0; text-align: left; border: 0; background: none; padding: 9px 4px; overflow-wrap: anywhere }
+    .unread { font-weight: 600 }
+    .open { background: #e8eff9 }
+    .message { margin: 10px 0; white-space: pre-wrap; overflow-wrap: anywhere }
+    @media (max-width: 700px) { .panes { grid-template-columns: minmax(0, 1fr) } }
+  </style>
+  <main class="app">
+    <div class="bar">
+      <button data-testid="folder-inbox" class={st.folder == "inbox" ? "current" : ""} aria-pressed={st.folder == "inbox" ? "true" : "false"}
+        onClick={() => { st := s => folderOpened(s, "inbox") }}>{`Inbox${countLabel(st, "inbox")}`}</button>
+      <button data-testid="folder-archive" class={st.folder == "archive" ? "current" : ""} aria-pressed={st.folder == "archive" ? "true" : "false"}
+        onClick={() => { st := s => folderOpened(s, "archive") }}>{`Archive${countLabel(st, "archive")}`}</button>
+      <input data-testid="search" type="search" placeholder="Search mail" aria-label="Search mail" value={st.query}
+        onInput={(e) => { let q = e.target.value; st := s => searchTyped(s, q) }} />
+    </div>
+    <div class="bar">
+      <span data-testid="selected">{`${st.checked.length} selected`}</span>
+      <ActButton id="mark-read" label="Mark read" rows={rows} checked={st.checked} act={acts().markRead} onAct={(ids, a) => { act(ids, a) }} />
+      <ActButton id="mark-unread" label="Mark unread" rows={rows} checked={st.checked} act={acts().markUnread} onAct={(ids, a) => { act(ids, a) }} />
+      <ActButton id="archive" label="Archive" rows={rows} checked={st.checked} act={acts().archive} onAct={(ids, a) => { act(ids, a) }} />
+      <ActButton id="to-inbox" label="Move to inbox" rows={rows} checked={st.checked} act={acts().toInbox} onAct={(ids, a) => { act(ids, a) }} />
+      {if st.last != null {
+        <span data-testid="last-change" role="status">{st.last.text}</span>
+        <button data-testid="undo" onClick={() => {
+          let l = st.last
+          if (l != null) {
+            let ids = [...l.ids]
+            let a = opposite(l)
+            change(ids, a)
+            st := s => lastForgotten(s)
+          }
+        }}>Undo</button>
+      }}
+    </div>
+    <div class="bar">
+      <span data-testid="status" role="status" class="quiet">
+        {if st.updateError != "" {
+          <span class="error">{`can't update: ${st.updateError}`}</span>{" "}
+          <button data-testid="retry-update" onClick={() => { st := s => mailboxChanged(s) }}>Try again</button>{" "}
+        }}
+        {if updating(st) { <span>updating</span> }}
+      </span>
+      {if st.error != "" { <span data-testid="change-error" role="alert" class="error">{`change error: ${st.error}`}</span> }}
+    </div>
+    <div class="panes">
+      <section aria-label="Threads">
+        {if results && st.found != null { <p data-testid="results-for" class="quiet">{`results for "${st.found.q}"`}</p> }}
+        {if awaitsFound(st) { <p class="quiet" role="status">searching…</p> }}
+        <div data-testid="threads">
+          {if failure != "" {
+            <p class="error" role="alert">{`error: ${failure}`}</p>
+            <button data-testid="retry" onClick={() => { st := s => retried(s) }}>Retry</button>
+          } else if loadingRows {
+            <p class="quiet">loading</p>
+          } else if rows.length == 0 {
+            <p class="quiet">nothing here</p>
+          } else {
+            <ul>
+              {for r in rows {
+                <li class={r.id == st.openId ? "open" : ""}>
+                  <input type="checkbox" data-testid="check" aria-label={`Select ${r.subject}`} checked={st.checked.includes(r.id)}
+                    onChange={() => { let id = r.id; st := s => checkToggled(s, id) }} />
+                  <button data-testid="row" class={r.unread ? "row unread" : "row"} onClick={() => { open({ ...r }) }}>{`${r.unread ? "● " : ""}${r.from} · ${r.subject}${results ? ` · in ${r.folder}` : ""}`}</button>
+                </li>
+              }}
+            </ul>
+          }}
+        </div>
+      </section>
+      <section data-testid="thread" aria-label="Open thread">
+        {if st.openId == 0 {
+          <p class="quiet">select a thread</p>
+        } else if st.threadError != "" {
+          <p class="error" role="alert">{`thread error: ${st.threadError}`}</p>
+          <button data-testid="retry-thread" onClick={() => { st := s => threadRetried(s) }}>Retry</button>
+        } else if current == null || st.thread == null {
+          <p class="quiet">loading thread</p>
+        } else {
+          <h2>{current.subject}</h2>
+          <p class="quiet">{`in ${current.folder}`}</p>
+          <div class="bar">
+            <button data-testid="keep-unread" onClick={() => {
+              let id = st.openId
+              st := s => threadClosed(s)
+              change([id], { ...acts().markUnread, says: "" })
+            }}>Keep unread</button>
+            {if current.folder == "inbox" {
+              <button data-testid="archive-open" onClick={() => {
+                let id = st.openId
+                st := s => threadClosed(s)
+                change([id], acts().archive)
+              }}>Archive</button>
+            }}
+          </div>
+          {for m in st.thread.messages {
+            <p data-testid="message" class="message">{`${m.from}: ${m.text}`}</p>
+          }}
+        }}
+      </section>
+    </div>
+  </main>
+}

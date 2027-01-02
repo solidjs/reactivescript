@@ -1,0 +1,205 @@
+// The mailbox as the app knows it, and every step that changes it. All of it is pure: main.rx talks to the server.
+//
+// What the server answered (the list, the counts, the search results, the open thread) is kept as answered, each with
+// the tick at which it was asked. The app's own changes are kept beside them, in the order they were sent, until every
+// answer on screen was asked after they settled. What the screen shows is the answers with those changes laid on top,
+// so one change shows in every place at once, and an answer asked before it can't take it off the screen.
+import { Row, Counts, Thread } from "./api"
+
+export type Op = {
+  key: number; kind: string; ids: number[]; unread: boolean; folder: string
+  was: Row[]         // its threads before it, and before every earlier change still kept
+  sentAt: number
+  settledAt: number  // 0 while the server hasn't answered
+}
+export type Change = { key: number; kind: string; rows: Row[]; unread: boolean; folder: string }
+export type Last = { key: number; label: string; kind: string; unread: boolean; folder: string; rows: Row[] }
+// Where a read stands: `ask` is the tick of the newest time it was asked, `done` of the newest settled, `asOf` of the
+// answer held.
+export type Ask = { ask: number; done: number; asOf: number; error: string | null }
+export type Model = {
+  clock: number
+  dirty: boolean     // the server's mailbox has changed since it was last asked
+  folder: string; list: Row[] | null; listAsk: Ask
+  q: string; found: Row[] | null; foundQ: string; foundAsk: Ask
+  counts: Counts | null; countsAsk: Ask
+  open: number | null; thread: Thread | null; threadAsk: Ask
+  ops: Op[]
+  checked: number[]
+  last: Last | null
+  error: string | null; errorAt: number
+}
+
+fn fresh(t: number): Ask => { ask: t, done: 0, asOf: 0, error: null }
+
+export fn start(): Model => {
+  clock: 1, dirty: false,
+  folder: "inbox", list: null, listAsk: fresh(1),
+  q: "", found: null, foundQ: "", foundAsk: fresh(0),
+  counts: null, countsAsk: fresh(1),
+  open: null, thread: null, threadAsk: fresh(0),
+  ops: [], checked: [], last: null, error: null, errorAt: 0,
+}
+
+// ---- the app's changes, laid over the answers
+
+fn applyOp(r: Row, o: Op): Row =>
+  !o.ids.includes(r.id) ? r : o.kind == "unread" ? { ...r, unread: o.unread } : { ...r, folder: o.folder }
+fn applyAll(r: Row, ops: Op[]): Row => ops.reduce((x, o) => applyOp(x, o), r)
+
+// The changes an answer asked at `asOf` may not have: from the first one not settled by then. Later ones are laid again
+// even if it has them, since the server handles changes in the order they were sent.
+fn firstLive(ops: Op[], asOf: number): number => orEnd(ops.findIndex((o) => o.settledAt == 0 || o.settledAt > asOf), ops.length)
+fn orEnd(i: number, end: number): number => i < 0 ? end : i
+fn live(ops: Op[], asOf: number): Op[] => ops.slice(firstLive(ops, asOf))
+
+fn uniq(rows: Row[]): Row[] => rows.filter((r, i) => rows.findIndex((x) => x.id == r.id) == i)
+
+export fn listRows(m: Model): Row[] => m.list == null ? [] : listWith(m, m.list, live(m.ops, m.listAsk.asOf))
+fn listWith(m: Model, base: Row[], over: Op[]): Row[] =>
+  [...base.map((r) => applyAll(r, over)), ...joined(m, base, over)].filter((r) => r.folder == m.folder).toSorted((a, b) => b.at - a.at)
+// threads we moved that the answer doesn't have: they may have been moved here
+fn joined(m: Model, base: Row[], over: Op[]): Row[] =>
+  uniq(over.filter((o) => o.kind == "move").flatMap((o) => o.was)).filter((r) => !base.some((b) => b.id == r.id)).map((r) => applyAll(r, m.ops))
+
+export fn foundRows(m: Model): Row[] => m.found == null ? [] : laid(m.found, live(m.ops, m.foundAsk.asOf))
+fn laid(rows: Row[], ops: Op[]): Row[] => rows.map((r) => applyAll(r, ops))
+
+export fn shownRows(m: Model): Row[] => m.q == "" ? listRows(m) : foundRows(m)
+
+export fn openRow(m: Model): Row | null => m.thread == null ? null : applyAll(rowOf(m.thread), live(m.ops, m.threadAsk.asOf))
+fn rowOf(t: Thread): Row => { id: t.id, from: t.from, subject: t.subject, at: t.at, unread: t.unread, folder: t.folder }
+
+fn unreadIn(rows: Row[], folder: string): number => rows.filter((r) => r.unread && r.folder == folder).length
+
+export fn countOf(m: Model, folder: string): number | null =>
+  m.counts == null ? null : atLeast0((folder == "inbox" ? m.counts.inbox : m.counts.archive) +
+    unreadIn(laid(touched(m), m.ops), folder) - unreadIn(laid(touched(m), counted(m)), folder))
+fn touched(m: Model): Row[] => uniq(m.ops.flatMap((o) => o.was))
+fn counted(m: Model): Op[] => m.ops.slice(0, firstLive(m.ops, m.countsAsk.asOf))
+fn atLeast0(n: number): number => n < 0 ? 0 : n
+
+// ---- what `status` says
+
+fn out(a: Ask): boolean => a.ask > a.done
+export fn searching(m: Model): boolean => m.q != "" && out(m.foundAsk)
+export fn updating(m: Model): boolean =>
+  m.dirty || out(m.countsAsk) || (m.list != null && out(m.listAsk)) ||
+  (m.found != null && out(m.foundAsk)) || (m.thread != null && out(m.threadAsk))
+export fn updateError(m: Model): string | null =>
+  m.countsAsk.error ?? (m.list != null ? m.listAsk.error : null) ??
+  (m.found != null ? m.foundAsk.error : null) ?? (m.thread != null ? m.threadAsk.error : null)
+
+// ---- steps
+
+// After every step: ask everything again if the server's mailbox has changed and no change of ours is out (a count
+// answered meanwhile couldn't be told from one with the change in it), and let go of what is no longer needed.
+fn tidy(m: Model): Model => unchecked(forgotten(asked(m)))
+
+fn asked(m: Model): Model => !m.dirty || m.ops.some((o) => o.settledAt == 0) ? m : askedAt(m, m.clock + 1)
+fn askedAt(m: Model, t: number): Model => {
+  ...m, clock: t, dirty: false,
+  countsAsk: { ...m.countsAsk, ask: t },
+  listAsk: { ...m.listAsk, ask: t },
+  foundAsk: m.q == "" ? m.foundAsk : { ...m.foundAsk, ask: t },
+  threadAsk: m.open == null ? m.threadAsk : { ...m.threadAsk, ask: t },
+}
+
+fn forgotten(m: Model): Model => without(m, firstLive(m.ops, oldest([
+  m.countsAsk.asOf, m.listAsk.asOf, m.q == "" ? m.clock : m.foundAsk.asOf, m.open == null ? m.clock : m.threadAsk.asOf])))
+fn oldest(ts: number[]): number => ts.reduce((a, b) => b < a ? b : a, ts[0])
+fn without(m: Model, n: number): Model => n == 0 ? m : { ...m, ops: m.ops.slice(n).map((o) => rebased(o, m.ops.slice(0, n))) }
+fn rebased(o: Op, gone: Op[]): Op => { ...o, was: o.was.map((r) => ({ ...applyAll(r, gone) })) }
+
+fn unchecked(m: Model): Model => m.checked.length == 0 ? m : keepChecked(m, shownRows(m).map((r) => r.id))
+fn keepChecked(m: Model, ids: number[]): Model =>
+  m.checked.every((id) => ids.includes(id)) ? m : { ...m, checked: m.checked.filter((id) => ids.includes(id)) }
+
+fn landed(a: Ask, t: number): Ask =>
+  { ask: a.ask, asOf: t, done: t == a.ask ? t : a.done, error: t == a.ask ? null : a.error }
+fn failed(a: Ask, t: number, message: string): Ask => t != a.ask ? a : { ...a, done: t, error: message }
+
+// An answer counts when it is to the question now on screen and was asked after the one held.
+export fn gotList(m: Model, folder: string, t: number, rows: Row[]): Model =>
+  folder != m.folder || t <= m.listAsk.asOf ? m : tidy({ ...m, list: rows, listAsk: landed(m.listAsk, t) })
+export fn listFailed(m: Model, folder: string, t: number, message: string): Model =>
+  folder != m.folder ? m : { ...m, listAsk: failed(m.listAsk, t, message) }
+
+export fn gotFound(m: Model, q: string, t: number, rows: Row[]): Model =>
+  q != m.q || t <= m.foundAsk.asOf ? m : tidy({ ...m, found: rows, foundQ: q, foundAsk: landed(m.foundAsk, t) })
+export fn foundFailed(m: Model, q: string, t: number, message: string): Model =>
+  q != m.q || t != m.foundAsk.ask ? m
+    : m.foundQ == q ? { ...m, foundAsk: failed(m.foundAsk, t, message) }
+    : tidy({ ...m, found: null, foundQ: "", foundAsk: { ...failed(m.foundAsk, t, message), asOf: 0 } })
+
+// An answer that may or may not have a change of ours in it can't be used: it is asked again once that change settles.
+export fn gotCounts(m: Model, t: number, counts: Counts): Model => t <= m.countsAsk.asOf ? m : tidy(
+  live(m.ops, t).length == 0 ? { ...m, counts: counts, countsAsk: landed(m.countsAsk, t) }
+  : t == m.countsAsk.ask ? { ...m, dirty: true, countsAsk: { ...m.countsAsk, done: t } } : m)
+export fn countsFailed(m: Model, t: number, message: string): Model =>
+  { ...m, countsAsk: failed(m.countsAsk, t, message) }
+
+export fn gotThread(m: Model, id: number, t: number, thread: Thread): Model =>
+  id != m.open || t <= m.threadAsk.asOf ? m : tidy({ ...m, thread: thread, threadAsk: landed(m.threadAsk, t) })
+export fn threadFailed(m: Model, id: number, t: number, message: string): Model =>
+  id != m.open ? m : { ...m, threadAsk: failed(m.threadAsk, t, message) }
+
+export fn outdated(m: Model): Model => tidy({ ...m, dirty: true })
+
+export fn withFolder(m: Model, folder: string): Model => tidy(
+  folder == m.folder && (m.list != null || out(m.listAsk)) ? noSearch(m)
+    : { ...noSearch(m), clock: m.clock + 1, folder: folder, list: null, listAsk: fresh(m.clock + 1) })
+fn noSearch(m: Model): Model => { ...m, q: "", found: null, foundQ: "", foundAsk: fresh(0), checked: [] }
+
+export fn withSearch(m: Model, q: string): Model =>
+  q == m.q ? m : q == "" ? tidy(noSearch(m))
+    : { ...m, clock: m.clock + 1, q: q, checked: [], foundAsk: again(m.foundAsk, m.clock + 1) }
+fn again(a: Ask, t: number): Ask => { ...a, ask: t, error: null }
+
+export fn retried(m: Model): Model =>
+  m.q == "" ? { ...m, clock: m.clock + 1, listAsk: again(m.listAsk, m.clock + 1) }
+    : { ...m, clock: m.clock + 1, foundAsk: again(m.foundAsk, m.clock + 1) }
+
+export fn withChecked(m: Model, id: number, on: boolean): Model =>
+  tidy({ ...m, checked: [...m.checked.filter((x) => x != id), ...(on ? [id] : [])] })
+
+export fn opened(m: Model, id: number): Model =>
+  id == m.open && (m.thread != null || out(m.threadAsk)) ? m
+    : { ...m, clock: m.clock + 1, open: id, thread: null, threadAsk: fresh(m.clock + 1) }
+export fn threadRetried(m: Model): Model => { ...m, clock: m.clock + 1, threadAsk: again(m.threadAsk, m.clock + 1) }
+export fn closed(m: Model): Model => { ...m, open: null, thread: null, threadAsk: fresh(0) }
+
+export fn changed(m: Model, c: Change): Model =>
+  tidy({ ...m, clock: m.clock + 1, ops: [...m.ops, opOf(c, m.clock + 1, m.ops.flatMap((o) => o.was))] })
+fn opOf(c: Change, t: number, kept: Row[]): Op => {
+  key: c.key, kind: c.kind, ids: c.rows.map((r) => r.id), unread: c.unread, folder: c.folder,
+  was: c.rows.map((r) => ({ ...(kept.find((k) => k.id == r.id) ?? r) })),
+  sentAt: t, settledAt: 0,
+}
+
+fn labelOf(c: Change): string =>
+  c.kind == "unread" ? (c.unread ? "marked unread" : "marked read") : c.folder == "archive" ? "archived" : "moved to inbox"
+// one of the four buttons (or `archive-open`): a change that can be undone
+export fn changedMany(m: Model, c: Change): Model => { ...changed(m, c), checked: [], last: {
+  key: c.key, label: `${c.rows.length} ${labelOf(c)}`, kind: c.kind, unread: c.unread, folder: c.folder,
+  rows: c.rows.map((r) => c.kind == "unread" ? { ...r, unread: c.unread } : { ...r, folder: c.folder }),
+} }
+export fn undone(m: Model, c: Change): Model => { ...changed(m, c), last: null }
+
+// The newest the app knows of the threads `undo` puts back: as shown somewhere, or as the change left them.
+export fn undoRows(m: Model, last: Last): Row[] =>
+  newest(last.rows, [...listRows(m), ...foundRows(m), ...[openRow(m)].flatMap((r) => r == null ? [] : [r])])
+fn newest(rows: Row[], shown: Row[]): Row[] => rows.map((r) => ({ ...(shown.find((x) => x.id == r.id) ?? r) }))
+
+// An error stays until a change made after it showed is accepted, so one of several changes out together that is
+// accepted doesn't hide that another was declined.
+export fn accepted(m: Model, key: number): Model => tidy({
+  ...m, clock: m.clock + 1, dirty: true,
+  error: m.ops.some((o) => o.key == key && o.sentAt > m.errorAt) ? null : m.error,
+  ops: m.ops.map((o) => o.key == key ? { ...o, settledAt: m.clock + 1 } : o),
+})
+export fn declined(m: Model, key: number, message: string): Model => tidy({
+  ...m, clock: m.clock + 1, dirty: true, error: message, errorAt: m.clock + 1,
+  ops: m.ops.filter((o) => o.key != key),
+  last: m.last != null && m.last.key == key ? null : m.last,
+})

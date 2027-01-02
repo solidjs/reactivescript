@@ -95,6 +95,7 @@ async function session(browser, url, seed, steps, log) {
   const quiet = s => !/updating|can't update/.test(s.status);
 
   function everyFrame(s, settled) {
+    if (process.env.SETTLED && !settled) return;   // only when nothing is in the air: leaves out everything that merely waits
     const rows = s.rows.map(byRow);
     const bad = rows.find(x => !x.t); if (bad) return note("row", `a row reads "${bad.text}"`);
     const names = rows.map(x => x.t.id); if (new Set(names).size !== names.length) return note("duplicate row", JSON.stringify(s.rows));
@@ -197,6 +198,7 @@ if (w.state === "air" || (w.state === "accepted" && !(touched.get(k) > w.time)))
     const before = await look();
     const fail = failReads && r() < 0.12, old = !fail && r() < 0.3 && snaps.get(key);
     const value = fail ? null : old ? old.answer : box.answer(key);
+    snaps.delete(key);   // the app may ask the same thing again at once: that request is answered from now on, not from the old ask
     trail.push(`${fail ? "fail" : old ? "land (as asked)" : "land"} ${key}`);
     await page.evaluate(([k, v, fail]) => (fail ? globalThis.__flights.fail(k, "offline") : globalThis.__flights.land(k, v)), [key, value, fail]);
     await settle();

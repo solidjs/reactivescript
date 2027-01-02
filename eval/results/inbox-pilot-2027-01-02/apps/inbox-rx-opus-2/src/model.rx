@@ -1,0 +1,261 @@
+// The mailbox as this app knows it: the server's latest answers, and the changes made here laid over them.
+//
+// Every place a thread shows (a list, a count, the search results, the open thread) is computed from the same two
+// things, so they agree: the answer it came from, and the log of changes (`ops`) that answer may not include yet.
+// A change stays in the log until every answer on screen was asked after the server accepted it. `clock` orders
+// the questions, and the answers to the changes.
+import { Row, Counts, Thread } from "./api"
+
+/** a row as the server gave it, and when that was asked */
+export type Snap = { at: number; row: Row }
+
+/** one change sent to the server; `done` is when it was accepted (0 while waiting). A declined one leaves the log. */
+export type Op = {
+  id: number
+  kind: string       // "unread" or "folder": which field it sets, to the value of that name below
+  ids: number[]
+  unread: boolean
+  folder: string
+  sent: number
+  done: number
+  snaps: Snap[]      // the threads as they were, to show them where no answer has them yet
+}
+
+/** the state of one question to the server */
+export type Feed = {
+  on: boolean        // there is a question
+  asking: boolean    // it has had no answer yet (otherwise, asking again is an update)
+  busy: boolean      // the latest request is still out
+  since: number      // when this question was first asked: older answers belong to another question
+  ask: number        // when the latest request was sent
+  got: number        // when the answer on screen was asked; 0: there is none
+  fail: string
+  failAt: number
+  cold: boolean      // the question failed, so nothing is kept on screen for it
+}
+
+export type Model = {
+  clock: number
+  ops: Op[]
+  folder: string
+  list: Feed
+  listRows: Row[]
+  counts: Feed
+  tally: Counts
+  q: string
+  found: Feed
+  foundQ: string     // the query `foundRows` answers
+  foundRows: Row[]
+  open: Snap | null
+  thread: Feed
+  detail: Thread | null
+  checked: number[]
+  last: { id: number; text: string } | null
+  error: { text: string; at: number } | null
+}
+
+// ── Questions ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+fn off(): Feed => { on: false, asking: false, busy: false, since: 0, ask: 0, got: 0, fail: "", failAt: 0, cold: false }
+fn asked(f: Feed, n: number): Feed => { ...f, on: true, asking: true, busy: true, since: n, ask: n, fail: "" }
+fn reasked(f: Feed, n: number): Feed => f.on ? { ...f, busy: true, ask: n } : f
+fn takes(f: Feed, n: number): boolean => f.on && n >= f.since && n > f.got
+fn landed(f: Feed, n: number): Feed => {
+  ...f, asking: false, cold: false, got: n, busy: n == f.ask ? false : f.busy, fail: n >= f.failAt ? "" : f.fail
+}
+fn failed(f: Feed, n: number, message: string): Feed =>
+  !f.on || n != f.ask ? f
+  : f.asking ? { ...f, busy: false, fail: message, failAt: n, got: 0, cold: true }
+  : { ...f, busy: false, fail: message, failAt: n }
+
+export fn start(): Model => {
+  clock: 1, ops: [], folder: "inbox",
+  list: asked(off(), 1), listRows: [],
+  counts: asked(off(), 1), tally: { inbox: 0, archive: 0 },
+  q: "", found: off(), foundQ: "", foundRows: [],
+  open: null, thread: off(), detail: null,
+  checked: [], last: null, error: null,
+}
+
+// ── Changes laid over answers ──────────────────────────────────────────────────────────────────────────────────────
+
+fn bare(r: Row): Row => { id: r.id, from: r.from, subject: r.subject, at: r.at, unread: r.unread, folder: r.folder }
+fn unique(ids: number[]): number[] => ids.filter((id, i) => ids.indexOf(id) == i)
+fn live(o: Op, at: number): boolean => o.done == 0 || o.done > at
+
+fn ifLive(o: Op | null, at: number): Op | null => o != null && live(o, at) ? o : null
+/** the latest change of `kind` to a thread, if an answer asked at `at` may not include it. The server handles
+ *  changes in order, so an answer that includes the latest includes the ones before it. */
+fn over(ops: Op[], kind: string, id: number, at: number): Op | null =>
+  ifLive(ops.filter(o => o.kind == kind && o.ids.includes(id)).at(-1) ?? null, at)
+/** a row with the changes set on it that an answer asked at `at` may not include */
+fn laid(ops: Op[], r: Row, at: number): Row => {
+  ...bare(r),
+  unread: over(ops, "unread", r.id, at)?.unread ?? r.unread,
+  folder: over(ops, "folder", r.id, at)?.folder ?? r.folder,
+}
+
+/** the newest thing the server said about a thread */
+fn snapOf(s: Model, id: number): Snap | null =>
+  [
+    ...s.listRows.filter(r => r.id == id).map(r => ({ at: s.list.got, row: bare(r) })),
+    ...s.foundRows.filter(r => r.id == id).map(r => ({ at: s.found.got, row: bare(r) })),
+    ...(s.detail != null && s.detail.id == id ? [{ at: s.thread.got, row: bare(s.detail) }] : []),
+    ...(s.open != null && s.open.row.id == id ? [{ at: s.open.at, row: bare(s.open.row) }] : []),
+    ...s.ops.flatMap(o => o.snaps.filter(x => x.row.id == id).map(x => ({ at: x.at, row: bare(x.row) }))),
+  ].toSorted((a, b) => b.at - a.at).at(0) ?? null
+fn listOf(x: Snap | null): Snap[] => x == null ? [] : [x]
+fn snapsOf(s: Model, id: number): Snap[] => listOf(snapOf(s, id))
+fn shownRow(s: Model, id: number): Row[] => snapsOf(s, id).map(x => laid(s.ops, x.row, x.at))
+
+// ── What shows ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export fn searching(s: Model): boolean => s.q.trim() != ""
+
+/** the open folder's threads: the answer's, less those moved out, and those moved in */
+fn movedIds(s: Model): number[] => unique(s.ops.flatMap(o => o.kind == "folder" ? [...o.ids] : []))
+fn arrived(s: Model, id: number): boolean =>
+  !s.listRows.some(r => r.id == id) && over(s.ops, "folder", id, s.list.got)?.folder == s.folder
+fn folderRows(s: Model): Row[] => s.list.got == 0 ? [] : [
+  ...s.listRows.map(r => laid(s.ops, r, s.list.got)).filter(r => r.folder == s.folder),
+  ...movedIds(s).filter(id => arrived(s, id)).flatMap(id => shownRow(s, id)),
+].toSorted((a, b) => b.at - a.at)
+
+/** the rows on screen: a first search keeps the folder's until its results are in */
+export fn shownRows(s: Model): Row[] =>
+  !searching(s) ? folderRows(s)
+  : s.found.got > 0 ? s.foundRows.map(r => laid(s.ops, r, s.found.got))
+  : s.found.cold ? []
+  : folderRows(s)
+
+/** the open thread, as every other place shows it */
+export fn openRow(s: Model): Row | null => s.open == null ? null : shownRow(s, s.open.row.id).at(0) ?? null
+
+fn unreadIn(r: Row, folder: string): number => r.unread && r.folder == folder ? 1 : 0
+
+fn shiftFrom(s: Model, before: Row, folder: string): number =>
+  unreadIn({
+    ...before,
+    unread: over(s.ops, "unread", before.id, s.counts.got)?.unread ?? before.unread,
+    folder: over(s.ops, "folder", before.id, s.counts.got)?.folder ?? before.folder,
+  }, folder) - unreadIn(before, folder)
+/** the thread as the counts have it: as it was before the first change they may not include */
+fn firstSnaps(s: Model, id: number): Snap[] =>
+  s.ops.find(o => live(o, s.counts.got) && o.ids.includes(id))?.snaps.filter(x => x.row.id == id) ?? []
+fn counted(s: Model, id: number): Row[] =>
+  firstSnaps(s, id).map(x => laid(s.ops.filter(o => !live(o, s.counts.got)), x.row, x.at))
+/** how a thread's changes, those the counts may not include, change a folder's count */
+fn countShift(s: Model, id: number, folder: string): number =>
+  counted(s, id).reduce((n, r) => n + shiftFrom(s, r, folder), 0)
+/** a folder's unread count: of its rows when the app has them, else the server's count with the changes since */
+fn atLeast0(n: number): number => n < 0 ? 0 : n
+fn recentIds(s: Model): number[] => unique(s.ops.filter(o => live(o, s.counts.got)).flatMap(o => [...o.ids]))
+fn unreadCount(s: Model, folder: string): number =>
+  s.folder == folder && s.list.got > 0 ? folderRows(s).filter(r => r.unread).length
+  : atLeast0(recentIds(s).reduce((n, id) => n + countShift(s, id, folder), folder == "inbox" ? s.tally.inbox : s.tally.archive))
+export fn folderLabel(s: Model, folder: string, name: string): string =>
+  s.counts.got == 0 ? name : `${name} (${unreadCount(s, folder)})`
+
+/** the message of an update that failed: a question whose earlier answer is still on screen, or the counts */
+export fn updateError(s: Model): string =>
+  [s.list, s.found, s.thread].find(f => f.on && !f.asking && f.fail != "")?.fail ?? s.counts.fail
+export fn updating(s: Model): boolean =>
+  [s.list, s.found, s.thread].some(f => f.on && f.busy && !f.asking) || (s.counts.busy && (!s.counts.asking || s.counts.fail != ""))
+
+// ── Keeping the state small ────────────────────────────────────────────────────────────────────────────────────────
+
+fn folded(x: Snap, o: Op): Snap =>
+  x.at >= o.done || !o.ids.includes(x.row.id) ? x
+  : { at: x.at, row: o.kind == "unread" ? { ...bare(x.row), unread: o.unread } : { ...bare(x.row), folder: o.folder } }
+
+fn foldedAll(ops: Op[], x: Snap): Snap => ops.reduce((y, o) => folded(y, o), x)
+
+/** drop the oldest changes that every answer on screen includes (not the one `undo` is for) */
+fn needed(s: Model, o: Op): boolean =>
+  o.done == 0 || o.id == s.last?.id || [s.list, s.counts, s.found, s.thread].some(f => f.on && f.got <= o.done)
+fn without(s: Model, n: number): Model => n == 0 ? s : {
+  ...s,
+  ops: s.ops.slice(n).map(o => ({ ...o, snaps: o.snaps.map(x => foldedAll(s.ops.slice(0, n), x)) })),
+  open: s.open == null ? null : foldedAll(s.ops.slice(0, n), s.open),
+}
+fn firstNeeded(s: Model, i: number): number => i < 0 ? s.ops.length : i
+fn trimmed(s: Model): Model => without(s, firstNeeded(s, s.ops.findIndex(o => needed(s, o))))
+/** every step ends here: a row that left the screen is no longer checked */
+fn keptChecks(s: Model, ids: number[]): Model =>
+  s.checked.every(id => ids.includes(id)) ? s : { ...s, checked: s.checked.filter(id => ids.includes(id)) }
+fn tidy(s: Model): Model => trimmed(s.checked.length == 0 ? s : keptChecks(s, shownRows(s).map(r => r.id)))
+
+// Each step below that needs a time takes it from a clock just ticked.
+fn tick(s: Model): Model => { ...s, clock: s.clock + 1 }
+
+// ── Steps: what the server says ────────────────────────────────────────────────────────────────────────────────────
+
+/** ask again for everything on screen */
+fn reaskedAll(s: Model, n: number): Model => {
+  ...s, list: reasked(s.list, n), counts: reasked(s.counts, n), found: reasked(s.found, n), thread: reasked(s.thread, n)
+}
+export fn synced(s: Model): Model => reaskedAll(tick(s), s.clock + 1)
+
+export fn gotList(s: Model, n: number, rows: Row[]): Model =>
+  takes(s.list, n) ? tidy({ ...s, list: landed(s.list, n), listRows: rows }) : s
+export fn gotFound(s: Model, n: number, rows: Row[]): Model =>
+  takes(s.found, n) ? tidy({ ...s, found: landed(s.found, n), foundRows: rows, foundQ: s.q }) : s
+export fn gotThread(s: Model, n: number, detail: Thread): Model =>
+  takes(s.thread, n) ? tidy({ ...s, thread: landed(s.thread, n), detail: detail }) : s
+/** A count doesn't say which changes it includes. So newer counts wait while a change is out: they are asked again
+ *  when it is answered. */
+export fn gotCounts(s: Model, n: number, tally: Counts): Model =>
+  !takes(s.counts, n) || (s.counts.got > 0 && s.ops.some(o => live(o, n))) ? s
+  : tidy({ ...s, counts: landed(s.counts, n), tally: tally })
+
+export fn listFailed(s: Model, n: number, m: string): Model => tidy({ ...s, list: failed(s.list, n, m) })
+export fn countsFailed(s: Model, n: number, m: string): Model => tidy({ ...s, counts: failed(s.counts, n, m) })
+export fn foundFailed(s: Model, n: number, m: string): Model => tidy({ ...s, found: failed(s.found, n, m) })
+export fn threadFailed(s: Model, n: number, m: string): Model => tidy({ ...s, thread: failed(s.thread, n, m) })
+
+fn sentAfterError(s: Model, id: number): boolean => s.ops.some(o => o.id == id && o.sent > (s.error?.at ?? 0))
+export fn accepted(s: Model, id: number): Model => tidy(synced({
+  ...tick(s),
+  ops: s.ops.map(o => o.id == id ? { ...o, done: s.clock + 1 } : o),
+  error: sentAfterError(s, id) ? null : s.error,
+}))
+export fn declined(s: Model, id: number, message: string): Model => tidy(synced({
+  ...tick(s),
+  ops: s.ops.filter(o => o.id != id),
+  error: { text: message, at: s.clock + 1 },
+  last: s.last?.id == id ? null : s.last,
+}))
+
+// ── Steps: what the user does ──────────────────────────────────────────────────────────────────────────────────────
+
+fn changed(s: Model, id: number, kind: string, ids: number[], unread: boolean, folder: string): Model => tidy({
+  ...tick(s),
+  ops: [...s.ops, {
+    id, kind, ids: [...ids], unread, folder, sent: s.clock + 1, done: 0, snaps: ids.flatMap(i => snapsOf(s, i)),
+  }],
+})
+export fn marked(s: Model, id: number, ids: number[], unread: boolean): Model => changed(s, id, "unread", ids, unread, "")
+export fn moved(s: Model, id: number, ids: number[], folder: string): Model => changed(s, id, "folder", ids, false, folder)
+/** a change `last-change` describes */
+export fn announced(s: Model, id: number, text: string): Model => { ...s, last: { id, text } }
+export fn unchecked(s: Model): Model => { ...s, checked: [] }
+export fn undone(s: Model): Model => tidy({ ...s, last: null })
+
+export fn withCheck(s: Model, id: number, on: boolean): Model =>
+  { ...s, checked: on ? [...s.checked.filter(x => x != id), id] : s.checked.filter(x => x != id) }
+
+fn searchClosed(s: Model, q: string): Model => { ...tick(s), q, found: off(), foundQ: "", foundRows: [], checked: [] }
+export fn withFolder(s: Model, folder: string): Model =>
+  tidy(folder == s.folder && !(s.list.asking && !s.list.busy) ? searchClosed(s, "")
+    : { ...searchClosed(s, ""), folder, listRows: [], list: { ...asked(s.list, s.clock + 1), got: 0 } })
+export fn withSearch(s: Model, q: string): Model =>
+  tidy(q.trim() == "" ? searchClosed(s, q) : { ...tick(s), q, found: asked(s.found, s.clock + 1), checked: [] })
+export fn retriedRows(s: Model): Model =>
+  searching(s) ? { ...tick(s), found: reasked(s.found, s.clock + 1) } : { ...tick(s), list: reasked(s.list, s.clock + 1) }
+export fn retriedThread(s: Model): Model => { ...tick(s), thread: reasked(s.thread, s.clock + 1) }
+
+fn openedAt(s: Model, snap: Snap | null): Model =>
+  snap == null || (s.open?.row.id == snap.row.id && !(s.thread.asking && !s.thread.busy)) ? s
+  : { ...tick(s), open: snap, detail: null, thread: { ...asked(s.thread, s.clock + 1), got: 0 } }
+export fn opened(s: Model, id: number): Model => openedAt(s, snapOf(s, id))
+export fn closed(s: Model): Model => tidy({ ...s, open: null, detail: null, thread: off() })

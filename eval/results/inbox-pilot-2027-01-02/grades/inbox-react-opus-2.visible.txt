@@ -1,0 +1,21 @@
+✓ on open: the inbox loads, then shows its threads, newest first, and both counts
+✓ a folder that fails shows its error, and retry asks again
+✓ the archive shows its threads
+✓ a search shows results from both folders and the query they answer
+✓ a search with no matches says so, and emptying it shows the folder again
+✓ a search that fails shows its error, and retry asks again
+✓ archiving the checked rows takes them off the list and out of the count at once, with one call
+✓ mark-read and mark-unread change only the rows that need it
+✓ a button that would change nothing is disabled
+✓ to-inbox moves archived threads back
+✓ a declined change goes back and shows the change error
+✓ undo puts the threads back
+✓ opening an unread thread shows its messages and marks it read
+✓ opening a read thread asks for no change
+✓ a thread that fails shows its error, and retry-thread asks again
+✓ keep-unread marks the open thread unread and closes it
+✓ archive-open archives the open thread and closes it
+✓ new mail shows by itself
+✓ an update that fails keeps what is on screen and says so; retry-update tries again
+
+19/19 passed

@@ -94,13 +94,16 @@ export function useFolder(folder: Folder) {
   const query = useQuery({ queryKey: ["mail", "folder", folder], queryFn: () => fetchThreads(folder) });
   return { query, rows: query.data && inFolder(query.data, folder, waiting, knownIn(client)) };
 }
-/** the newest results, and the query they answer: the previous ones stay until the next arrive */
+/** the newest results, and the query they answer: the previous ones stay until the next arrive. They are read from the
+ *  cache, so a change accepted meanwhile is in them too. */
 export function useResults(q: string) {
   const waiting = useWaiting();
-  const query = useQuery({ queryKey: ["mail", "search", q], queryFn: async () => ({ q, rows: await searchThreads(q) }), enabled: q !== "" });
-  const [last, setLast] = useState<Results>();
-  const now = q === "" ? undefined : query.data ?? last;
-  if (now !== last) setLast(now);
+  const ask = (q: string) => ({ queryKey: ["mail", "search", q], queryFn: async (): Promise<Results> => ({ q, rows: await searchThreads(q) }) });
+  const query = useQuery({ ...ask(q), enabled: q !== "" });
+  const [last, setLast] = useState("");
+  const before = useQuery({ ...ask(last), enabled: false });
+  if (q === "" ? last !== "" : query.data && last !== q) setLast(q);
+  const now = q === "" ? undefined : query.data ?? before.data;
   return { query, q: now?.q, rows: now?.rows.map(r => all(r, waiting)) };
 }
 export function useThread(id: number | null) {

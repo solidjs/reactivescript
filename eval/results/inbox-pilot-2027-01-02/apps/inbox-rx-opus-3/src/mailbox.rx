@@ -1,0 +1,338 @@
+// The app's state and every step it can take, as pure functions.
+//
+// The screen is always `the server's answers` with `the user's changes` laid over them. A change stays laid over an
+// answer until that answer was asked after the server accepted the change, so every place a thread shows agrees, in
+// whatever order answers arrive. `seq` numbers questions, changes and replies in the order they happened.
+import { Row, Counts, Message, Thread } from "./api"
+
+/** a thread as an answer had it; `asked` is when that answer was asked */
+export type Sight = { row: Row; asked: number }
+/** a change the user made. `ack` is when the server accepted it, 0 until then */
+export type Change = {
+  n: number; kind: string; ids: number[]; unread: boolean; folder: string
+  sent: number; ack: number; sights: Sight[]
+}
+export type Last = { n: number; kind: string; ids: number[]; unread: boolean; folder: string; text: string; sights: Sight[] }
+export type Listed = { rows: Row[]; asked: number }
+export type Found = { q: string; rows: Row[]; asked: number }
+export type Opened = { row: Row; messages: Message[]; asked: number }
+export type Counted = { inbox: number; archive: number; asked: number }
+export type Update = {
+  counts: Counts; folder: string; rows: Row[] | null; q: string; hits: Row[] | null; id: number; thread: Thread | null
+}
+/** for each question: its answer, the latest asking (`…Ask`), the latest asking settled (`…Done`), its failure */
+export type State = {
+  seq: number
+  folder: string; query: string; openId: number; checked: number[]
+  changes: Change[]; floor: number
+  counts: Counted | null
+  list: Listed | null; listAsk: number; listDone: number; listError: string
+  found: Found | null; foundAsk: number; foundDone: number; foundError: string; foundRetry: boolean
+  thread: Opened | null; threadAsk: number; threadDone: number; threadError: string
+  stale: boolean; updateAsk: number; updateDone: number; updateError: string
+  last: Last | null; error: string; errorAt: number
+}
+
+export fn start(): State => ({
+  seq: 2, folder: "inbox", query: "", openId: 0, checked: [], changes: [], floor: 0,
+  counts: null,
+  list: null, listAsk: 1, listDone: 0, listError: "",
+  found: null, foundAsk: 0, foundDone: 0, foundError: "", foundRetry: false,
+  thread: null, threadAsk: 0, threadDone: 0, threadError: "",
+  stale: false, updateAsk: 2, updateDone: 0, updateError: "",
+  last: null, error: "", errorAt: 0
+})
+
+// ---- changes over answers
+
+/** whether an answer asked at `asked` already holds change `c` of thread `id`: `c`, or a later change of the same
+    kind to the same thread, was accepted before it was asked (the server handles changes in the order sent) */
+fn holds(changes: Change[], c: Change, id: number, asked: number): boolean => (
+  changes.some(p => p.ack > 0 && p.ack < asked && p.sent >= c.sent && p.kind == c.kind && p.ids.includes(id)))
+
+/** the changes to lay over thread `id` in an answer asked at `asked` */
+fn due(changes: Change[], id: number, asked: number): Change[] => (
+  changes.filter(c => c.ids.includes(id) && !holds(changes, c, id, asked)))
+
+fn changed(r: Row, c: Change): Row => c.kind == "mark" ? { ...r, unread: c.unread } : { ...r, folder: c.folder }
+
+fn over(r: Row, changes: Change[], asked: number): Row => due(changes, r.id, asked).reduce(changed, { ...r })
+
+fn sightsIn(rows: Row[], id: number, asked: number): Sight[] => rows.filter(r => r.id == id).map(row => ({ row, asked }))
+
+/** every answer's version of a thread, and those recorded when it was changed (undo needs them after it left the list) */
+fn sights(s: State, id: number): Sight[] => ([
+  ...(s.list == null ? [] : sightsIn(s.list.rows, id, s.list.asked)),
+  ...(s.found == null ? [] : sightsIn(s.found.rows, id, s.found.asked)),
+  ...(s.thread == null ? [] : sightsIn([s.thread.row], id, s.thread.asked)),
+  ...s.changes.flatMap(c => c.sights.filter(x => x.row.id == id)),
+  ...(s.last == null ? [] : s.last.sights.filter(x => x.row.id == id))
+])
+
+fn freshest(xs: Sight[]): Sight[] => xs.toSorted((a, b) => b.asked - a.asked).slice(0, 1)
+
+fn unique(ids: number[]): number[] => ids.filter((id, i) => ids.indexOf(id) == i)
+
+fn newestFirst(rows: Row[]): Row[] => rows.toSorted((a, b) => b.at - a.at)
+
+// ---- what shows
+
+/** threads moved here that the folder's answer doesn't have yet */
+fn arriving(s: State, rows: Row[], asked: number): Row[] => (
+  unique(s.changes.filter(c => c.kind == "move").flatMap(c => c.ids)).filter(id => !rows.some(r => r.id == id) && due(s.changes, id, asked).some(c => c.kind == "move")).flatMap(id => freshest(sights(s, id)).map(x => over(x.row, s.changes, x.asked))))
+
+export fn folderRows(s: State): Row[] => (s.list == null ? [] : newestFirst(
+  [...s.list.rows.map(r => over(r, s.changes, s.list.asked)), ...arriving(s, s.list.rows, s.list.asked)].filter(r => r.folder == s.folder)))
+
+fn foundRows(s: State): Row[] => s.found == null ? [] : s.found.rows.map(r => over(r, s.changes, s.found.asked))
+
+export fn openRow(s: State): Row | null => s.thread == null ? null : over(s.thread.row, s.changes, s.thread.asked)
+
+export fn searching(s: State): boolean => s.query.trim() != ""
+
+/** rows of a search are on screen (the folder's stay until the first results) */
+export fn showsFound(s: State): boolean => searching(s) && s.found != null && s.foundError == ""
+
+export fn awaitsFound(s: State): boolean => (
+  searching(s) && s.foundError == "" && (s.found == null || s.found.q != s.query))
+
+export fn shownError(s: State): string => searching(s) ? s.foundError : s.list == null ? s.listError : ""
+
+export fn shownLoading(s: State): boolean => (
+  shownError(s) == "" && (searching(s) ? s.found == null && (s.foundRetry || s.list == null) : s.list == null))
+
+export fn shownRows(s: State): Row[] => (
+  shownError(s) != "" || shownLoading(s) ? [] : showsFound(s) ? foundRows(s) : folderRows(s))
+
+// ---- unread counts
+
+fn inCount(r: Row, folder: string): number => r.unread && r.folder == folder ? 1 : 0
+
+/** what the changes the counts don't hold yet do to one thread's part in a folder's count */
+fn countShift(s: State, id: number, folder: string, asked: number): number => (
+  due(s.changes, id, asked).slice(0, 1).flatMap(first =>
+    freshest(sights(s, id).filter(x => x.asked < first.sent)).map(x =>
+      inCount(over(x.row, s.changes, x.asked), folder) -
+        inCount(due(s.changes, id, x.asked).filter(c => holds(s.changes, c, id, asked)).reduce(changed, { ...x.row }), folder))).reduce((a, b) => a + b, 0))
+
+fn countedUnread(s: State, c: Counted, folder: string): number => (
+  unique(s.changes.flatMap(x => x.ids)).reduce((n, id) => n + countShift(s, id, folder, c.asked), folder == "inbox" ? c.inbox : c.archive))
+
+fn unreadIn(rows: Row[]): number => rows.filter(r => r.unread).length
+
+/** a folder's unread count: its rows' when they are here, else the server's with the changes on top; "" until loaded */
+export fn countLabel(s: State, folder: string): string => (
+  s.counts == null ? "" :
+    s.list != null && s.folder == folder ? ` (${unreadIn(folderRows(s))})` :
+    ` (${atLeastZero(countedUnread(s, s.counts, folder))})`)
+
+fn atLeastZero(n: number): number => n < 0 ? 0 : n
+
+// ---- keeping up
+
+export fn updating(s: State): boolean => (
+  s.stale ||
+    s.updateAsk > s.updateDone && !(s.counts == null && s.updateAsk == 2) ||
+    s.list != null && s.listAsk > s.listDone ||
+    s.found != null && s.found.q == s.query && s.foundAsk > s.foundDone ||
+    s.thread != null && s.threadAsk > s.threadDone)
+
+fn rowsDiffer(a: Row[], b: Row[]): boolean => (
+  a.some(x => b.some(y => x.id == y.id && (x.unread != y.unread || x.folder != y.folder))))
+
+/** two answers asked at different times disagree: someone else's change came between them */
+fn disagree(s: State, rows: Row[], others: Row[]): boolean => (
+  rowsDiffer(others, rows) ||
+    s.list != null && others.some(o => o.folder == s.folder && !rows.some(r => r.id == o.id)) ||
+    s.list != null && s.counts != null && unreadIn(rows) != countedUnread(s, s.counts, s.folder))
+
+fn opened(s: State): Row[] => s.thread == null ? [] : [over(s.thread.row, s.changes, s.thread.asked)]
+
+fn checkAgree(s: State): State => (
+  disagree(s, folderRows(s), [...foundRows(s), ...opened(s)]) || rowsDiffer(foundRows(s), opened(s)) ?
+    { ...s, stale: true } : s)
+
+// ---- after every step
+
+fn answeredAt(s: State): number[] => (
+  [s.counts, s.list, s.found, s.thread].flatMap(a => a == null ? [] : [a.asked]))
+
+fn settledChange(s: State, c: Change): boolean => (
+  c.ack > 0 && answeredAt(s).every(asked => asked > c.ack) && !s.changes.some(p => p.ack == 0 && p.sent < c.sent))
+
+/** let go of accepted changes that every answer holds; answers asked before them are refused from now on */
+fn letGo(s: State): State => (
+  s.changes.some(c => settledChange(s, c)) ? without(s, s.changes.filter(c => settledChange(s, c))) : s)
+
+fn without(s: State, gone: Change[]): State => ({
+  ...s,
+  floor: gone.reduce((m, c) => c.ack > m ? c.ack : m, s.floor),
+  changes: s.changes.filter(c => !gone.some(g => g.n == c.n)).map(c => ({ ...c, sights: seenAfter(c.sights, gone) })),
+  last: s.last == null ? null : { ...s.last, sights: seenAfter(s.last.sights, gone) }
+})
+
+fn seenAfter(xs: Sight[], gone: Change[]): Sight[] => xs.map(x => ({ row: over(x.row, gone, x.asked), asked: x.asked }))
+
+/** ask for everything on screen again, once no change is waiting for the server */
+fn askAgain(s: State): State => (!s.stale || s.changes.some(c => c.ack == 0) ? s : {
+  ...s,
+  stale: false,
+  seq: s.seq + 4,
+  updateAsk: s.seq + 1,
+  listAsk: s.list == null ? s.seq + 2 : s.listAsk,
+  foundAsk: searching(s) && (s.found == null || s.found.q != s.query) ? s.seq + 3 : s.foundAsk,
+  threadAsk: s.openId != 0 && s.thread == null ? s.seq + 4 : s.threadAsk
+})
+
+fn uncheckGone(s: State, rows: Row[]): State => (
+  s.checked.every(id => rows.some(r => r.id == id)) ? s :
+    { ...s, checked: s.checked.filter(id => rows.some(r => r.id == id)) })
+
+fn tidy(s: State): State => s.checked.length == 0 ? askAgain(letGo(s)) : uncheckGone(askAgain(letGo(s)), shownRows(s))
+
+// ---- answers
+
+fn later(a: number, b: number): number => a > b ? a : b
+
+fn putList(s: State, folder: string, rows: Row[], asked: number): State => (
+  folder != s.folder || asked < s.floor || s.list != null && s.list.asked > asked ? s :
+    { ...s, list: { rows, asked }, listError: "", listDone: later(s.listDone, asked) })
+
+fn putFound(s: State, q: string, rows: Row[], asked: number): State => (
+  !searching(s) || asked < s.floor || q != s.query && (s.found == null || s.found.q != q) ||
+    s.found != null && s.found.q == q && s.found.asked > asked ? s :
+    {
+      ...s, found: { q, rows, asked },
+      foundError: q == s.query ? "" : s.foundError,
+      foundRetry: false,
+      foundDone: q == s.query ? later(s.foundDone, asked) : s.foundDone
+    })
+
+fn rowOf(t: Thread): Row => (
+  ({ id: t.id, from: t.from, subject: t.subject, at: t.at, unread: t.unread, folder: t.folder }))
+
+fn putThread(s: State, id: number, t: Thread, asked: number): State => (
+  id != s.openId || asked < s.floor || s.thread != null && s.thread.asked > asked ? s :
+    {
+      ...s, thread: { row: rowOf(t), messages: t.messages, asked },
+      threadError: "", threadDone: later(s.threadDone, asked)
+    })
+
+export fn listLanded(s: State, folder: string, rows: Row[], asked: number): State => (
+  tidy(checkAgree(putList(s, folder, rows, asked))))
+export fn foundLanded(s: State, q: string, rows: Row[], asked: number): State => (
+  tidy(checkAgree(putFound(s, q, rows, asked))))
+export fn threadLanded(s: State, id: number, t: Thread, asked: number): State => (
+  tidy(checkAgree(putThread(s, id, t, asked))))
+
+// Only the latest asking's failure counts. Behind an answer already on screen, it is a failed update.
+export fn listFailed(s: State, asked: number, message: string): State => (asked != s.listAsk ? s :
+  s.list != null ? { ...s, listDone: asked, updateError: message } :
+  tidy({ ...s, listDone: asked, listError: message }))
+export fn foundFailed(s: State, asked: number, message: string): State => (asked != s.foundAsk ? s :
+  s.found != null && s.found.q == s.query ? { ...s, foundDone: asked, updateError: message } :
+  tidy({ ...s, foundDone: asked, foundError: message, found: null }))
+export fn threadFailed(s: State, asked: number, message: string): State => (asked != s.threadAsk ? s :
+  s.thread != null ? { ...s, threadDone: asked, updateError: message } :
+  { ...s, threadDone: asked, threadError: message })
+
+/** an update lands whole, in one frame */
+export fn updateLanded(s: State, asked: number, u: Update): State => (
+  asked <= s.updateDone || asked < s.floor ? s : tidy(putUpdate({
+    ...s, counts: { inbox: u.counts.inbox, archive: u.counts.archive, asked }, updateDone: asked, updateError: ""
+  }, asked, u)))
+
+fn putUpdate(s: State, asked: number, u: Update): State => (
+  updateThread(updateFound(u.rows == null ? s : putList(s, u.folder, u.rows, asked), asked, u), asked, u))
+fn updateFound(s: State, asked: number, u: Update): State => u.hits == null ? s : putFound(s, u.q, u.hits, asked)
+fn updateThread(s: State, asked: number, u: Update): State => u.thread == null ? s : putThread(s, u.id, u.thread, asked)
+
+export fn updateFailed(s: State, asked: number, message: string): State => (
+  asked != s.updateAsk || asked <= s.updateDone ? s : { ...s, updateDone: asked, updateError: message })
+
+// ---- what the user does
+
+export fn mailboxChanged(s: State): State => tidy({ ...s, stale: true })
+
+export fn folderOpened(s: State, folder: string): State => (tidy(folder == s.folder ? searchCleared(s) : {
+  ...searchCleared(s), folder, seq: s.seq + 1,
+  list: null, listAsk: s.seq + 1, listError: ""
+}))
+
+fn searchCleared(s: State): State => (
+  ({ ...s, query: "", found: null, foundError: "", foundRetry: false, foundDone: s.foundAsk, checked: [] }))
+
+export fn searchTyped(s: State, q: string): State => (q == s.query ? s :
+  q.trim() == "" ? tidy({ ...searchCleared(s), query: q }) :
+  {
+    ...s, query: q, checked: [], seq: s.seq + 1, foundAsk: s.seq + 1,
+    foundError: "", foundRetry: s.foundRetry || s.foundError != ""
+  })
+
+export fn retried(s: State): State => (searching(s) ?
+  { ...s, seq: s.seq + 1, foundAsk: s.seq + 1, foundError: "", foundRetry: true } :
+  { ...s, seq: s.seq + 1, listAsk: s.seq + 1, listError: "" })
+
+export fn checkToggled(s: State, id: number): State => (
+  ({ ...s, checked: s.checked.includes(id) ? s.checked.filter(x => x != id) : [...s.checked, id] }))
+
+export fn threadOpened(s: State, id: number): State => (s.openId == id && s.threadError == "" ? s :
+  { ...s, openId: id, thread: null, threadError: "", seq: s.seq + 1, threadAsk: s.seq + 1 })
+
+export fn threadRetried(s: State): State => ({ ...s, threadError: "", seq: s.seq + 1, threadAsk: s.seq + 1 })
+
+export fn threadClosed(s: State): State => (
+  ({ ...s, openId: 0, thread: null, threadError: "", threadDone: s.threadAsk }))
+
+// ---- changes
+
+/** what each of the four buttons does */
+export type Act = { kind: string; unread: boolean; folder: string; says: string }
+export type Acts = { markRead: Act; markUnread: Act; archive: Act; toInbox: Act }
+export fn acts(): Acts => ({
+  markRead: { kind: "mark", unread: false, folder: "", says: "marked read" },
+  markUnread: { kind: "mark", unread: true, folder: "", says: "marked unread" },
+  archive: { kind: "move", unread: false, folder: "archive", says: "archived" },
+  toInbox: { kind: "move", unread: false, folder: "inbox", says: "moved to inbox" }
+})
+
+/** the checked rows on screen that `a` would change, in order */
+export fn targets(rows: Row[], checked: number[], a: Act): number[] => (
+  rows.filter(r => checked.includes(r.id) && (a.kind == "mark" ? r.unread != a.unread : r.folder != a.folder)).map(r => r.id))
+
+/** make change `n`; `says` is "" when it isn't one for `last-change` */
+export fn changeMade(s: State, n: number, ids: number[], a: Act): State =>
+  changeSeen(s, n, ids, a, ids.flatMap(id => freshest(sights(s, id))))
+
+fn changeSeen(s: State, n: number, ids: number[], a: Act, seen: Sight[]): State => tidy({
+  ...s,
+  seq: s.seq + 1,
+  changes: [...s.changes, {
+    n, kind: a.kind, ids, unread: a.unread, folder: a.folder, sent: s.seq + 1, ack: 0, sights: seen
+  }],
+  last: a.says == "" ? s.last : {
+    n, kind: a.kind, ids, unread: a.unread, folder: a.folder, text: `${ids.length} ${a.says}`, sights: seen
+  }
+})
+
+export fn opposite(l: Last): Act => (
+  ({ kind: l.kind, unread: !l.unread, folder: l.folder == "inbox" ? "archive" : "inbox", says: "" }))
+
+export fn unchecked(s: State): State => ({ ...s, checked: [] })
+export fn lastForgotten(s: State): State => ({ ...s, last: null })
+
+/** accepted: an error shown before this change was made is over */
+export fn changeAccepted(s: State, n: number): State => (tidy({
+  ...s,
+  seq: s.seq + 1, stale: true,
+  error: s.changes.some(c => c.n == n && c.sent > s.errorAt) ? "" : s.error,
+  changes: s.changes.map(c => c.n == n ? { ...c, ack: s.seq + 1 } : c)
+}))
+
+export fn changeDeclined(s: State, n: number, message: string): State => (tidy({
+  ...s,
+  seq: s.seq + 1, stale: true,
+  error: message, errorAt: s.seq + 1,
+  last: s.last != null && s.last.n == n ? null : s.last,
+  changes: s.changes.filter(c => c.n != n)
+}))

@@ -1,0 +1,50 @@
+✓ the archive opened and left again before it answered: the inbox stays
+✓ opening a folder for the first time says it is loading
+✓ two searches answered in reverse order: the later one's results stay
+✓ while newer results are on their way, the old rows stay under the query they answer
+✓ a failed search, then a new one: the new results show and the error is gone
+✓ a search emptied before it answered: the folder's list stays
+✓ opening a folder empties the search
+✓ a result that is archived stays, its row follows, and so do the counts and the open thread
+✓ a thread archived but not answered yet shows in the archive, in its place
+✓ a search made while a change is waiting shows the change
+✓ opening a thread marks it read in the results and the count; declined, both go back
+✓ checks go away when the search changes and when a folder opens
+✓ a checked row that leaves the list isn't counted or changed, and comes back unchecked
+✓ new mail while rows are checked keeps them checked
+✓ the buttons follow what the checked rows are now
+✓ two changes, both accepted, the second first
+✓ two changes, the first declined after the second was accepted
+✓ two changes, the second declined, the first still waiting
+✓ marked read then unread, answered in reverse order: it ends unread
+✓ a marked thread is archived too: both changes show everywhere
+✓ a later change accepted: the earlier change's error is gone
+✓ a later change declined: its error shows instead
+✗ an accepted change doesn't go back while the app asks again, nor when that fails
+    expected [row] rows ["Ben · Lunch on Friday","● Cara · Launch plan","Dev · Old invoices"], got ["● Ann · Budget for May","Ben · Lunch on Friday","● Cara · Launch plan","Dev · Old invoices"]
+✓ undo before the change is answered
+✓ undo answered before the change it undoes
+✓ undo declined: the change stays, with the error
+✓ undo of mark-read puts back only the rows it changed
+✓ undo works after the folder was changed
+✓ the latest change is the one last-change describes, also when an earlier one is declined
+✓ new mail while an archive is waiting doesn't bring the archived row back
+✓ new mail while a mark is waiting doesn't undo the mark
+✓ the counts answered before the list, and the list before the counts: they agree, or the page says updating
+✓ two notices in a row, the first one's answers first: the app ends on the newest mailbox
+✗ two notices in a row, the first one's answers last: the app ends on the newest mailbox
+    expected [folder-inbox] to read "Inbox (4)", it reads "Inbox (3)"
+✓ the open thread gets new mail as its last message, and stays unread
+✓ the open thread is archived by someone else: it stays open and says so
+✓ someone else's change shows in the results too
+✓ a folder opened again after the mailbox changed elsewhere is up to date
+✓ a failed update, then a notice that succeeds: the message is gone
+✓ counts that fail on open leave the list working; retry-update asks again
+✓ two threads opened in turn, answered in reverse order: the second stays
+✓ opening another thread says it is loading, and never mixes the two
+✓ an open thread stays open when a folder opens and when the search changes
+✓ keep-unread while opening it is still being marked read: it ends unread
+✓ archive-open declined: the thread goes back and stays closed
+✓ archive-open can be undone
+
+44/46 passed
