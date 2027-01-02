@@ -4,7 +4,7 @@
 import { watchMailbox, Row } from "./api"
 import {
   inboxAns, archiveAns, countsAns, threads, inbox, archived, inboxUnread, archiveUnread, inboxLoaded, archiveLoaded, search, resultsAns, results,
-  openId, openAns, open, changeError, last, current, edit, undo, mark, type, show, update, updating
+  openId, openAns, open, changeError, last, current, edit, undo, mark, type, show, update, updateAll, updating
 } from "./mail.rx"
 
 component Status() {
@@ -19,9 +19,9 @@ component Status() {
     {if updating {
       <span>updating</span>
     } else if problem != "" {
-      <span>can't update: {problem}{" "}<button data-testid="retry-update" onClick={() => { update() }}>retry</button></span>
+      <span>can't update: {problem}{" "}<button data-testid="retry-update" onClick={() => { updateAll() }}>retry</button></span>
     } else if more != "" {
-      <span>can't update: {more}{" "}<button data-testid="retry-update" onClick={() => { update() }}>retry</button></span>
+      <span>can't update: {more}{" "}<button data-testid="retry-update" onClick={() => { updateAll() }}>retry</button></span>
     }}
   </p>
 }
@@ -34,7 +34,10 @@ component OpenThread() {
     {if open == null {
       <p>select a thread</p>
     } else if open.thread == null {
-      <p>thread error: {open.message}{" "}<button data-testid="retry-thread" onClick={() => { update() }}>retry</button></p>
+      <p>thread error: {open.message}{" "}<button data-testid="retry-thread" onClick={() => {
+        affects openAns
+        refresh openAns
+      }}>retry</button></p>
       {if pending? openAns { <p>loading thread</p> }}
     } else {
       <h2>{open.thread.subject}</h2>
@@ -58,65 +61,92 @@ component OpenThread() {
   </section>
 }
 
-export default component App() {
-  source folder: string := "inbox"
+// A list on screen, and what can be done to many of its rows at once. The checks are this list's: opening a folder
+// makes a new one, a new query empties them, and a row takes its check along when it leaves.
+//
+// `rows` say which threads, in which order; how each one is now comes from the mailbox. They are put together where
+// they are shown, not in an equation: an equation over both would make a new query wait for an update of the lists.
+component List(props: { rows: Row[]; found: boolean }) {
   source checked: number[] := []
+  effect (latest search) { checked := [] }
 
-  effect () {
-    return watchMailbox(() => { update() })
-  }
+  fn chosen(rows: Row[], ts: Row[], cs: number[]): Row[] => rows.filter(r => cs.includes(r.id)).map(r => current(r, ts))
+  fn marks(rows: Row[], ts: Row[], cs: number[], unread: boolean): Row[] => chosen(rows, ts, cs).filter(r => r.unread != unread)
+  fn moves(rows: Row[], ts: Row[], cs: number[], to: string): Row[] => chosen(rows, ts, cs).filter(r => r.folder != to)
 
-  // the rows on screen, each as its folder's list has it
-  rows key id = results != null ? (results.rows ?? []).map(r => current(r, threads)) : folder == "inbox" ? inbox : archived
-  ids = rows.map(r => r.id)
-  // a row that leaves the list is no longer checked
-  effect (ids) {
-    let here = $0
-    checked := cs => cs.every(id => here.includes(id)) ? cs : cs.filter(id => here.includes(id))
-  }
-
-  fn chosen(rs: Row[], cs: number[]): Row[] => rs.filter(r => cs.includes(r.id))
-  fn marks(rs: Row[], cs: number[], unread: boolean): Row[] => chosen(rs, cs).filter(r => r.unread != unread)
-  fn moves(rs: Row[], cs: number[], to: string): Row[] => chosen(rs, cs).filter(r => r.folder != to)
-
-  action open1(f: string) {
-    folder := f
-    type("")
-    checked := []
-  }
   action markAll(unread: boolean) {
-    let ids = marks(rows, checked, unread).map(r => r.id)
+    let ids = marks(props.rows, threads, checked, unread).map(r => r.id)
     onFlush(() => { checked := [] })
     edit({ kind: "mark", unread: unread, folder: "", ids: ids })
   }
   action moveAll(to: string) {
-    let ids = moves(rows, checked, to).map(r => r.id)
+    let ids = moves(props.rows, threads, checked, to).map(r => r.id)
     onFlush(() => { checked := [] })
     edit({ kind: "move", unread: false, folder: to, ids: ids })
   }
   action toggle(id: number) {
     checked := cs => cs.includes(id) ? cs.filter(x => x != id) : [...cs, id]
   }
+  action gone(id: number) {
+    checked := cs => cs.includes(id) ? cs.filter(x => x != id) : cs
+  }
+
+  <p>
+    <span data-testid="selected">{chosen(props.rows, threads, checked).length} selected</span>{" "}
+    <button data-testid="mark-read" disabled={marks(props.rows, threads, checked, false).length == 0} onClick={() => { markAll(false) }}>mark read</button>{" "}
+    <button data-testid="mark-unread" disabled={marks(props.rows, threads, checked, true).length == 0} onClick={() => { markAll(true) }}>mark unread</button>{" "}
+    <button data-testid="archive" disabled={moves(props.rows, threads, checked, "archive").length == 0} onClick={() => { moveAll("archive") }}>archive</button>{" "}
+    <button data-testid="to-inbox" disabled={moves(props.rows, threads, checked, "inbox").length == 0} onClick={() => { moveAll("inbox") }}>move to inbox</button>
+  </p>
+  {if props.rows.length == 0 { <p>nothing here</p> }}
+  <ul>
+    {for r in props.rows {
+      effect () {
+        let id = r.id
+        return () => { gone(id) }
+      }
+      <li>
+        <input type="checkbox" data-testid="check" aria-label={`Select ${r.subject}`} checked={checked.includes(r.id)} onChange={() => { toggle(r.id) }} />
+        <button data-testid="row" onClick={() => {
+          let id = r.id
+          onFlush(() => { show(id) })
+          if (current(r, threads).unread) { mark(id, false) }
+        }}>{current(r, threads).unread ? "● " : ""}{r.from} · {r.subject}{props.found ? ` · in ${current(r, threads).folder}` : ""}</button>
+      </li>
+    }}
+  </ul>
+}
+
+// a folder before its first list
+component Opening(props: { message: string }) {
+  {if props.message != "" {
+    <p>error: {props.message}{" "}<button data-testid="retry" onClick={() => { update() }}>retry</button></p>
+    {if updating { <p>loading</p> }}
+  } else {
+    <p>loading</p>
+  }}
+}
+
+export default component App() {
+  source folder: string := "inbox"
+
+  effect () {
+    return watchMailbox(() => { updateAll() })
+  }
+
+  action go(f: string) {
+    folder := f
+    type("")
+  }
 
   <div>
     <nav>
-      <button data-testid="folder-inbox" aria-pressed={folder == "inbox" ? "true" : "false"} onClick={() => { open1("inbox") }}>{`Inbox${badge(inboxUnread)}`}</button>{" "}
-      <button data-testid="folder-archive" aria-pressed={folder == "archive" ? "true" : "false"} onClick={() => { open1("archive") }}>{`Archive${badge(archiveUnread)}`}</button>{" "}
-      <input data-testid="search" type="search" aria-label="Search" value={latest search} onInput={e => {
-        let text = e.target.value
-        onFlush(() => { checked := [] })
-        type(text)
-      }} />
+      <button data-testid="folder-inbox" aria-pressed={folder == "inbox" ? "true" : "false"} onClick={() => { go("inbox") }}>{`Inbox${badge(inboxUnread)}`}</button>{" "}
+      <button data-testid="folder-archive" aria-pressed={folder == "archive" ? "true" : "false"} onClick={() => { go("archive") }}>{`Archive${badge(archiveUnread)}`}</button>{" "}
+      <input data-testid="search" type="search" aria-label="Search" value={latest search} onInput={e => { type(e.target.value) }} />
     </nav>
     <Status />
     {if changeError != "" { <p data-testid="change-error" role="alert">change error: {changeError}</p> }}
-    <p>
-      <span data-testid="selected">{chosen(rows, checked).length} selected</span>{" "}
-      <button data-testid="mark-read" disabled={marks(rows, checked, false).length == 0} onClick={() => { markAll(false) }}>mark read</button>{" "}
-      <button data-testid="mark-unread" disabled={marks(rows, checked, true).length == 0} onClick={() => { markAll(true) }}>mark unread</button>{" "}
-      <button data-testid="archive" disabled={moves(rows, checked, "archive").length == 0} onClick={() => { moveAll("archive") }}>archive</button>{" "}
-      <button data-testid="to-inbox" disabled={moves(rows, checked, "inbox").length == 0} onClick={() => { moveAll("inbox") }}>move to inbox</button>
-    </p>
     {if last != null {
       <p><span data-testid="last-change">{last.text}</span>{" "}<button data-testid="undo" onClick={() => { undo(last) }}>undo</button></p>
     }}
@@ -124,31 +154,19 @@ export default component App() {
       {if pending? resultsAns { <p>searching…</p> }}
       {if results != null {
         {if results.rows == null {
-          <p>error: {results.message}{" "}<button data-testid="retry" onClick={() => { update() }}>retry</button></p>
+          <p>error: {results.message}{" "}<button data-testid="retry" onClick={() => {
+            affects resultsAns
+            refresh resultsAns
+          }}>retry</button></p>
         } else {
           <p data-testid="results-for">results for "{results.q}"</p>
+          <List rows={results.rows ?? []} found={true} />
         }}
-      } else if folder == "inbox" ? !inboxLoaded : !archiveLoaded {
-        {if (folder == "inbox" ? inboxAns.message : archiveAns.message) != "" {
-          <p>error: {folder == "inbox" ? inboxAns.message : archiveAns.message}{" "}<button data-testid="retry" onClick={() => { update() }}>retry</button></p>
-          {if updating { <p>loading</p> }}
-        } else {
-          <p>loading</p>
-        }}
+      } else if folder == "inbox" {
+        {if inboxLoaded { <List rows={inbox} found={false} /> } else { <Opening message={inboxAns.message} /> }}
+      } else {
+        {if archiveLoaded { <List rows={archived} found={false} /> } else { <Opening message={archiveAns.message} /> }}
       }}
-      {if rows.length == 0 && (results != null ? results.rows != null : folder == "inbox" ? inboxLoaded : archiveLoaded) { <p>nothing here</p> }}
-      <ul>
-        {for r in rows {
-          <li>
-            <input type="checkbox" data-testid="check" aria-label={`Select ${r.subject}`} checked={checked.includes(r.id)} onChange={() => { toggle(r.id) }} />
-            <button data-testid="row" onClick={() => {
-              let id = r.id
-              onFlush(() => { show(id) })
-              if (r.unread) { mark(id, false) }
-            }}>{r.unread ? "● " : ""}{r.from} · {r.subject}{results != null ? ` · in ${r.folder}` : ""}</button>
-          </li>
-        }}
-      </ul>
     </section>
     <OpenThread />
   </div>

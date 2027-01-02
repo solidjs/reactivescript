@@ -30,8 +30,8 @@ type Kept = { inbox: Row[] | null; archive: Row[] | null }
 // no thread is in both or in neither.
 fn next(was: Kept, a: Lists, b: Lists): Kept =>
   (a.rows == null || b.rows == null) && was.inbox != null && was.archive != null ? was : { inbox: a.rows ?? was.inbox, archive: b.rows ?? was.archive }
-lists = next(pre lists -> { inbox: null, archive: null }, inboxAns, archiveAns)
-countsKept = countsAns.counts == null ? pre countsKept -> null : countsAns.counts
+deferred lists = next(pre lists -> { inbox: null, archive: null }, inboxAns, archiveAns)
+deferred countsKept = countsAns.counts == null ? pre countsKept -> null : countsAns.counts
 
 // Every thread, in one store: a change guesses on its threads' fields, and each folder's list follows.
 fn together(a: Row[], b: Row[]): Row[] => [...a.filter(r => b.every(x => x.id != r.id)), ...b]
@@ -130,17 +130,27 @@ export action show(id: number | null) {
   openId := id
 }
 
-/** bring what is on screen up to date, all of it in one frame: `pending?` of these says it is on its way */
+/** bring the lists and the counts up to date, in one frame: `updating` until they are */
 export action update() {
   affects inboxAns
   affects archiveAns
   affects countsAns
-  affects resultsAns
-  affects openAns
   refresh inboxAns
   refresh archiveAns
   refresh countsAns
-  refresh resultsAns
-  refresh openAns
 }
 export updating = pending? inboxAns || pending? archiveAns || pending? countsAns
+
+// The results and the open thread are asked again on their own, and quietly: each is a question the user may change
+// meanwhile, and a new query or another thread must not wait for the lists.
+export action updateResults() {
+  refresh resultsAns
+}
+export action updateOpen() {
+  refresh openAns
+}
+export action updateAll() {
+  onFlush(() => { update() })
+  onFlush(() => { updateResults() })
+  onFlush(() => { updateOpen() })
+}

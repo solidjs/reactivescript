@@ -50,6 +50,13 @@ const overlap = (a: Change, b: Change) => a.rows.some(r => b.rows.some(x => x.id
 const toShow = (sent: Sent[]) => sent.filter((m, i) =>
   m.status === "pending" || (m.status === "success" && sent.slice(0, i).some(e => e.status === "pending" && overlap(e.c, m.c)))).map(m => m.c);
 
+/** ask for everything on screen again. An answer on its way was asked before the news, so it is dropped: invalidating
+ *  alone would do that only for a query that has data, and let a first answer land stale. */
+function askAgain(client: QueryClient) {
+  void client.cancelQueries({ queryKey: ["mail"] });
+  void client.invalidateQueries({ queryKey: ["mail"] });
+}
+
 export type Hooks = { started: (c: Change) => void; declined: (c: Change, message: string) => void };
 export function makeClient(hooks: Hooks) {
   const client = new QueryClient({
@@ -59,8 +66,6 @@ export function makeClient(hooks: Hooks) {
     mutationFn: (c: Change) => (c.kind === "unread" ? setUnread(ids(c), c.to) : moveThreads(ids(c), c.to)),
     onMutate: (c: Change) => hooks.started(c),
     onSuccess: (_: unknown, c: Change) => {
-      // answers asked before this change was accepted don't know about it
-      void client.cancelQueries({ queryKey: ["mail"] });
       const known = knownIn(client);
       // with the later ones already accepted: they win, whichever answer arrives first
       const cs = [c, ...client.getMutationCache().findAll({ mutationKey: ["change"], status: "success" })
@@ -71,7 +76,7 @@ export function makeClient(hooks: Hooks) {
       client.setQueriesData<Thread>({ queryKey: ["mail", "thread"] }, t => t && all(t, cs));
     },
     onError: (e: Error, c: Change) => hooks.declined(c, e.message),
-    onSettled: () => { void client.invalidateQueries({ queryKey: ["mail"] }); },
+    onSettled: () => askAgain(client),
   });
   return client;
 }
@@ -108,5 +113,5 @@ export const useUpdating = () => useIsFetching({ queryKey: ["mail"], predicate: 
 
 export function useWatch(watch: (f: () => void) => () => void) {
   const client = useQueryClient();
-  useEffect(() => watch(() => { void client.invalidateQueries({ queryKey: ["mail"] }); }), [client, watch]);
+  useEffect(() => watch(() => askAgain(client)), [client, watch]);
 }
